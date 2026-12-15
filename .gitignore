@@ -1,0 +1,19 @@
+﻿# Never commit Hermes secrets or private data
+.env
+*.env
+auth.json
+credentials/
+*.key
+*.pem
+*token*
+*secret*
+*.db
+*.sqlite
+*.sqlite-*
+state.db*
+__pycache__/
+*.pyc
+node_modules/
+
+# Plugins are their own git repositories (forks): tracked inside their own folder, not here
+plugins/*/
