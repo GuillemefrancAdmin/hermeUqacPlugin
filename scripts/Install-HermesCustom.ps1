@@ -159,6 +159,19 @@ foreach ($prof in $SettingsProfiles) {
   Write-Host "[$prof] $($settings.Count - $failed) of $($settings.Count) settings applied"
 }
 
+# 4b. Bundled skills on a new profile -------------------------------------------
+# Hermes copies its bundled skills into a profile only when the profile first starts.
+# Seed them now, so the deploy below can put the modified grounded-citations in place.
+# A profile that opted out of bundled skills (.no-bundled-skills) is left alone.
+Write-Step 'Bundled skills'
+foreach ($prof in @('default', $ResearcherProfile)) {
+  $home_ = if ($prof -eq 'default') { $HermesHome } else { Join-Path $HermesHome "profiles\$prof" }
+  if (Test-Path (Join-Path $home_ 'skills\research\grounded-citations\SKILL.md')) { Write-Host "already seeded  [$prof]"; continue }
+  if (Test-Path (Join-Path $home_ '.no-bundled-skills')) { Write-Host "opted out       [$prof] (bundled skills not seeded)"; continue }
+  & hermes -p $prof skills opt-in --sync
+  if ($LASTEXITCODE -ne 0) { Write-Warning "[$prof] could not seed the bundled skills (see above)." }
+}
+
 # 5. Desktop page copy and researcher instructions ------------------------------
 Write-Step 'Deploy'
 & (Join-Path $PSScriptRoot 'Deploy-HermesCustom.ps1') -ResearcherProfile $ResearcherProfile
@@ -171,6 +184,5 @@ Write-Host @"
   2. Restart the gateway:  hermes gateway restart
   3. In the Hermes app: Settings > Plugins, turn on Projects Hub and SourceBook, then press Ctrl+R.
   4. Check: hermes skills list   (project-kickoff and the idea-* skills should show as enabled)
-  5. If the deploy above says "skipped ... grounded-citations" (a profile Hermes has not started yet),
-     start Hermes once, then run scripts\Deploy-HermesCustom.ps1 again.
+  5. Check: hermes skills list-modified   (grounded-citations should be listed)
 "@

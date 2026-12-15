@@ -20,11 +20,15 @@ The installer SHALL install each skill of `skills/hub-skills.txt` into the profi
 - **THEN** the installer reports it as already installed and does not reinstall it
 
 ### Requirement: Modified bundled skills on a new profile
-The deploy script SHALL skip a modified bundled skill whose folder does not exist yet in a profile (Hermes creates it the first time the profile starts), and the installer SHALL tell the user to start Hermes once and run the deploy script again.
+Hermes copies its bundled skills into a profile only when the profile first starts. Before the deploy, the installer SHALL seed them with `hermes -p <profile> skills opt-in --sync` in each profile that lacks `skills\research\grounded-citations`, unless the profile opted out (`.no-bundled-skills`). The deploy script SHALL still skip a destination whose folder is missing.
 
 #### Scenario: Researcher profile just installed
-- **WHEN** the deploy reports « skipped … grounded-citations » for a new profile
-- **THEN** after Hermes has started once with that profile, running the deploy script again copies the fix
+- **WHEN** the installer creates the researcher profile
+- **THEN** it seeds the bundled skills, the deploy copies the grounded-citations fix, and `hermes -p <profile> skills list-modified` lists grounded-citations
+
+#### Scenario: Profile opted out of bundled skills
+- **WHEN** a profile has a `.no-bundled-skills` marker
+- **THEN** the installer does not seed it and the deploy skips grounded-citations there
 
 ### Requirement: Safe to run again
 The installer SHALL check each step: existing correct links are kept, an existing researcher profile is kept, and a folder that would be replaced by a link is first moved aside with a timestamp.
