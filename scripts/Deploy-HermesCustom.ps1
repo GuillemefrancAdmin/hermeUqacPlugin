@@ -13,13 +13,17 @@
   The previous version of each copied file goes to %LOCALAPPDATA%\hermes\backups first.
   Usage:  .\scripts\Deploy-HermesCustom.ps1
 #>
+param([string] $ResearcherProfile = 'researcher')
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
-$hermes = Join-Path $env:LOCALAPPDATA 'hermes'
+$hermes = if ($env:HERMES_HOME) { $env:HERMES_HOME }
+          elseif (Test-Path (Join-Path $env:LOCALAPPDATA 'hermes')) { Join-Path $env:LOCALAPPDATA 'hermes' }
+          else { Join-Path $HOME '.hermes' }
 $stamp = Get-Date -Format yyyyMMdd-HHmmss
+New-Item -ItemType Directory -Force -Path (Join-Path $hermes 'backups') | Out-Null
 
 $copies = @(
-  @{ From = 'profiles\researcher\SOUL.md'; To = 'profiles\researcher\SOUL.md'; Backup = 'researcher-SOUL.md' },
+  @{ From = 'profiles\researcher\SOUL.md'; To = "profiles\$ResearcherProfile\SOUL.md"; Backup = "$ResearcherProfile-SOUL.md" },
   @{ From = 'plugins\projects-hub\desktop\plugin.js'; To = 'desktop-plugins\projects-hub\plugin.js'; Backup = 'desktop-plugins.projects-hub.plugin.js' }
 )
 
@@ -27,6 +31,7 @@ foreach ($c in $copies) {
   $src = Join-Path $repo $c.From
   $dst = Join-Path $hermes $c.To
   if (-not (Test-Path $src)) { Write-Warning "Missing in repo: $($c.From)"; continue }
+  if (-not (Test-Path (Split-Path $dst -Parent))) { Write-Host "skipped    $($c.To) (Hermes creates that folder at its next start)"; continue }
   if ((Test-Path $dst) -and ((Get-FileHash $src).Hash -eq (Get-FileHash $dst).Hash)) {
     Write-Host "unchanged  $($c.To)"
     continue

@@ -1,0 +1,11 @@
+# Plugins the hermesCustom setup needs. Install: hermes plugins pack install pack\hermes-pack.yaml
+# Each ref is an exact commit (Hermes refuses branch names). Projects Hub is pinned to the
+# author's version; Install-HermesCustom.ps1 then applies plugins\projects-hub.local.patch on top.
+name: hermes-custom
+description: Projects Hub (project pages with Kanban columns) and SourceBook (notebooks, analysis, audio).
+version: 1.0.0
+plugins:
+  - repo: Efendiminati/hermes-projects-hub
+    ref: 58207c183b437670d5426d98ced167729491b93d
+  - repo: abundantbeing/sourcebook
+    ref: 53789c6e7860c65be27adb10c6be868bb7918ff4

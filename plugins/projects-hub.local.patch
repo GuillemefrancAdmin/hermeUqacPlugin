@@ -1,0 +1,604 @@
+diff --git a/dashboard/plugin_api.py b/dashboard/plugin_api.py
+index 798cdac..2e1d43e 100644
+--- a/dashboard/plugin_api.py
++++ b/dashboard/plugin_api.py
+@@ -332,20 +332,38 @@ def _git_info(root: Path | None) -> dict[str, Any]:
+         return {"is_repo": True, "branch": None, "dirty": 0}
+ 
+ 
+-def _load_kanban_rows() -> tuple[bool, list[dict[str, Any]]]:
++def _load_kanban_rows(board: str | None = None) -> tuple[bool, list[dict[str, Any]]]:
++    """Tasks of ``board`` (None = the active board). Local patch 2026-12-14: per-project boards."""
+     try:
+         from hermes_cli import kanban_db as kdb
+         from hermes_cli import kanban_db_connect as kdbc
+     except Exception:
+         return False, []
+     try:
+-        with kdbc.connect_closing() as conn:
++        with kdbc.connect_closing(board=board) as conn:
+             tasks = kdb.list_tasks(conn, limit=200, order_by="created-desc")
+         return True, [asdict(t) for t in tasks]
+     except Exception:
+         return False, []
+ 
+ 
++def _project_board(proj: dict[str, Any]) -> str | None:
++    """The project's bound board, only if that board exists (never create one by reading)."""
++    slug = str(proj.get("board_slug") or "").strip()
++    if not slug:
++        return None
++    try:
++        from hermes_cli import kanban_db as kdb
++        return slug if kdb.board_exists(slug) else None
++    except Exception:
++        try:
++            from hermes_constants import get_hermes_home
++            root = Path(get_hermes_home())
++        except Exception:
++            root = Path(os.environ.get("HERMES_HOME") or Path.home() / ".hermes")
++        return slug if (root / "kanban" / "boards" / slug / "kanban.db").is_file() else None
++
++
+ def _is_within_root(root_path: Path | None, candidate: str) -> bool:
+     if root_path is None or not candidate:
+         return False
+@@ -357,6 +375,15 @@ def _is_within_root(root_path: Path | None, candidate: str) -> bool:
+ 
+ def _read_kanban_tasks(proj: dict[str, Any], preloaded: tuple[bool, list[dict[str, Any]]] | None = None) -> dict[str, Any]:
+     avail, rows = preloaded if preloaded is not None else _load_kanban_rows()
++    # Every task on the project's own board belongs to the project (local patch 2026-12-14).
++    own_board = _project_board(proj)
++    own_ids: set[str] = set()
++    if own_board:
++        b_avail, b_rows = _load_kanban_rows(own_board)
++        if b_avail:
++            avail = True
++            own_ids = {str(r.get("id")) for r in b_rows}
++            rows = b_rows + [r for r in rows if str(r.get("id")) not in own_ids]
+     if not avail:
+         return {"available": False, "tasks": [], "total": 0, "counts": {}}
+     slug = str(proj.get("slug") or "").lower()
+@@ -375,22 +402,29 @@ def _read_kanban_tasks(proj: dict[str, Any], preloaded: tuple[bool, list[dict[st
+         t_tenant = str(d.get("tenant") or "").lower()
+         t_ws = str(d.get("workspace_path") or "").strip()
+         if (
+-            (pid and t_proj == pid.lower())
++            str(d.get("id")) in own_ids
++            or (pid and t_proj == pid.lower())
+             or (slug and (t_proj == slug or t_tenant == slug))
+             or (board_slug and t_tenant == board_slug)
+             or _is_within_root(root_path, t_ws)
+         ):
+             st = str(d.get("status") or "todo")
++            if st == "archived":  # local patch 2026-12-15: archived cards stay off the project board
++                continue
+             counts[st] = counts.get(st, 0) + 1
++            body = str(d.get("body") or "").strip().replace("\r", "")
+             matched.append({
++                "board": own_board if str(d.get("id")) in own_ids else None,  # None = the active board
+                 "id": d.get("id"),
+                 "title": d.get("title"),
+                 "status": st,
+                 "assignee": d.get("assignee"),
+                 "priority": d.get("priority"),
++                "body": body[:240],
+                 "updated_at": d.get("completed_at") or d.get("started_at") or d.get("created_at"),
+             })
+-    return {"available": True, "tasks": matched[:30], "total": len(matched), "counts": counts}
++    # local patch 2026-12-15: return every card (the column view needs them all), not the first 30
++    return {"available": True, "tasks": matched[:500], "total": len(matched), "counts": counts}
+ 
+ 
+ @router.get("/meta")
+@@ -718,7 +752,7 @@ def create_project_kanban_task(project_id: str, body: dict = Body(...)):
+     try:
+         from hermes_cli import kanban_db as kdb
+         from hermes_cli import kanban_db_connect as kdbc
+-        with kdbc.connect_closing() as conn:
++        with kdbc.connect_closing(board=_project_board(proj)) as conn:
+             task_id = kdb.create_task(
+                 conn,
+                 title=title,
+@@ -732,6 +766,96 @@ def create_project_kanban_task(project_id: str, body: dict = Body(...)):
+         return JSONResponse({"error": {"code": "kanban_error", "message": str(exc)}}, status_code=500)
+ 
+ 
++# --- local patch 2026-12-15: card actions for the project Kanban tab (right-click menu) -------------
++# They reuse the built-in Kanban plugin's own route functions, so moves and deletes follow exactly the
++# same rules (locked statuses, blocking parents, run cleanup) as the main Kanban page.
++_KANBAN_API = None
++
++
++def _kanban_api():
++    global _KANBAN_API
++    if _KANBAN_API is None:
++        import importlib.util
++        import hermes_cli
++        path = Path(hermes_cli.__file__).resolve().parents[1] / "plugins" / "kanban" / "dashboard" / "plugin_api.py"
++        import sys
++        name = "projects_hub_kanban_api"
++        spec = importlib.util.spec_from_file_location(name, path)
++        mod = importlib.util.module_from_spec(spec)
++        # Pydantic resolves the module's postponed annotations (Optional[...]) through sys.modules,
++        # so the module must be registered before it runs; then finish any model left half-built.
++        sys.modules[name] = mod
++        spec.loader.exec_module(mod)
++        from pydantic import BaseModel
++        for obj in list(vars(mod).values()):
++            if isinstance(obj, type) and issubclass(obj, BaseModel) and obj is not BaseModel:
++                try:
++                    obj.model_rebuild(_types_namespace=vars(mod))
++                except Exception:
++                    pass
++        _KANBAN_API = mod
++    return _KANBAN_API
++
++
++def _card_board(proj: dict[str, Any], task_id: str, board: str | None) -> str | None:
++    """Only the project's own board or the active board (the two the tab reads)."""
++    own = _project_board(proj)
++    return own if (board and own and board == own) else None
++
++
++def _kanban_action(fn):
++    try:
++        return fn()
++    except Exception as exc:  # HTTPException from the Kanban routes carries status + detail
++        status = int(getattr(exc, "status_code", 500) or 500)
++        detail = getattr(exc, "detail", None) or str(exc)
++        if isinstance(detail, dict):
++            detail = detail.get("message") or detail.get("detail") or json.dumps(detail, ensure_ascii=False)
++        return JSONResponse({"error": {"code": "kanban_error", "message": str(detail)}}, status_code=status)
++
++
++@router.post("/workspace/{project_id}/kanban/{task_id}/move")
++def move_project_kanban_task(project_id: str, task_id: str, body: dict = Body(...)):
++    proj = _get_project(project_id)
++    if not proj:
++        return JSONResponse({"error": {"code": "not_found", "message": "Project not found"}}, status_code=404)
++    status = str(body.get("status") or "").strip()
++    board = _card_board(proj, task_id, body.get("board"))
++
++    def run():
++        api = _kanban_api()
++        api.update_task(task_id, api.UpdateTaskBody(status=status), board=board)
++        return {"ok": True, "kanban": _read_kanban_tasks(proj)}
++    return _kanban_action(run)
++
++
++@router.post("/workspace/{project_id}/kanban/{task_id}/detail")
++def detail_project_kanban_task(project_id: str, task_id: str, body: dict = Body(default={})):
++    """The full card, as the main Kanban page's card drawer gets it (body, result, comments, runs, links)."""
++    proj = _get_project(project_id)
++    if not proj:
++        return JSONResponse({"error": {"code": "not_found", "message": "Project not found"}}, status_code=404)
++    board = _card_board(proj, task_id, (body or {}).get("board"))
++
++    def run():
++        data = _kanban_api().get_task(task_id, board=board, run_state_type=None, run_state_name=None)
++        return json.loads(json.dumps(data, default=str))  # dataclass dates etc. -> plain JSON
++    return _kanban_action(run)
++
++
++@router.post("/workspace/{project_id}/kanban/{task_id}/delete")
++def delete_project_kanban_task(project_id: str, task_id: str, body: dict = Body(default={})):
++    proj = _get_project(project_id)
++    if not proj:
++        return JSONResponse({"error": {"code": "not_found", "message": "Project not found"}}, status_code=404)
++    board = _card_board(proj, task_id, (body or {}).get("board"))
++
++    def run():
++        _kanban_api().delete_task(task_id, board=board)
++        return {"ok": True, "kanban": _read_kanban_tasks(proj)}
++    return _kanban_action(run)
++
++
+ PROJECT_MARKERS = (".git", "package.json", "pyproject.toml", "Cargo.toml", "CMakeLists.txt", "go.mod")
+ DISCOVER_SKIP = {
+     "AppData", "Application Data", "Contacts", "Cookies", "Desktop", "Documents", "Downloads",
+diff --git a/desktop/plugin.js b/desktop/plugin.js
+index dd808d5..568318d 100644
+--- a/desktop/plugin.js
++++ b/desktop/plugin.js
+@@ -24,6 +24,11 @@ import {
+   ColorSwatches,
+   compactNumber,
+   ConfirmDialog,
++  ContextMenu,
++  ContextMenuContent,
++  ContextMenuItem,
++  ContextMenuSeparator,
++  ContextMenuTrigger,
+   Dialog,
+   DialogContent,
+   DialogDescription,
+@@ -62,6 +67,23 @@ import { Fragment, jsx, jsxs } from 'react/jsx-runtime'
+ 
+ const ID = 'projects-hub'
+ const ROUTE = '/projects'
++// local patch 2026-12-15: status columns for the project Kanban tab (always = shown even when empty)
++const KANBAN_COLUMNS = [
++  { id: 'triage', label: 'Triage', color: '#9ca3af' },
++  { id: 'todo', label: 'À faire', color: '#6b7280' },
++  { id: 'scheduled', label: 'Planifiée', color: '#a78bfa' },
++  { id: 'ready', label: 'Prête', color: '#3b82f6', always: true },
++  { id: 'running', label: 'En cours', color: '#10b981', always: true },
++  { id: 'blocked', label: 'Bloquée', color: '#ef4444', always: true },
++  { id: 'review', label: 'À revoir', color: '#f59e0b' },
++  { id: 'done', label: 'Terminée', color: '#64748b', always: true }
++]
++// Right-click "Move to" targets: like the main board, never Running, Review or Scheduled (the dispatcher
++// and agents set those), plus Archived.
++const KANBAN_MOVE_TARGETS = [
++  ...KANBAN_COLUMNS.filter((c) => !['running', 'review', 'scheduled'].includes(c.id)),
++  { id: 'archived', label: 'Archivée', color: '#94a3b8' }
++]
+ const $selectedProjectId = atom(null)
+ const $openCreateModal = atom(false)
+ let pluginCtx = null
+@@ -679,6 +701,105 @@ function ViewKnowledgeDialog({ open, onOpenChange, projectId, item }) {
+   })
+ }
+ 
++// local patch 2026-12-15: card details window for the project Kanban tab (opens on left click)
++function kbWhen(ts) {
++  const n = Number(ts)
++  if (!n) return ''
++  return new Date(n < 1e12 ? n * 1000 : n).toLocaleString('fr-CA', { dateStyle: 'short', timeStyle: 'short' })
++}
++
++function KanbanCardDialog({ open, onOpenChange, projectId, card }) {
++  const { data, isLoading, error } = useQuery({
++    queryKey: [ID, 'kanban-card', projectId, card?.id],
++    queryFn: () => backendFetch(`/workspace/${projectId}/kanban/${encodeURIComponent(card.id)}/detail`, {
++      method: 'POST',
++      body: { board: card.board || null }
++    }),
++    enabled: open && Boolean(projectId && card?.id)
++  })
++  const task = data?.task || card || {}
++  const col = KANBAN_MOVE_TARGETS.find((c) => c.id === task.status) || KANBAN_COLUMNS.find((c) => c.id === task.status)
++  const result = task.result || task.latest_summary || ''
++  const comments = data?.comments || []
++  const runs = data?.runs || []
++  const section = (label, content) => jsxs('div', {
++    className: 'flex flex-col gap-1',
++    children: [
++      jsx('div', { className: 'text-[11px] font-semibold uppercase tracking-wide text-(--ui-text-secondary)', children: label }),
++      content
++    ]
++  })
++  const text = (s) => jsx('pre', { className: 'whitespace-pre-wrap break-words font-sans text-xs leading-relaxed', children: s })
++  return jsx(Dialog, {
++    open,
++    onOpenChange,
++    children: jsxs(DialogContent, {
++      className: 'sm:max-w-[760px]',
++      children: [
++        jsxs(DialogHeader, {
++          children: [
++            jsx(DialogTitle, { children: task.title || card?.title || 'Carte' }),
++            jsx(DialogDescription, {
++              children: jsxs('span', {
++                className: 'inline-flex flex-wrap items-center gap-2',
++                children: [
++                  jsx('span', { style: { width: 8, height: 8, borderRadius: 9999, backgroundColor: col?.color || '#9ca3af', display: 'inline-block' } }),
++                  col?.label || task.status,
++                  jsx('span', { className: 'font-mono', children: `· ${task.assignee || 'non assignée'} · ${task.id || card?.id || ''}` }),
++                  task.created_at && jsx('span', { children: `· créée ${kbWhen(task.created_at)}` })
++                ]
++              })
++            })
++          ]
++        }),
++        jsx(ScrollArea, {
++          className: 'h-[460px] rounded-md border border-(--ui-stroke-secondary) p-3',
++          children: isLoading
++            ? jsx(GlyphSpinner, {})
++            : jsxs('div', {
++                className: 'flex flex-col gap-4',
++                children: [
++                  error && jsx('div', { className: 'text-xs text-(--ui-text-danger,#ef4444)', children: String(error?.message || error) }),
++                  data?._backendOffline && jsx('div', { className: 'text-xs text-(--ui-text-tertiary)', children: 'Détails indisponibles : redémarre la passerelle Hermes une fois pour activer cette fenêtre.' }),
++                  section('Description', text(task.body || '—')),
++                  result && section('Résultat', text(result)),
++                  section(`Commentaires (${comments.length})`, comments.length === 0
++                    ? text('—')
++                    : jsx('div', {
++                        className: 'flex flex-col gap-2',
++                        children: comments.map((c, i) => jsxs('div', {
++                          key: c.id || i,
++                          className: 'rounded-md border border-(--ui-stroke-secondary) p-2',
++                          children: [
++                            jsx('div', { className: 'mb-1 font-mono text-[10px] text-(--ui-text-tertiary)', children: `${c.author || ''} · ${kbWhen(c.created_at)}` }),
++                            text(c.body || '')
++                          ]
++                        }))
++                      })),
++                  runs.length > 0 && section(`Exécutions (${runs.length})`, jsx('div', {
++                    className: 'flex flex-col gap-1 font-mono text-[11px] text-(--ui-text-secondary)',
++                    children: runs.map((r, i) => jsx('div', {
++                      key: r.id || i,
++                      children: `#${r.id ?? i + 1} · ${r.outcome || r.status || ''} · ${r.profile || ''} · ${kbWhen(r.started_at)}`
++                    }))
++                  }))
++                ]
++              })
++        }),
++        jsx(DialogFooter, {
++          children: jsxs('div', {
++            className: 'flex w-full justify-between gap-2',
++            children: [
++              jsx(Button, { variant: 'ghost', onClick: () => { onOpenChange(false); host.navigate('/kanban') }, children: 'Ouvrir dans Kanban' }),
++              jsx(Button, { variant: 'ghost', onClick: () => onOpenChange(false), children: 'Fermer' })
++            ]
++          })
++        })
++      ]
++    })
++  })
++}
++
+ // ---------------------------------------------------------------------------
+ // Project Detail View (Claude 2-Column Workspace + Hermes Upgrades)
+ // ---------------------------------------------------------------------------
+@@ -709,6 +830,7 @@ function ProjectDetailView({ project, isActive, onBack }) {
+   const [kbTitle, setKbTitle] = useState('')
+   const [kbBody, setKbBody] = useState('')
+   const [kbBusy, setKbBusy] = useState(false)
++  const [openCard, setOpenCard] = useState(null) // local patch 2026-12-15: card details window
+ 
+   const { data: ws, refetch: refetchWs } = useQuery({
+     queryKey: [ID, 'workspace', profile, project.id],
+@@ -883,9 +1005,47 @@ function ProjectDetailView({ project, isActive, onBack }) {
+     }
+   }
+ 
++  // local patch 2026-12-15: right-click actions on project Kanban cards (same rules as the main board)
++  const moveKanbanCard = async (t, status) => {
++    try {
++      await backendFetch(`/workspace/${project.id}/kanban/${encodeURIComponent(t.id)}/move`, {
++        method: 'POST',
++        body: { status, board: t.board || null }
++      })
++      const col = KANBAN_COLUMNS.find((c) => c.id === status)
++      host.notify({ kind: 'success', message: `« ${t.title} » → ${col ? col.label : status}` })
++    } catch (e) {
++      host.notify({ kind: 'error', message: String(e?.message || e) })
++    } finally {
++      refetchWs()
++    }
++  }
++
++  const deleteKanbanCard = async (t) => {
++    if (!window.confirm(`Supprimer définitivement la carte « ${t.title} » (${t.id}) ?`)) return
++    try {
++      await backendFetch(`/workspace/${project.id}/kanban/${encodeURIComponent(t.id)}/delete`, {
++        method: 'POST',
++        body: { board: t.board || null }
++      })
++      host.notify({ kind: 'success', message: `Carte « ${t.title} » supprimée` })
++    } catch (e) {
++      host.notify({ kind: 'error', message: String(e?.message || e) })
++    } finally {
++      refetchWs()
++    }
++  }
++
+   return jsxs('div', {
+     className: 'flex h-full flex-col overflow-hidden',
+     children: [
++      // local patch 2026-12-15: card details window (Kanban tab, left click or right-click → Ouvrir)
++      jsx(KanbanCardDialog, {
++        open: Boolean(openCard),
++        onOpenChange: (v) => { if (!v) setOpenCard(null) },
++        projectId: project.id,
++        card: openCard
++      }),
+       // Top Header
+       jsxs('div', {
+         className: 'flex shrink-0 items-center justify-between gap-3 border-b border-(--ui-stroke-secondary) px-5 py-3',
+@@ -1005,14 +1165,15 @@ function ProjectDetailView({ project, isActive, onBack }) {
+ 
+       // 2-Column Main Area (Claude Projects Layout)
+       jsxs('div', {
+-        className: 'grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-12 overflow-hidden',
++        // local patch 2026-12-15: one full-width area; the old side column is the "Project information" tab
++        className: 'flex min-h-0 flex-1 flex-col overflow-hidden',
+         children: [
+-          // LEFT COLUMN: Inline Composer + Chats / RAG / Kanban
++          // Tabs area: Inline Composer + Chats / RAG / Kanban / Project information
+           jsxs('div', {
+-            className: 'flex min-h-0 flex-col border-r border-(--ui-stroke-secondary) lg:col-span-7 xl:col-span-8',
++            className: leftTab === 'info' ? 'flex shrink-0 flex-col' : 'flex min-h-0 flex-1 flex-col',
+             children: [
+-              // Claude-style inline New Chat Composer
+-              jsxs('div', {
++              // Claude-style inline New Chat Composer (only on Chats and Knowledge Search)
++              (leftTab === 'chats' || leftTab === 'rag') && jsxs('div', {
+                 className: 'shrink-0 border-b border-(--ui-stroke-secondary) p-5',
+                 children: [
+                   jsxs('div', {
+@@ -1082,13 +1243,15 @@ function ProjectDetailView({ project, isActive, onBack }) {
+                     children: jsxs(TabsList, {
+                       className: 'h-7',
+                       children: [
++                        // local patch 2026-12-15: tab order Project information, Chats, Kanban, Knowledge Search
++                        jsx(TabsTrigger, { value: 'info', className: 'h-6 px-2.5 text-xs', children: 'Project information' }),
+                         jsx(TabsTrigger, { value: 'chats', className: 'h-6 px-2.5 text-xs', children: `Chats (${sessions.length})` }),
+-                        jsx(TabsTrigger, { value: 'rag', className: 'h-6 px-2.5 text-xs', children: 'Knowledge Search' }),
+                         jsx(TabsTrigger, {
+                           value: 'kanban',
+                           className: 'h-6 px-2.5 text-xs',
+                           children: `Kanban (${kanban?.total || 0})`
+-                        })
++                        }),
++                        jsx(TabsTrigger, { value: 'rag', className: 'h-6 px-2.5 text-xs', children: 'Knowledge Search' })
+                       ]
+                     })
+                   }),
+@@ -1103,8 +1266,8 @@ function ProjectDetailView({ project, isActive, onBack }) {
+                 ]
+               }),
+ 
+-              // Tab Content
+-              jsx(ScrollArea, {
++              // Tab Content (the "Project information" tab renders below, full width)
++              leftTab !== 'info' && jsx(ScrollArea, {
+                 className: 'min-h-0 flex-1',
+                 children: jsx('div', {
+                   className: 'p-5',
+@@ -1212,70 +1375,85 @@ function ProjectDetailView({ project, isActive, onBack }) {
+                             })
+                           ]
+                         })
++                      // local patch 2026-12-15: the Kanban tab shows only the status columns (quick-add form removed)
+                       : jsxs('div', {
+                           className: 'flex flex-col gap-4',
+                           children: [
+-                            jsxs('div', {
+-                              className: 'flex flex-col gap-2 rounded-lg border border-(--ui-stroke-secondary) p-3',
+-                              children: [
+-                                jsxs('div', {
+-                                  className: 'flex items-center justify-between',
+-                                  children: [
+-                                    jsx('span', { className: 'text-xs font-medium', children: 'Quick-add Kanban Task' }),
+-                                    jsx(Button, {
+-                                      size: 'sm',
+-                                      variant: 'ghost',
+-                                      className: 'h-6 text-[11px]',
+-                                      onClick: () => host.navigate('/kanban'),
+-                                      children: 'Open Board →'
+-                                    })
+-                                  ]
+-                                }),
+-                                jsx(Input, {
+-                                  value: kbTitle,
+-                                  onChange: (e) => setKbTitle(e.target.value),
+-                                  placeholder: 'Task title...'
+-                                }),
+-                                jsx(Textarea, {
+-                                  value: kbBody,
+-                                  onChange: (e) => setKbBody(e.target.value),
+-                                  rows: 2,
+-                                  placeholder: 'Details / acceptance criteria (optional)...'
+-                                }),
+-                                jsx('div', {
+-                                  className: 'flex justify-end',
+-                                  children: jsx(Button, {
+-                                    size: 'sm',
+-                                    disabled: kbBusy || backendOffline || !kbTitle.trim(),
+-                                    onClick: createKanbanCard,
+-                                    children: kbBusy ? 'Creating...' : 'Create Card'
+-                                  })
+-                                })
+-                              ]
+-                            }),
+                             (kanban?.tasks || []).length === 0
+                               ? jsx(EmptyState, {
+                                   title: 'No Kanban tasks linked to this project',
+                                   description: `Tasks with project="${project.slug}" or tenant="${project.slug}" appear here.`
+                                 })
++                              // local patch 2026-12-15: status columns instead of one long list
+                               : jsx('div', {
+-                                  className: 'flex flex-col gap-1.5',
+-                                  children: kanban.tasks.map((t) =>
+-                                    jsxs('div', {
+-                                      key: t.id,
+-                                      className: 'flex items-center justify-between rounded-lg border border-(--ui-stroke-secondary) px-3 py-2 text-xs',
+-                                      children: [
+-                                        jsxs('div', {
+-                                          className: 'min-w-0 flex-1',
+-                                          children: [
+-                                            jsx('div', { className: 'truncate font-medium', children: t.title }),
+-                                            jsx('div', { className: 'text-[11px] text-(--ui-text-tertiary)', children: `${t.id} · ${t.assignee || 'unassigned'}` })
+-                                          ]
+-                                        }),
+-                                        jsx(Badge, { variant: 'outline', className: 'text-[10px] capitalize', children: t.status })
+-                                      ]
++                                  className: 'flex gap-3 overflow-x-auto pb-2',
++                                  children: KANBAN_COLUMNS
++                                    .filter((col) => col.always || kanban.tasks.some((t) => t.status === col.id))
++                                    .map((col) => {
++                                      const cards = kanban.tasks.filter((t) => t.status === col.id)
++                                      return jsxs('div', {
++                                        key: col.id,
++                                        className: 'flex min-w-56 flex-1 flex-col gap-2 rounded-lg p-2',
++                                        style: { backgroundColor: 'var(--ui-surface-secondary, rgba(127,127,127,0.06))' },
++                                        children: [
++                                          jsxs('div', {
++                                            className: 'flex items-center gap-1.5 px-1 text-[11px] font-semibold uppercase tracking-wide text-(--ui-text-secondary)',
++                                            children: [
++                                              jsx('span', { style: { width: 7, height: 7, borderRadius: 9999, backgroundColor: col.color, display: 'inline-block' } }),
++                                              col.label,
++                                              jsx('span', { className: 'font-normal text-(--ui-text-tertiary)', children: String(cards.length) })
++                                            ]
++                                          }),
++                                          cards.length === 0
++                                            ? jsx('div', { className: 'px-1 py-4 text-center text-[11px] text-(--ui-text-tertiary)', children: 'Vide' })
++                                            : cards.map((t) =>
++                                                // local patch 2026-12-15: same right-click menu as the main Kanban page
++                                                jsxs(ContextMenu, {
++                                                  children: [
++                                                    jsx(ContextMenuTrigger, {
++                                                      asChild: true,
++                                                      children: jsxs('div', {
++                                                        title: t.body || t.title,
++                                                        onClick: () => setOpenCard(t),
++                                                        className: 'flex cursor-pointer flex-col gap-1 rounded-md border border-(--ui-stroke-secondary) bg-(--ui-surface-primary,transparent) p-2 text-xs transition-colors hover:border-(--ui-accent)',
++                                                        style: { borderLeft: `3px solid ${col.color}` },
++                                                        children: [
++                                                          jsx('div', { className: 'line-clamp-2 font-medium', children: t.title }),
++                                                          t.body && jsx('div', { className: 'line-clamp-2 text-[11px] text-(--ui-text-secondary)', children: t.body.replace(/^En attente du feu vert[^\n]*\n*/i, '') }),
++                                                          jsx('div', { className: 'font-mono text-[10px] text-(--ui-text-tertiary)', children: `${t.assignee || 'non assignée'} · ${t.id}` })
++                                                        ]
++                                                      })
++                                                    }),
++                                                    jsxs(ContextMenuContent, {
++                                                      children: [
++                                                        jsxs(ContextMenuItem, {
++                                                          onSelect: () => setOpenCard(t),
++                                                          children: [jsx(Codicon, { name: 'link-external', size: '0.85rem' }), 'Ouvrir']
++                                                        }),
++                                                        jsx(ContextMenuSeparator, {}),
++                                                        ...KANBAN_MOVE_TARGETS.filter((s) => s.id !== t.status).map((s) =>
++                                                          jsxs(ContextMenuItem, {
++                                                            onSelect: () => moveKanbanCard(t, s.id),
++                                                            children: [
++                                                              jsx('span', { style: { width: 8, height: 8, borderRadius: 9999, backgroundColor: s.color, display: 'inline-block' } }),
++                                                              `Déplacer vers ${s.label}`
++                                                            ]
++                                                          }, s.id)
++                                                        ),
++                                                        jsx(ContextMenuSeparator, {}),
++                                                        jsxs(ContextMenuItem, {
++                                                          variant: 'destructive',
++                                                          onSelect: () => deleteKanbanCard(t),
++                                                          children: [jsx(Codicon, { name: 'trash', size: '0.85rem' }), 'Supprimer']
++                                                        })
++                                                      ]
++                                                    })
++                                                  ]
++                                                }, t.id)
++                                              )
++                                        ]
++                                      })
+                                     })
+-                                  )
+                                 })
+                           ]
+                         })
+@@ -1284,9 +1462,9 @@ function ProjectDetailView({ project, isActive, onBack }) {
+             ]
+           }),
+ 
+-          // RIGHT COLUMN: Instructions, Memory, Knowledge Base, Folders, Links
+-          jsx(ScrollArea, {
+-            className: 'min-h-0 lg:col-span-5 xl:col-span-4',
++          // "Project information" tab: Instructions, Memory, Knowledge Base, Folders, Links
++          leftTab === 'info' && jsx(ScrollArea, {
++            className: 'min-h-0 flex-1',
+             children: jsxs('div', {
+               className: 'flex flex-col gap-5 p-5',
+               children: [
