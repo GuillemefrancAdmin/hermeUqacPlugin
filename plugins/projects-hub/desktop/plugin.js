@@ -20,6 +20,7 @@ import {
   Button,
   Checkbox,
   cn,
+  coarseElapsed,
   Codicon,
   ColorSwatches,
   compactNumber,
@@ -29,26 +30,41 @@ import {
   ContextMenuItem,
   ContextMenuSeparator,
   ContextMenuTrigger,
+  CopyButton,
   Dialog,
   DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
   EmptyState,
   ErrorState,
+  FadeScroll,
   GlyphSpinner,
   haptic,
   host,
   Input,
+  isSubmitEnter,
+  KanbanCardBadges,
   KEYBINDS_AREA,
+  Loader,
+  LogView,
+  MessageTextContent,
   PALETTE_AREA,
   PROFILE_SWATCHES,
   profileColor,
+  profileColorSoft,
   queryClient,
+  relativeTime,
   ROUTES_AREA,
   ScrollArea,
   SearchField,
+  SegmentedControl,
   Separator,
   SIDEBAR_NAV_AREA,
   STATUSBAR_AREAS,
@@ -60,6 +76,7 @@ import {
   Tip,
   useQuery,
   useValue,
+  writeClipboardText,
   atom
 } from '@hermes/plugin-sdk'
 import { useEffect, useMemo, useState } from 'react'
@@ -68,21 +85,22 @@ import { Fragment, jsx, jsxs } from 'react/jsx-runtime'
 const ID = 'projects-hub'
 const ROUTE = '/projects'
 // local patch 2026-12-15: status columns for the project Kanban tab (always = shown even when empty)
+// Colors are the main Kanban board's column tones (kanban/types.ts COLUMN_META).
 const KANBAN_COLUMNS = [
-  { id: 'triage', label: 'Triage', color: '#9ca3af' },
-  { id: 'todo', label: 'À faire', color: '#6b7280' },
-  { id: 'scheduled', label: 'Planifiée', color: '#a78bfa' },
-  { id: 'ready', label: 'Prête', color: '#3b82f6', always: true },
-  { id: 'running', label: 'En cours', color: '#10b981', always: true },
-  { id: 'blocked', label: 'Bloquée', color: '#ef4444', always: true },
-  { id: 'review', label: 'À revoir', color: '#f59e0b' },
-  { id: 'done', label: 'Terminée', color: '#64748b', always: true }
+  { id: 'triage', label: 'Triage', color: 'var(--ui-text-tertiary)', help: 'Idées brutes — un agent de triage rédige la spécification.' },
+  { id: 'todo', label: 'À faire', color: 'var(--ui-text-secondary)', help: 'En attente de dépendances, ou sans profil assigné.' },
+  { id: 'scheduled', label: 'Planifiée', color: '#a78bfa', help: "En attente de l'heure prévue." },
+  { id: 'ready', label: 'Prête', color: '#60a5fa', always: true, help: 'Dépendances terminées — assigne un profil et le répartiteur la lance.' },
+  { id: 'running', label: 'En cours', color: '#34d399', always: true, help: 'Prise par un agent qui y travaille. Statut posé par le répartiteur.' },
+  { id: 'blocked', label: 'Bloquée', color: '#f87171', always: true, help: "L'agent attend une décision ou une information humaine." },
+  { id: 'review', label: 'À revoir', color: '#fbbf24', help: 'Un agent de vérification contrôle le travail. Statut posé par le répartiteur.' },
+  { id: 'done', label: 'Terminée', color: 'var(--ui-text-tertiary)', always: true, help: 'Terminée ; les cartes qui en dépendent deviennent prêtes.' }
 ]
 // Right-click "Move to" targets: like the main board, never Running, Review or Scheduled (the dispatcher
 // and agents set those), plus Archived.
 const KANBAN_MOVE_TARGETS = [
   ...KANBAN_COLUMNS.filter((c) => !['running', 'review', 'scheduled'].includes(c.id)),
-  { id: 'archived', label: 'Archivée', color: '#94a3b8' }
+  { id: 'archived', label: 'Archivée', color: 'var(--ui-text-quaternary)', help: 'Masquée de la vue par défaut du tableau.' }
 ]
 const $selectedProjectId = atom(null)
 const $openCreateModal = atom(false)
@@ -701,100 +719,773 @@ function ViewKnowledgeDialog({ open, onOpenChange, projectId, item }) {
   })
 }
 
-// local patch 2026-12-15: card details window for the project Kanban tab (opens on left click)
-function kbWhen(ts) {
-  const n = Number(ts)
-  if (!n) return ''
-  return new Date(n < 1e12 ? n * 1000 : n).toLocaleString('fr-CA', { dateStyle: 'short', timeStyle: 'short' })
+// local patch 2026-12-15: card tile copied from the main Kanban board (kanban/board.tsx Card + CardFooter,
+// kanban/ui.tsx Avatar, PriorityGlyph, RunClock, arcState) so both views draw a task the same way. Same
+// class names on purpose: the host's stylesheet already holds them. Not ported: drag & drop, multi-select,
+// and the "won't run / → default assignee" hints (they need the board's orchestration settings).
+const KB_ELAPSED_SUFFIX = { day: 'd', hour: 'h', minute: 'm', second: 's' }
+const kbShortId = (id) => String(id ?? '').replace(/^t_/, '').slice(0, 6)
+const kbAgo = (seconds) => (seconds ? relativeTime(seconds * 1000) : null)
+
+function kbInitials(name) {
+  const parts = String(name).trim().split(/[\s_\-./]+/).filter(Boolean)
+  return `${parts[0]?.[0] ?? '?'}${parts[1]?.[0] ?? ''}`.toUpperCase()
 }
 
-function KanbanCardDialog({ open, onOpenChange, projectId, card }) {
-  const { data, isLoading, error } = useQuery({
-    queryKey: [ID, 'kanban-card', projectId, card?.id],
-    queryFn: () => backendFetch(`/workspace/${projectId}/kanban/${encodeURIComponent(card.id)}/detail`, {
-      method: 'POST',
-      body: { board: card.board || null }
-    }),
-    enabled: open && Boolean(projectId && card?.id)
+function KbAvatar({ name, size = '1.125rem' }) {
+  const color = profileColor(name)
+  return jsx('span', {
+    className: 'grid shrink-0 place-items-center rounded-full font-semibold',
+    style: {
+      backgroundColor: color ? profileColorSoft(color, 22) : 'var(--ui-bg-quaternary)',
+      color: color ?? 'var(--ui-text-secondary)',
+      fontSize: '0.5625rem',
+      height: size,
+      width: size
+    },
+    title: name,
+    children: kbInitials(name)
   })
-  const task = data?.task || card || {}
-  const col = KANBAN_MOVE_TARGETS.find((c) => c.id === task.status) || KANBAN_COLUMNS.find((c) => c.id === task.status)
-  const result = task.result || task.latest_summary || ''
-  const comments = data?.comments || []
-  const runs = data?.runs || []
-  const section = (label, content) => jsxs('div', {
-    className: 'flex flex-col gap-1',
+}
+
+function KbMeta({ icon, children }) {
+  return jsxs('span', { className: 'inline-flex items-center gap-1', children: [jsx(Codicon, { name: icon, size: '0.7rem' }), children] })
+}
+
+function KbRunClock({ task }) {
+  const start = task.current_run_started_at ?? task.started_at
+  const [, force] = useState(0)
+  useEffect(() => {
+    if (!start) return
+    const id = window.setInterval(() => force((n) => n + 1), 5000)
+    return () => window.clearInterval(id)
+  }, [start])
+  if (!start) return null
+  const { unit, value } = coarseElapsed(Math.max(0, Date.now() - start * 1000))
+  return jsx('span', { className: 'shrink-0 font-medium', style: { color: '#34d399' }, children: `en cours · ${value}${KB_ELAPSED_SUFFIX[unit]}` })
+}
+
+function kbArcState(task) {
+  if (task.status === 'running') {
+    const stale = task.last_heartbeat_at ? Date.now() / 1000 - task.last_heartbeat_at > 120 : false
+    return stale ? 'stale' : 'running'
+  }
+  const queued = task.status === 'triage' || task.status === 'review' || (task.status === 'ready' && Boolean(task.assignee))
+  return queued ? 'queued' : null
+}
+
+// Props for the card's <div>: built as plain props (no wrapper component) so it can sit directly under
+// ContextMenuTrigger asChild, which needs a DOM element child.
+function kanbanTileProps({ task, tone, tenants, onOpen }) {
+  const arc = kbArcState(task)
+  const summary = String(task.latest_summary || task.body || '').replace(/^En attente du feu vert[^\n]*\n*/i, '')
+  const links = task.link_counts ? (task.link_counts.parents || 0) + (task.link_counts.children || 0) : 0
+  const created = kbAgo(task.created_at)
+  const footer = jsxs('div', {
+    className: 'flex items-center gap-2 whitespace-nowrap text-[0.625rem] text-(--ui-text-tertiary)',
     children: [
-      jsx('div', { className: 'text-[11px] font-semibold uppercase tracking-wide text-(--ui-text-secondary)', children: label }),
-      content
+      arc === 'queued' && task.assignee
+        ? jsx(Tip, {
+            label: task.status === 'review' ? 'En attente de vérification' : `Attachée à ${task.assignee}`,
+            children: jsxs('span', {
+              className: 'inline-flex min-w-0 cursor-help items-center gap-1 font-medium',
+              style: { color: tone },
+              children: [jsx(KbAvatar, { name: task.assignee }), jsx('span', { className: 'truncate', children: task.assignee })]
+            })
+          })
+        : task.assignee ? jsx(KbAvatar, { name: task.assignee }) : null,
+      arc === 'running' && jsx(Tip, {
+        label: 'Un agent travaille sur cette carte.',
+        children: jsx('span', { className: 'shrink-0 cursor-help', children: jsx(KbRunClock, { task }) })
+      }),
+      arc === 'stale' && jsx(Tip, {
+        label: 'Aucun signal de vie depuis plus de 2 minutes.',
+        children: jsx('span', { className: 'shrink-0 cursor-help font-medium text-ds-warning', children: 'aucun signal' })
+      }),
+      task.status === 'blocked' && task.block_kind && jsxs('span', {
+        className: 'inline-flex shrink-0 items-center gap-1 text-destructive',
+        children: [jsx(Codicon, { name: 'debug-breakpoint-data-unverified', size: '0.7rem' }), task.block_kind]
+      }),
+      jsxs('div', {
+        className: 'ml-auto flex min-w-0 shrink items-center gap-2',
+        children: [
+          typeof task.priority === 'number' && task.priority > 0 && jsxs('span', {
+            className: 'inline-flex items-center gap-0.5 text-ds-warning',
+            children: [jsx(Codicon, { name: 'arrow-up', size: '0.7rem' }), task.priority]
+          }),
+          task.progress && task.progress.total > 0 && jsx(KbMeta, { icon: 'checklist', children: `${task.progress.done}/${task.progress.total}` }),
+          Boolean(task.comment_count) && jsx(KbMeta, { icon: 'comment', children: task.comment_count }),
+          links > 0 && jsx(KbMeta, { icon: 'references', children: links }),
+          task.warnings && task.warnings.count > 0 && jsxs('span', {
+            className: 'inline-flex items-center gap-0.5 text-destructive',
+            children: [jsx(Codicon, { name: 'warning', size: '0.7rem' }), task.warnings.count]
+          }),
+          created && !task.assignee && jsx('span', { className: 'text-(--ui-text-quaternary)', children: created }),
+          jsx('span', { className: 'min-w-0 truncate font-mono text-(--ui-text-quaternary)', title: task.id, children: kbShortId(task.id) })
+        ]
+      })
     ]
   })
-  const text = (s) => jsx('pre', { className: 'whitespace-pre-wrap break-words font-sans text-xs leading-relaxed', children: s })
+  return {
+      onClick: onOpen,
+      className: cn(
+        'group relative flex cursor-pointer flex-col gap-2 rounded-md border border-(--ui-stroke-tertiary) border-l-2 bg-(--ui-bg-elevated) p-2.5',
+        'transition-colors hover:bg-primary/[0.06]'
+      ),
+      style: { '--kanban-tone': tone, borderLeftColor: tone },
+      children: [
+        (arc === 'running' || arc === 'stale') && jsx('span', { 'aria-hidden': true, className: cn('kanban-arc', arc === 'stale' && 'kanban-arc--stale') }),
+        jsx(KanbanCardBadges, { card: { id: task.id, status: task.status, assignee: task.assignee ?? null, tenant: task.tenant ?? null }, tenants }),
+        jsx('span', { className: 'line-clamp-2 text-[0.8125rem] font-medium leading-snug text-foreground', children: task.title || task.id }),
+        summary && jsx('span', { className: 'line-clamp-2 text-[0.6875rem] leading-snug text-(--ui-text-tertiary)', children: summary }),
+        footer
+      ]
+  }
+}
+
+// local patch 2026-12-15: card details window for the project Kanban tab, copied from the main Kanban
+// board's task drawer (kanban/drawer.tsx + kanban/ui.tsx: Section, Callout, StatusMenu, FeedTabs, ...) so a
+// card opens the same way from both places. Every action goes through /workspace/{id}/kanban/{task}/action,
+// which calls the main Kanban page's own routes. Not ported: the model picker (shown read-only) and
+// attachment upload/download (names only).
+const KB_FIELD_LABEL = 'text-[0.62rem] font-semibold uppercase tracking-[0.14em] text-(--ui-text-quaternary)'
+const KB_SEVERITY_TONE = { critical: 'var(--destructive, #f87171)', error: 'var(--destructive, #f87171)', warning: '#fbbf24' }
+const KB_LOCKED = ['running', 'review', 'scheduled']
+const kbCol = (status) => KANBAN_MOVE_TARGETS.find((c) => c.id === status) || KANBAN_COLUMNS.find((c) => c.id === status)
+const kbTone = (status) => kbCol(status)?.color || 'var(--ui-text-secondary)'
+const kbLabel = (status) => kbCol(status)?.label || status
+const kbIsAdminSummary = (s) => /^status changed to \w+ \(dashboard\/direct\)$/.test(s)
+
+function kbDuration(start, end) {
+  if (!start || !end || end < start) return null
+  const { unit, value } = coarseElapsed((end - start) * 1000)
+  return `${value}${KB_ELAPSED_SUFFIX[unit]}`
+}
+
+function kbEventText(event) {
+  let p = {}
+  if (typeof event.payload === 'string' && event.payload) {
+    try { p = JSON.parse(event.payload) } catch { return { label: event.kind.replace(/_/g, ' '), detail: event.payload } }
+  } else if (event.payload && typeof event.payload === 'object') {
+    p = event.payload
+  }
+  const str = (key) => (typeof p[key] === 'string' && p[key] ? p[key] : null)
+  const col = (key) => (str(key) ? kbLabel(str(key)) : null)
+  switch (event.kind) {
+    case 'created': return { label: `créée${col('status') ? ` dans ${col('status')}` : ''}${str('assignee') ? ` · assignée à ${str('assignee')}` : ''}` }
+    case 'status': {
+      const reason = str('reason')
+      return { label: `déplacée vers ${col('status') ?? '?'}`, detail: reason === 'parent_reopened' ? `parent ${str('parent') ?? ''} rouvert` : (reason ?? undefined) }
+    }
+    case 'assigned': return { label: str('assignee') ? `assignée à ${str('assignee')}` : 'désassignée' }
+    case 'commented': return { label: `commentaire de ${str('author') ?? "quelqu'un"}` }
+    case 'claimed': return { label: str('source_status') === 'review' ? 'prise par un agent de vérification' : 'prise par un agent' }
+    case 'spawned': return { label: 'agent démarré', detail: p.pid != null ? `pid ${p.pid}` : undefined }
+    case 'completed': return { label: 'terminée' }
+    case 'blocked': return { label: 'bloquée — décision humaine requise', detail: str('reason') ?? undefined }
+    case 'unblocked': return { label: `débloquée → ${col('status') || 'Prête'}` }
+    case 'reclaimed': return { label: 'récupérée — remise dans la file', detail: str('reason') ?? undefined }
+    case 'specified': return { label: "spécification écrite par l'agent de triage" }
+    case 'promoted': return { label: 'dépendances terminées — passée à Prête' }
+    case 'scheduled': return { label: 'planifiée pour plus tard', detail: str('reason') ?? undefined }
+    case 'archived': return { label: 'archivée' }
+    case 'reprioritized': return { label: `priorité mise à ${String(p.priority ?? '?')}` }
+    default: {
+      const detail = Object.entries(p).filter(([, v]) => v != null && typeof v !== 'object').map(([k, v]) => `${k}=${String(v)}`).join(' ')
+      return { label: event.kind.replace(/_/g, ' '), detail: detail || undefined }
+    }
+  }
+}
+
+function KbSection({ label, action, children }) {
+  return jsxs('section', {
+    className: 'flex flex-col gap-1.5',
+    children: [
+      jsxs('div', { className: 'flex items-center justify-between', children: [jsx('div', { className: KB_FIELD_LABEL, children: label }), action] }),
+      children
+    ]
+  })
+}
+
+function KbMetaRow({ label, children }) {
+  return jsx(KbSection, { label, children: jsx('div', { className: 'min-w-0 text-[0.75rem] text-(--ui-text-secondary) [overflow-wrap:anywhere]', children }) })
+}
+
+function KbCallout({ title, tone, icon = 'warning', children }) {
+  return jsxs('div', {
+    className: 'flex flex-col gap-2 rounded-md p-2.5',
+    style: { backgroundColor: `color-mix(in srgb, ${tone} 7%, transparent)`, borderLeft: `2px solid ${tone}` },
+    children: [
+      jsxs('div', {
+        className: 'flex items-start gap-1.5 text-[0.75rem] font-medium',
+        style: { color: tone },
+        children: [jsx(Codicon, { className: 'mt-px shrink-0', name: icon, size: '0.8rem' }), jsx('span', { children: title })]
+      }),
+      children
+    ]
+  })
+}
+
+function KbMarkdown({ text }) {
+  return jsx('div', {
+    className: 'min-w-0 [&_.aui-md>:first-child]:mt-0 [&_.aui-md>:last-child]:mb-0',
+    'data-selectable-text': 'true',
+    children: jsx(MessageTextContent, { media: false, text })
+  })
+}
+
+function KbStatusMenu({ status, onMove }) {
+  const tone = kbTone(status)
+  const targets = [...KANBAN_COLUMNS, KANBAN_MOVE_TARGETS.find((c) => c.id === 'archived')]
+    .filter((c) => c.id === status || !KB_LOCKED.includes(c.id))
+  return jsxs(DropdownMenu, {
+    children: [
+      jsx(DropdownMenuTrigger, {
+        asChild: true,
+        children: jsxs('button', {
+          type: 'button',
+          className: 'inline-flex items-center gap-1.5 rounded px-2 py-1 text-[0.6875rem] font-semibold uppercase tracking-wide transition-[filter] hover:brightness-105',
+          style: { backgroundColor: `color-mix(in srgb, ${tone} 15%, transparent)`, color: tone },
+          children: [
+            jsx('span', { className: 'size-1.5 rounded-full', style: { backgroundColor: tone } }),
+            kbLabel(status),
+            jsx(Codicon, { name: 'chevron-down', size: '0.7rem' })
+          ]
+        })
+      }),
+      jsx(DropdownMenuContent, {
+        align: 'start',
+        children: targets.map((c) => jsxs(DropdownMenuItem, {
+          title: c.help,
+          onSelect: () => onMove(c.id),
+          children: [
+            jsx('span', { className: 'size-2 rounded-full', style: { backgroundColor: c.color } }),
+            c.label,
+            c.id === status && jsx(Codicon, { className: 'ml-auto', name: 'check', size: '0.8rem' })
+          ]
+        }, c.id))
+      })
+    ]
+  })
+}
+
+function KbAssigneeMenu({ current, onReassign }) {
+  const { data } = useQuery({ queryKey: [ID, 'kanban-profiles'], queryFn: () => backendFetch('/kanban-profiles'), staleTime: 60000 })
+  return jsxs(DropdownMenu, {
+    children: [
+      jsx(DropdownMenuTrigger, {
+        asChild: true,
+        children: jsxs('button', {
+          type: 'button',
+          className: '-mx-1 inline-flex max-w-full items-center gap-1.5 rounded px-1 py-0.5 text-left transition-colors hover:bg-(--chrome-action-hover)',
+          children: [
+            current
+              ? jsxs(Fragment, { children: [jsx(KbAvatar, { name: current, size: '0.875rem' }), jsx('span', { className: 'truncate', children: current })] })
+              : jsx('span', { className: 'text-(--ui-text-quaternary)', children: 'non assignée' }),
+            jsx(Codicon, { className: 'shrink-0 text-(--ui-text-quaternary)', name: 'chevron-down', size: '0.65rem' })
+          ]
+        })
+      }),
+      jsx(DropdownMenuContent, {
+        align: 'start',
+        children: (data?.profiles || []).map((p) => jsxs(DropdownMenuItem, {
+          onSelect: () => onReassign(p.name),
+          children: [
+            jsx(KbAvatar, { name: p.name, size: '0.875rem' }),
+            p.name,
+            p.name === current && jsx(Codicon, { className: 'ml-auto', name: 'check', size: '0.8rem' })
+          ]
+        }, p.name))
+      })
+    ]
+  })
+}
+
+function KbCommentComposer({ onSubmit, onRequeue, pending, running }) {
+  const [body, setBody] = useState('')
+  const submit = () => {
+    const t = body.trim()
+    if (t && !pending) { onSubmit(t); setBody('') }
+  }
+  const requeue = () => {
+    const t = body.trim()
+    if (t && !pending) { onRequeue(t); setBody('') }
+  }
+  const empty = !body.trim() || pending
+  const sendLabel = running ? 'Envoyer' : 'Commenter'
+  return jsxs('div', {
+    className: 'flex flex-col gap-1.5',
+    children: [
+      jsxs('div', {
+        className: 'relative',
+        children: [
+          jsx(Textarea, {
+            className: 'field-sizing-content max-h-40 resize-none pr-9 text-[0.8125rem]',
+            value: body,
+            onChange: (e) => setBody(e.target.value),
+            onKeyDown: (e) => {
+              if (isSubmitEnter(e) && !e.shiftKey) { e.preventDefault(); submit() }
+            },
+            placeholder: running ? "Écrire à l'agent en cours…" : 'Ajouter un commentaire…'
+          }),
+          jsx(Tip, {
+            label: sendLabel,
+            children: jsx(Button, {
+              'aria-label': sendLabel,
+              className: 'absolute top-1 right-1 text-muted-foreground/80 hover:text-foreground',
+              disabled: empty,
+              onClick: submit,
+              size: 'icon-xs',
+              type: 'button',
+              variant: 'ghost',
+              children: jsx(Codicon, { name: 'arrow-up', size: '0.85rem' })
+            })
+          })
+        ]
+      }),
+      running && jsxs('div', {
+        className: 'flex items-center justify-between gap-2',
+        children: [
+          jsx('span', { className: 'text-[0.625rem] leading-tight text-(--ui-text-quaternary)', children: "Livré à l'agent pendant son exécution." }),
+          jsxs(Button, {
+            className: 'shrink-0', disabled: empty, onClick: requeue, size: 'xs', variant: 'outline',
+            children: [jsx(Codicon, { name: 'debug-restart', size: '0.7rem' }), 'Relancer avec la note']
+          })
+        ]
+      })
+    ]
+  })
+}
+
+function KbDescription({ body, onSave }) {
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState('')
+  return jsx(KbSection, {
+    label: 'Description',
+    action: jsx(Button, {
+      'aria-label': editing ? 'Annuler' : 'Modifier la description',
+      onClick: () => { setDraft(body ?? ''); setEditing(!editing) },
+      size: 'icon-xs',
+      variant: 'ghost',
+      children: jsx(Codicon, { name: editing ? 'close' : 'edit', size: '0.75rem' })
+    }),
+    children: editing
+      ? jsxs('div', {
+          className: 'flex flex-col gap-1.5',
+          children: [
+            jsx(Textarea, { className: 'min-h-24 text-[0.75rem]', value: draft, onChange: (e) => setDraft(e.target.value) }),
+            jsx(Button, { className: 'self-end', size: 'xs', variant: 'secondary', onClick: () => { onSave(draft); setEditing(false) }, children: 'Enregistrer' })
+          ]
+        })
+      : body
+        ? jsx(KbMarkdown, { text: body })
+        : jsx('p', { className: 'text-[0.8125rem] text-(--ui-text-quaternary)', children: 'Aucune description.' })
+  })
+}
+
+function KbEstimate({ run, taskId }) {
+  const [result, setResult] = useState(null)
+  const [pending, setPending] = useState(false)
+  useEffect(() => setResult(null), [taskId])
+  const go = async () => {
+    setPending(true)
+    try {
+      const r = await run({ action: 'estimate' })
+      if (r?.ok) setResult(r)
+      else host.notify({ kind: 'warning', message: r?.reason || "Impossible d'estimer" })
+    } catch (err) {
+      host.notify({ kind: 'error', message: String(err?.message || err) })
+    } finally {
+      setPending(false)
+    }
+  }
+  return jsx(KbSection, {
+    label: 'Estimation',
+    children: result?.ok
+      ? jsxs('div', {
+          className: 'flex flex-col gap-1',
+          children: [
+            jsxs('div', {
+              className: 'flex items-center gap-2 text-[0.8125rem]',
+              children: [
+                jsx('span', { className: 'font-medium tabular-nums text-(--ui-text-secondary)', children: `~${compactNumber(result.est_tokens)} jetons` }),
+                result.complexity && jsx('span', { className: 'text-(--ui-text-tertiary)', children: `· ${result.complexity}` }),
+                jsx(Button, {
+                  'aria-label': 'Réestimer', className: 'ml-auto', disabled: pending, onClick: go, size: 'icon-xs', variant: 'ghost',
+                  children: jsx(Codicon, { name: 'refresh', size: '0.75rem', spinning: pending })
+                })
+              ]
+            }),
+            result.rationale && jsx('p', { className: 'text-[0.6875rem] leading-relaxed text-(--ui-text-quaternary)', children: result.rationale })
+          ]
+        })
+      : jsxs('div', {
+          className: 'flex items-center gap-2',
+          children: [
+            jsxs(Button, {
+              disabled: pending, onClick: go, size: 'xs', variant: 'outline',
+              children: [jsx(Codicon, { name: pending ? 'loading' : 'dashboard', size: '0.75rem', spinning: pending }), pending ? 'Estimation…' : "Estimer l'effort"]
+            }),
+            jsx('span', { className: 'text-[0.625rem] text-(--ui-text-quaternary)', children: 'appelle un modèle' })
+          ]
+        })
+  })
+}
+
+function KbFeedTabs({ detail, log, running, pending, onComment, onRequeue }) {
+  const [tab, setTab] = useState('comments')
+  const comments = detail.comments || []
+  const events = detail.events || []
+  const runs = detail.runs || []
+  const hasLog = Boolean(log?.exists && log.content)
+  const switchable = events.length > 0 || runs.length > 0 || hasLog
+  const tabs = [
+    { id: 'comments', label: `Commentaires · ${comments.length}` },
+    events.length > 0 && { id: 'activity', label: `Activité · ${events.length}` },
+    runs.length > 0 && { id: 'runs', label: `Exécutions · ${runs.length}` },
+    hasLog && { id: 'log', label: "Journal de l'agent" }
+  ].filter(Boolean)
+  const help = jsx(Tip, {
+    label: running
+      ? "Un commentaire est livré à l'agent en cours d'exécution en quelques secondes."
+      : "Les commentaires sont lus par l'agent au prochain lancement de la carte.",
+    children: jsx('span', {
+      className: 'grid size-5 place-items-center rounded text-(--ui-text-quaternary) hover:text-(--ui-text-secondary)',
+      children: jsx(Codicon, { name: 'question', size: '0.8rem' })
+    })
+  })
+  const body = jsxs('div', {
+    className: 'flex flex-col gap-4',
+    children: [
+      tab === 'comments' && jsxs(Fragment, {
+        children: [
+          comments.length > 0 && jsx('ul', {
+            className: 'flex flex-col gap-3',
+            children: comments.map((c) => jsxs('li', {
+              className: 'flex flex-col gap-0.5',
+              children: [
+                jsxs('div', {
+                  className: 'flex items-baseline gap-2 text-[0.75rem]',
+                  children: [
+                    jsx('span', { className: 'font-medium text-(--ui-text-secondary)', children: c.author }),
+                    jsx('span', { className: 'text-[0.625rem] text-(--ui-text-quaternary)', children: kbAgo(c.created_at) })
+                  ]
+                }),
+                jsx(KbMarkdown, { text: c.body || '' })
+              ]
+            }, c.id))
+          }),
+          jsx(KbCommentComposer, { onSubmit: onComment, onRequeue, pending, running })
+        ]
+      }),
+      tab === 'activity' && jsx(FadeScroll, {
+        deps: events.length,
+        maxHeight: '7rem',
+        children: jsx('ul', {
+          className: 'flex flex-col gap-1',
+          children: events.map((ev) => {
+            const { label, detail: extra } = kbEventText(ev)
+            return jsxs('li', {
+              className: 'flex items-baseline gap-2 text-[0.6875rem]',
+              children: [
+                jsx('span', { className: 'shrink-0 text-(--ui-text-secondary)', children: label }),
+                extra && jsx('span', { className: 'min-w-0 truncate text-[0.625rem] text-(--ui-text-quaternary)', title: extra, children: extra }),
+                jsx('span', { className: 'ml-auto shrink-0 text-(--ui-text-quaternary)', children: kbAgo(ev.created_at) })
+              ]
+            }, ev.id)
+          })
+        })
+      }),
+      tab === 'runs' && jsx(FadeScroll, {
+        maxHeight: '11rem',
+        children: jsx('ul', {
+          className: 'flex flex-col gap-1.5',
+          children: runs.map((r) => {
+            const failed = ['crashed', 'failed', 'timed_out', 'gave_up'].includes(r.outcome ?? r.status)
+            const dur = kbDuration(r.started_at, r.ended_at)
+            return jsxs('li', {
+              className: 'flex flex-col gap-0.5 text-[0.6875rem]',
+              children: [
+                jsxs('div', {
+                  className: 'flex items-center gap-2',
+                  children: [
+                    jsx(Badge, { size: 'xs', variant: failed ? 'destructive' : 'muted', children: r.outcome ?? r.status }),
+                    r.profile && jsx('span', { className: 'text-(--ui-text-tertiary)', children: r.profile }),
+                    dur && jsx('span', { className: 'text-(--ui-text-quaternary)', children: dur }),
+                    jsx('span', { className: 'ml-auto shrink-0 text-(--ui-text-quaternary)', children: kbAgo(r.ended_at ?? r.started_at) })
+                  ]
+                }),
+                (r.error || r.summary) && jsx('p', {
+                  className: cn('line-clamp-2 whitespace-pre-wrap', r.error ? 'text-destructive' : 'text-(--ui-text-quaternary)'),
+                  children: r.error ?? r.summary
+                })
+              ]
+            }, r.id)
+          })
+        })
+      }),
+      tab === 'log' && hasLog && jsx(FadeScroll, {
+        deps: log.content.length,
+        maxHeight: '12rem',
+        children: jsx(LogView, { className: 'border-0 px-0', children: log.content })
+      })
+    ]
+  })
+  if (!switchable) return jsx(KbSection, { label: `Commentaires · ${comments.length}`, action: help, children: body })
+  return jsxs('section', {
+    className: 'flex flex-col gap-3',
+    children: [
+      jsxs('div', {
+        className: 'flex items-center justify-between gap-2',
+        children: [jsx(SegmentedControl, { options: tabs, value: tab, onChange: setTab }), help]
+      }),
+      body
+    ]
+  })
+}
+
+function KbLinkChips({ ids, titles, onOpen }) {
+  return jsx('div', {
+    className: 'flex flex-wrap gap-1',
+    children: ids.map((lid) => {
+      const label = titles.get(lid) || kbShortId(lid)
+      return jsx(Tip, {
+        label,
+        children: jsx('button', {
+          type: 'button',
+          'aria-label': label,
+          className: 'max-w-full truncate rounded bg-(--ui-bg-quaternary) px-1.5 py-0.5 text-[0.6875rem] text-(--ui-text-secondary) transition-colors hover:bg-(--chrome-action-hover) hover:text-foreground',
+          onClick: () => onOpen(lid),
+          children: label
+        })
+      }, lid)
+    })
+  })
+}
+
+function KbSidebar({ task, detail, running, act, run, onOpenLinked }) {
+  const titles = new Map((detail.link_tasks || []).map((l) => [l.id, l.title]))
+  const links = detail.links || { parents: [], children: [] }
+  const model = [task.provider_override, task.model_override, task.reasoning_effort].filter(Boolean).join(' · ')
+  return jsxs('aside', {
+    className: 'flex w-64 shrink-0 flex-col gap-4 overflow-y-auto border-l border-(--ui-stroke-tertiary) px-4 pb-5',
+    children: [
+      jsx(KbMetaRow, { label: 'Assignée à', children: jsx(KbAssigneeMenu, { current: task.assignee, onReassign: (profile) => act({ action: 'reassign', profile }) }) }),
+      typeof task.priority === 'number' && jsx(KbMetaRow, {
+        label: 'Priorité',
+        children: task.priority > 0
+          ? jsxs('span', { className: 'inline-flex items-center gap-0.5 text-ds-warning', children: [jsx(Codicon, { name: 'arrow-up', size: '0.7rem' }), task.priority] })
+          : jsx('span', { className: 'text-(--ui-text-quaternary)', children: task.priority })
+      }),
+      task.tenant && jsx(KbMetaRow, { label: 'Locataire', children: task.tenant }),
+      task.status === 'blocked' && task.block_kind && jsx(KbMetaRow, { label: 'Raison du blocage', children: jsx('span', { className: 'text-destructive', children: task.block_kind }) }),
+      typeof task.block_recurrences === 'number' && task.block_recurrences > 0 && jsx(KbMetaRow, { label: 'Blocages répétés', children: `×${task.block_recurrences}` }),
+      typeof task.consecutive_failures === 'number' && task.consecutive_failures > 0 && jsx(KbMetaRow, { label: 'Échecs consécutifs', children: task.consecutive_failures }),
+      task.last_failure_error && jsx(KbMetaRow, {
+        label: 'Dernière erreur',
+        children: jsx('span', { className: 'whitespace-pre-wrap font-mono text-[0.65rem] leading-snug text-(--ui-text-tertiary)', children: task.last_failure_error })
+      }),
+      task.workspace_path && jsx(KbMetaRow, {
+        label: 'Espace de travail',
+        children: jsxs('div', {
+          className: 'flex items-start gap-1.5',
+          children: [
+            jsxs('div', {
+              className: 'flex min-w-0 flex-1 flex-col items-start gap-1',
+              children: [
+                task.workspace_kind && task.workspace_kind !== 'dir' && jsx(Badge, { size: 'xs', variant: 'muted', children: task.workspace_kind }),
+                jsx('span', { className: 'font-mono text-[0.6875rem] leading-snug text-(--ui-text-tertiary)', children: task.workspace_path })
+              ]
+            }),
+            jsx(CopyButton, { appearance: 'icon', buttonSize: 'icon-xs', buttonVariant: 'ghost', className: '-mt-0.5 shrink-0', text: task.workspace_path })
+          ]
+        })
+      }),
+      jsx(KbMetaRow, {
+        label: 'Modèle',
+        children: jsx(Tip, { label: 'Se change depuis la page Kanban.', children: jsx('span', { className: 'cursor-help', children: model || 'Défaut du profil' }) })
+      }),
+      (links.parents || []).length > 0 && jsx(KbMetaRow, { label: 'Bloquée par', children: jsx(KbLinkChips, { ids: links.parents, titles, onOpen: onOpenLinked }) }),
+      (links.children || []).length > 0 && jsx(KbMetaRow, { label: 'Bloque', children: jsx(KbLinkChips, { ids: links.children, titles, onOpen: onOpenLinked }) }),
+      task.created_by && jsx(KbMetaRow, { label: 'Créée par', children: task.created_by }),
+      kbAgo(task.created_at) && jsx(KbMetaRow, { label: 'Créée', children: kbAgo(task.created_at) }),
+      running && task.worker_pid ? jsx(KbMetaRow, { label: "PID de l'agent", children: task.worker_pid }) : null,
+      jsx(KbEstimate, { run, taskId: task.id }),
+      Array.isArray(detail.attachments) && jsx(KbSection, {
+        label: `Pièces jointes · ${detail.attachments.length}`,
+        children: detail.attachments.length > 0
+          ? jsx('ul', {
+              className: 'flex flex-col gap-1',
+              children: detail.attachments.map((a) => jsx('li', { className: 'truncate text-[0.75rem] text-(--ui-text-tertiary)', title: a.filename, children: a.filename }, a.id))
+            })
+          : jsx('p', { className: 'text-[0.75rem] text-(--ui-text-quaternary)', children: 'Aucune pièce jointe.' })
+      })
+    ]
+  })
+}
+
+function KbDiagnostics({ task, act, copy }) {
+  return jsx(KbSection, {
+    label: `Diagnostics · ${task.diagnostics.length}`,
+    children: jsx('div', {
+      className: 'flex flex-col gap-2',
+      children: task.diagnostics.map((d) => {
+        const actions = (d.actions || []).filter((a) => ['reclaim', 'unblock', 'cli_hint'].includes(a.kind))
+        return jsxs(KbCallout, {
+          title: `${d.title}${d.count > 1 ? ` ×${d.count}` : ''}`,
+          tone: KB_SEVERITY_TONE[d.severity] || KB_SEVERITY_TONE.warning,
+          children: [
+            jsx('p', { className: 'whitespace-pre-wrap text-[0.6875rem] leading-relaxed text-(--ui-text-secondary)', children: d.detail }),
+            actions.length > 0 && jsx('div', {
+              className: 'flex flex-wrap gap-1.5',
+              children: actions.map((a) => jsxs(Button, {
+                size: 'xs',
+                variant: a.suggested ? 'secondary' : 'outline',
+                onClick: () => {
+                  if (a.kind === 'reclaim') act({ action: 'reclaim' })
+                  else if (a.kind === 'unblock') act({ action: 'patch', fields: { status: 'ready' } }, { done: `Carte ${kbShortId(task.id)} débloquée` })
+                  else copy(String(a.payload?.command ?? a.label), 'Commande copiée')
+                },
+                children: [a.kind === 'cli_hint' && jsx(Codicon, { name: 'copy', size: '0.7rem' }), a.label]
+              }, `${a.kind}-${a.label}`))
+            })
+          ]
+        }, `${d.kind}-${d.last_seen_at}`)
+      })
+    })
+  })
+}
+
+function KanbanCardDialog({ open, onOpenChange, projectId, card, onOpenCard }) {
+  const board = card?.board || null
+  const id = card?.id
+  const enabled = open && Boolean(projectId && id)
+  const { data: detail, error } = useQuery({
+    queryKey: [ID, 'kanban-card', projectId, id],
+    queryFn: () => backendFetch(`/workspace/${projectId}/kanban/${encodeURIComponent(id)}/detail`, { method: 'POST', body: { board } }),
+    enabled,
+    refetchInterval: 30000
+  })
+  const task = detail?.task
+  const running = task?.status === 'running'
+  const run = (payload) => backendFetch(`/workspace/${projectId}/kanban/${encodeURIComponent(id)}/action`, { method: 'POST', body: { board, ...payload } })
+  const { data: log } = useQuery({
+    queryKey: [ID, 'kanban-card-log', projectId, id],
+    queryFn: () => run({ action: 'log' }).catch(() => null),
+    enabled,
+    refetchInterval: running ? 3000 : 15000
+  })
+  const [pending, setPending] = useState(false)
+  const act = async (payload, { done, close } = {}) => {
+    setPending(true)
+    try {
+      await run(payload)
+      if (done) host.notify({ kind: 'success', message: done })
+      if (close) onOpenChange(false)
+    } catch (err) {
+      host.notify({ kind: 'error', message: String(err?.message || err) })
+    } finally {
+      setPending(false)
+      invalidateAll()
+    }
+  }
+  const move = (status) => {
+    if (!task || status === task.status) return
+    act({ action: 'patch', fields: { status } }, { done: `Carte déplacée vers ${kbLabel(status)}` })
+  }
+  const remove = () => backendFetch(`/workspace/${projectId}/kanban/${encodeURIComponent(id)}/delete`, { method: 'POST', body: { board } })
+    .then(() => { onOpenChange(false); invalidateAll() }, (err) => host.notify({ kind: 'error', message: String(err?.message || err) }))
+  const copy = (text, message) => { void writeClipboardText(text); host.notify({ kind: 'info', message }) }
+
+  const actionsMenu = task && jsxs(DropdownMenu, {
+    children: [
+      jsx(DropdownMenuTrigger, {
+        asChild: true,
+        children: jsx(Button, { 'aria-label': 'Actions de la carte', size: 'icon-xs', variant: 'ghost', children: jsx(Codicon, { name: 'ellipsis' }) })
+      }),
+      jsxs(DropdownMenuContent, {
+        align: 'end',
+        children: [
+          jsxs(DropdownMenuItem, { onSelect: () => copy(task.id, `Identifiant copié : ${task.id}`), children: [jsx(Codicon, { name: 'copy', size: '0.85rem' }), "Copier l'identifiant"] }),
+          jsxs(DropdownMenuItem, { onSelect: () => copy(task.title || task.id, 'Titre copié'), children: [jsx(Codicon, { name: 'copy', size: '0.85rem' }), 'Copier le titre'] }),
+          jsxs(DropdownMenuItem, { onSelect: () => { onOpenChange(false); host.navigate('/kanban') }, children: [jsx(Codicon, { name: 'link-external', size: '0.85rem' }), 'Ouvrir la page Kanban'] }),
+          jsx(DropdownMenuSeparator, {}),
+          jsxs(DropdownMenuItem, { onSelect: () => act({ action: 'patch', fields: { status: 'archived' } }, { close: true }), children: [jsx(Codicon, { name: 'archive', size: '0.85rem' }), 'Archiver'] }),
+          jsxs(DropdownMenuItem, { className: 'text-destructive', onSelect: remove, children: [jsx(Codicon, { name: 'trash', size: '0.85rem' }), 'Supprimer'] })
+        ]
+      })
+    ]
+  })
+
+  const content = error
+    ? jsx(ErrorState, { title: String(error?.message || error) })
+    : detail?._backendOffline
+      ? jsx(ErrorState, { title: 'Détails indisponibles : redémarre la passerelle Hermes une fois pour activer cette fenêtre.' })
+      : !task
+        ? jsx('div', { className: 'grid h-32 place-items-center', children: jsx(Loader, { type: 'lemniscate-bloom' }) })
+        : jsxs('div', {
+            className: 'flex min-h-0 flex-1',
+            children: [
+              jsx('div', {
+                className: 'min-w-0 flex-1 overflow-y-auto px-5 pb-5',
+                children: jsxs('div', {
+                  className: 'flex flex-col gap-5',
+                  children: [
+                    task.diagnostics && task.diagnostics.length > 0 && jsx(KbDiagnostics, { task, act, copy }),
+                    jsx(KbDescription, { body: task.body, onSave: (body) => act({ action: 'patch', fields: { body } }) }),
+                    task.result && jsx(KbSection, { label: 'Résultat', children: jsx(KbMarkdown, { text: task.result }) }),
+                    task.latest_summary && !kbIsAdminSummary(task.latest_summary) &&
+                      jsx(KbSection, { label: 'Dernier résumé', children: jsx(KbMarkdown, { text: task.latest_summary }) }),
+                    jsx(KbFeedTabs, {
+                      detail,
+                      log,
+                      running,
+                      pending,
+                      onComment: (body) => act({ action: 'comment', body }),
+                      onRequeue: async (body) => {
+                        await act({ action: 'comment', body })
+                        await act({ action: 'reclaim' }, { done: 'Note publiée, carte remise dans la file' })
+                      }
+                    })
+                  ]
+                })
+              }),
+              jsx(KbSidebar, { task, detail, running, act, run, onOpenLinked: (lid) => onOpenCard({ id: lid, board }) })
+            ]
+          })
+
   return jsx(Dialog, {
     open,
     onOpenChange,
     children: jsxs(DialogContent, {
-      className: 'sm:max-w-[760px]',
+      'aria-describedby': undefined,
+      bodyClassName: 'flex max-h-[min(84vh,54rem)] flex-col gap-0 overflow-hidden p-0',
+      className: 'w-[min(62rem,94vw)] max-w-none',
+      showCloseButton: false,
       children: [
-        jsxs(DialogHeader, {
+        jsxs('header', {
+          className: 'flex flex-col gap-2 px-5 pt-4 pb-3',
           children: [
-            jsx(DialogTitle, { children: task.title || card?.title || 'Carte' }),
-            jsx(DialogDescription, {
-              children: jsxs('span', {
-                className: 'inline-flex flex-wrap items-center gap-2',
-                children: [
-                  jsx('span', { style: { width: 8, height: 8, borderRadius: 9999, backgroundColor: col?.color || '#9ca3af', display: 'inline-block' } }),
-                  col?.label || task.status,
-                  jsx('span', { className: 'font-mono', children: `· ${task.assignee || 'non assignée'} · ${task.id || card?.id || ''}` }),
-                  task.created_at && jsx('span', { children: `· créée ${kbWhen(task.created_at)}` })
-                ]
-              })
-            })
+            jsxs('div', {
+              className: 'flex items-center gap-2',
+              children: [
+                task
+                  ? jsx(KbStatusMenu, { status: task.status, onMove: move })
+                  : jsx('span', { className: 'font-mono text-sm text-(--ui-text-tertiary)', children: kbShortId(id) }),
+                task && jsx('span', { className: 'font-mono text-[0.625rem] text-(--ui-text-quaternary)', 'data-selectable-text': 'true', children: kbShortId(task.id) }),
+                jsxs('div', {
+                  className: 'ml-auto flex items-center gap-0.5',
+                  children: [
+                    actionsMenu,
+                    jsx(Button, { 'aria-label': 'Fermer', onClick: () => onOpenChange(false), size: 'icon-xs', variant: 'ghost', children: jsx(Codicon, { name: 'close' }) })
+                  ]
+                })
+              ]
+            }),
+            jsx(DialogTitle, { className: 'leading-snug', 'data-selectable-text': 'true', children: task ? task.title || task.id : (card?.title || kbShortId(id)) })
           ]
         }),
-        jsx(ScrollArea, {
-          className: 'h-[460px] rounded-md border border-(--ui-stroke-secondary) p-3',
-          children: isLoading
-            ? jsx(GlyphSpinner, {})
-            : jsxs('div', {
-                className: 'flex flex-col gap-4',
-                children: [
-                  error && jsx('div', { className: 'text-xs text-(--ui-text-danger,#ef4444)', children: String(error?.message || error) }),
-                  data?._backendOffline && jsx('div', { className: 'text-xs text-(--ui-text-tertiary)', children: 'Détails indisponibles : redémarre la passerelle Hermes une fois pour activer cette fenêtre.' }),
-                  section('Description', text(task.body || '—')),
-                  result && section('Résultat', text(result)),
-                  section(`Commentaires (${comments.length})`, comments.length === 0
-                    ? text('—')
-                    : jsx('div', {
-                        className: 'flex flex-col gap-2',
-                        children: comments.map((c, i) => jsxs('div', {
-                          key: c.id || i,
-                          className: 'rounded-md border border-(--ui-stroke-secondary) p-2',
-                          children: [
-                            jsx('div', { className: 'mb-1 font-mono text-[10px] text-(--ui-text-tertiary)', children: `${c.author || ''} · ${kbWhen(c.created_at)}` }),
-                            text(c.body || '')
-                          ]
-                        }))
-                      })),
-                  runs.length > 0 && section(`Exécutions (${runs.length})`, jsx('div', {
-                    className: 'flex flex-col gap-1 font-mono text-[11px] text-(--ui-text-secondary)',
-                    children: runs.map((r, i) => jsx('div', {
-                      key: r.id || i,
-                      children: `#${r.id ?? i + 1} · ${r.outcome || r.status || ''} · ${r.profile || ''} · ${kbWhen(r.started_at)}`
-                    }))
-                  }))
-                ]
-              })
-        }),
-        jsx(DialogFooter, {
-          children: jsxs('div', {
-            className: 'flex w-full justify-between gap-2',
-            children: [
-              jsx(Button, { variant: 'ghost', onClick: () => { onOpenChange(false); host.navigate('/kanban') }, children: 'Ouvrir dans Kanban' }),
-              jsx(Button, { variant: 'ghost', onClick: () => onOpenChange(false), children: 'Fermer' })
-            ]
-          })
-        })
+        jsx('div', { className: 'flex min-h-0 flex-1 flex-col', 'data-selectable-text': 'true', children: content })
       ]
     })
   })
@@ -1044,7 +1735,8 @@ function ProjectDetailView({ project, isActive, onBack }) {
         open: Boolean(openCard),
         onOpenChange: (v) => { if (!v) setOpenCard(null) },
         projectId: project.id,
-        card: openCard
+        card: openCard,
+        onOpenCard: setOpenCard
       }),
       // Top Header
       jsxs('div', {
@@ -1391,38 +2083,34 @@ function ProjectDetailView({ project, isActive, onBack }) {
                                     .filter((col) => col.always || kanban.tasks.some((t) => t.status === col.id))
                                     .map((col) => {
                                       const cards = kanban.tasks.filter((t) => t.status === col.id)
+                                      const tenants = [...new Set(kanban.tasks.map((t) => t.tenant).filter(Boolean))].sort()
+                                      // local patch 2026-12-15: lane look of the main Kanban board (kanban/board.tsx Column)
                                       return jsxs('div', {
                                         key: col.id,
-                                        className: 'flex min-w-56 flex-1 flex-col gap-2 rounded-lg p-2',
-                                        style: { backgroundColor: 'var(--ui-surface-secondary, rgba(127,127,127,0.06))' },
+                                        className: 'flex w-64 shrink-0 flex-col rounded-lg bg-[color-mix(in_srgb,var(--ui-bg-quinary)_50%,transparent)] p-2',
                                         children: [
-                                          jsxs('div', {
-                                            className: 'flex items-center gap-1.5 px-1 text-[11px] font-semibold uppercase tracking-wide text-(--ui-text-secondary)',
+                                          jsxs('header', {
+                                            className: 'mb-1.5 flex h-5 items-center gap-1.5 px-1',
                                             children: [
-                                              jsx('span', { style: { width: 7, height: 7, borderRadius: 9999, backgroundColor: col.color, display: 'inline-block' } }),
-                                              col.label,
-                                              jsx('span', { className: 'font-normal text-(--ui-text-tertiary)', children: String(cards.length) })
+                                              jsx('span', { className: 'size-1.5 rounded-full', style: { backgroundColor: col.color } }),
+                                              jsx(Tip, {
+                                                label: col.help,
+                                                children: jsx('span', { className: 'cursor-help text-[0.6875rem] font-medium uppercase tracking-wide text-(--ui-text-tertiary)', children: col.label })
+                                              }),
+                                              jsx('span', { className: 'text-[0.625rem] tabular-nums text-(--ui-text-quaternary)', children: String(cards.length) })
                                             ]
                                           }),
-                                          cards.length === 0
-                                            ? jsx('div', { className: 'px-1 py-4 text-center text-[11px] text-(--ui-text-tertiary)', children: 'Vide' })
+                                          jsx('div', {
+                                            className: 'relative flex min-h-16 flex-col gap-2',
+                                            children: cards.length === 0
+                                            ? jsx('div', { className: 'pointer-events-none absolute inset-0 grid place-items-center text-[0.6875rem] text-(--ui-text-quaternary)', children: 'Vide' })
                                             : cards.map((t) =>
                                                 // local patch 2026-12-15: same right-click menu as the main Kanban page
                                                 jsxs(ContextMenu, {
                                                   children: [
                                                     jsx(ContextMenuTrigger, {
                                                       asChild: true,
-                                                      children: jsxs('div', {
-                                                        title: t.body || t.title,
-                                                        onClick: () => setOpenCard(t),
-                                                        className: 'flex cursor-pointer flex-col gap-1 rounded-md border border-(--ui-stroke-secondary) bg-(--ui-surface-primary,transparent) p-2 text-xs transition-colors hover:border-(--ui-accent)',
-                                                        style: { borderLeft: `3px solid ${col.color}` },
-                                                        children: [
-                                                          jsx('div', { className: 'line-clamp-2 font-medium', children: t.title }),
-                                                          t.body && jsx('div', { className: 'line-clamp-2 text-[11px] text-(--ui-text-secondary)', children: t.body.replace(/^En attente du feu vert[^\n]*\n*/i, '') }),
-                                                          jsx('div', { className: 'font-mono text-[10px] text-(--ui-text-tertiary)', children: `${t.assignee || 'non assignée'} · ${t.id}` })
-                                                        ]
-                                                      })
+                                                      children: jsxs('div', kanbanTileProps({ task: t, tone: col.color, tenants, onOpen: () => setOpenCard(t) }))
                                                     }),
                                                     jsxs(ContextMenuContent, {
                                                       children: [
@@ -1433,6 +2121,7 @@ function ProjectDetailView({ project, isActive, onBack }) {
                                                         jsx(ContextMenuSeparator, {}),
                                                         ...KANBAN_MOVE_TARGETS.filter((s) => s.id !== t.status).map((s) =>
                                                           jsxs(ContextMenuItem, {
+                                                            title: s.help,
                                                             onSelect: () => moveKanbanCard(t, s.id),
                                                             children: [
                                                               jsx('span', { style: { width: 8, height: 8, borderRadius: 9999, backgroundColor: s.color, display: 'inline-block' } }),
@@ -1451,6 +2140,7 @@ function ProjectDetailView({ project, isActive, onBack }) {
                                                   ]
                                                 }, t.id)
                                               )
+                                          })
                                         ]
                                       })
                                     })

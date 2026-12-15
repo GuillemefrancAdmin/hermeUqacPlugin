@@ -332,8 +332,20 @@ def _git_info(root: Path | None) -> dict[str, Any]:
         return {"is_repo": True, "branch": None, "dirty": 0}
 
 
-def _load_kanban_rows(board: str | None = None) -> tuple[bool, list[dict[str, Any]]]:
-    """Tasks of ``board`` (None = the active board). Local patch 2026-12-14: per-project boards."""
+def _load_kanban_rows(board: str | None = None, rich: bool = False) -> tuple[bool, list[dict[str, Any]]]:
+    """Tasks of ``board`` (None = the active board). Local patch 2026-12-14: per-project boards.
+
+    Local patch 2026-12-15: ``rich`` asks the built-in Kanban plugin's own ``get_board`` for the cards,
+    so they carry what its card tiles show (run summary, comment/link counts, sub-task progress,
+    warnings, run start) in the main board's order. Falls back to the plain rows if that fails.
+    """
+    if rich:
+        try:
+            data = _kanban_api().get_board(tenant=None, include_archived=False, board=board,
+                                           workflow_template_id=None, current_step_key=None)
+            return True, [t for col in data.get("columns") or [] for t in col.get("tasks") or []]
+        except Exception:
+            pass
     try:
         from hermes_cli import kanban_db as kdb
         from hermes_cli import kanban_db_connect as kdbc
@@ -374,12 +386,13 @@ def _is_within_root(root_path: Path | None, candidate: str) -> bool:
 
 
 def _read_kanban_tasks(proj: dict[str, Any], preloaded: tuple[bool, list[dict[str, Any]]] | None = None) -> dict[str, Any]:
-    avail, rows = preloaded if preloaded is not None else _load_kanban_rows()
+    rich = preloaded is None  # the project's own tab draws full cards; the grid only needs counts
+    avail, rows = preloaded if preloaded is not None else _load_kanban_rows(rich=True)
     # Every task on the project's own board belongs to the project (local patch 2026-12-14).
     own_board = _project_board(proj)
     own_ids: set[str] = set()
     if own_board:
-        b_avail, b_rows = _load_kanban_rows(own_board)
+        b_avail, b_rows = _load_kanban_rows(own_board, rich=rich)
         if b_avail:
             avail = True
             own_ids = {str(r.get("id")) for r in b_rows}
@@ -422,6 +435,18 @@ def _read_kanban_tasks(proj: dict[str, Any], preloaded: tuple[bool, list[dict[st
                 "priority": d.get("priority"),
                 "body": body[:240],
                 "updated_at": d.get("completed_at") or d.get("started_at") or d.get("created_at"),
+                # local patch 2026-12-15: the fields the main Kanban board's card tile reads
+                "tenant": d.get("tenant"),
+                "latest_summary": d.get("latest_summary"),
+                "created_at": d.get("created_at"),
+                "started_at": d.get("started_at"),
+                "current_run_started_at": d.get("current_run_started_at"),
+                "last_heartbeat_at": d.get("last_heartbeat_at"),
+                "block_kind": d.get("block_kind"),
+                "link_counts": d.get("link_counts"),
+                "comment_count": d.get("comment_count"),
+                "progress": d.get("progress"),
+                "warnings": d.get("warnings"),
             })
     # local patch 2026-12-15: return every card (the column view needs them all), not the first 30
     return {"available": True, "tasks": matched[:500], "total": len(matched), "counts": counts}
@@ -854,6 +879,57 @@ def delete_project_kanban_task(project_id: str, task_id: str, body: dict = Body(
         _kanban_api().delete_task(task_id, board=board)
         return {"ok": True, "kanban": _read_kanban_tasks(proj)}
     return _kanban_action(run)
+
+
+# --- local patch 2026-12-15: the rest of the main Kanban card drawer, for the project tab's copy of it ---
+# One entry point, each action forwarded to the built-in Kanban route that the main drawer calls.
+_CARD_ACTIONS = {"patch", "comment", "reassign", "reclaim", "estimate", "log"}
+_PATCH_FIELDS = {"status", "body", "title", "priority"}
+
+
+@router.post("/workspace/{project_id}/kanban/{task_id}/action")
+def action_project_kanban_task(project_id: str, task_id: str, body: dict = Body(...)):
+    proj = _get_project(project_id)
+    if not proj:
+        return JSONResponse({"error": {"code": "not_found", "message": "Project not found"}}, status_code=404)
+    action = str(body.get("action") or "")
+    if action not in _CARD_ACTIONS:
+        return JSONResponse({"error": {"code": "bad_action", "message": f"Unknown action: {action}"}}, status_code=400)
+    board = _card_board(proj, task_id, body.get("board"))
+
+    def nudge(api):
+        # Same as the main drawer: wake the dispatcher instead of waiting for its next tick.
+        try:
+            api.dispatch(dry_run=False, max_n=8, board=board)
+        except Exception:
+            pass
+
+    def run():
+        api = _kanban_api()
+        if action == "patch":
+            fields = {k: v for k, v in (body.get("fields") or {}).items() if k in _PATCH_FIELDS}
+            api.update_task(task_id, api.UpdateTaskBody(**fields), board=board)
+            nudge(api)
+        elif action == "comment":
+            api.add_comment(task_id, api.CommentBody(body=str(body.get("body") or ""), author="desktop"), board=board)
+        elif action == "reassign":
+            api.reassign_task_endpoint(task_id, api.ReassignBody(profile=body.get("profile") or None, reclaim_first=True), board=board)
+            nudge(api)
+        elif action == "reclaim":
+            api.reclaim_task_endpoint(task_id, api.ReclaimBody(), board=board)
+            nudge(api)
+        elif action == "estimate":
+            return json.loads(json.dumps(api.estimate_task_endpoint(task_id, board=board), default=str))
+        elif action == "log":
+            return api.get_task_log(task_id, tail=16384, board=board)
+        return {"ok": True}
+    return _kanban_action(run)
+
+
+@router.get("/kanban-profiles")
+def kanban_profiles():
+    """Profiles for the drawer's assignee menu (the main Kanban page's /profiles)."""
+    return _kanban_action(lambda: _kanban_api().list_profile_roster())
 
 
 PROJECT_MARKERS = (".git", "package.json", "pyproject.toml", "Cargo.toml", "CMakeLists.txt", "go.mod")
