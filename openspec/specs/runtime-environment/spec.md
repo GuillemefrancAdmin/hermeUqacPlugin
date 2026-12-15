@@ -19,6 +19,17 @@ Agents SHALL run on a local model (a Qwen model, `qwen4-35b-a3b-compact` at the 
 - **WHEN** a skill says « search until you have enough »
 - **THEN** it is rewritten with a fixed number of searches and a stop rule
 
+### Requirement: Context window matches the model server
+The `context_length` set for the model in each profile (`custom_providers` → provider → `models` → model) SHALL NOT exceed the window the model server advertises (131,072 tokens for the current Qwen model). Hermes compresses a conversation only as it nears that value, so a larger pin lets long Kanban runs overflow the real window. Each user sets it for their own provider.
+
+#### Scenario: Pin larger than the server's window
+- **WHEN** `errors.log` warns « model.context_length pins … but the provider advertises … »
+- **THEN** the pin is lowered to the advertised value in both profiles and the gateway is restarted
+
+#### Scenario: Cards crash with « Repetition Detected »
+- **WHEN** Kanban runs end with « Response Stopped — Repetition Detected » and cards are blocked after 2 failures
+- **THEN** the context pin is checked first, then the blocked cards are unblocked once it is fixed
+
 ### Requirement: Research and voice services
 Research SHALL use the SourceBook plugin (notebooks, deep research, studio audio), which relies on the user's SearXNG search, Keenable page fetching and Hermes text-to-speech. These services are the user's own and SHALL be optional for other users: skills SHALL have a fallback (`web_search` + `web_extract`) and SHALL report when a service is missing instead of failing silently.
 
