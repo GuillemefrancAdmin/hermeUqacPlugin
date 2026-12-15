@@ -1,0 +1,48 @@
+# custom-distribution Specification
+
+## Purpose
+How this repository is applied to a Hermes installation, on this PC or another one: what is linked, copied or installed, what is never shared, and how upstream updates are taken. Implemented by `scripts/Install-HermesCustom.ps1`, `scripts/Deploy-HermesCustom.ps1`, `pack/` and `.gitignore`.
+
+## Requirements
+
+### Requirement: One-command install
+On a PC with Hermes (started once), git and Python, `Install-HermesCustom.ps1` SHALL install the unmodified plugins from `pack/hermes-pack.yaml`, link and enable every plugin folder under `plugins/`, link the kickoff skill into the default and researcher profiles, install the researcher profile distribution if missing, apply `settings/config-set.txt`, and run the deploy script. It SHALL end by listing the manual steps (models, gateway restart, enabling plugins in the app).
+
+#### Scenario: Fresh PC
+- **WHEN** the user clones the repository and runs the installer with `-ProjectsRoot`
+- **THEN** Projects Hub, SourceBook, the kickoff skill, the researcher profile and the settings are in place, and the user is told to choose models
+
+### Requirement: Safe to run again
+The installer SHALL check each step: existing correct links are kept, an existing researcher profile is kept, and a folder that would be replaced by a link is first moved aside with a timestamp.
+
+#### Scenario: Second run
+- **WHEN** the installer is run twice
+- **THEN** the second run changes nothing and reports each item as already in place
+
+### Requirement: Projects root
+The installer SHALL ask for the projects folder when it is not given (default `D:\Github\hermesProject`) and, when it differs from the default, SHALL write it into the user's copy of the kickoff skill.
+
+#### Scenario: Other drive
+- **WHEN** the installer is given `-ProjectsRoot "C:\Projets"`
+- **THEN** new projects are created under `C:\Projets`
+
+### Requirement: Customised plugins as full source
+Each customised plugin SHALL live in `plugins/<name>` as its complete source with the author's history (added with `git subtree add`). Author updates SHALL be taken with `git subtree pull`, and unmodified plugins SHALL be listed in `pack/hermes-pack.yaml` pinned to exact commits.
+
+#### Scenario: New author version
+- **WHEN** the author of Projects Hub publishes a new version
+- **THEN** `git subtree pull --prefix=plugins/projects-hub <author repo> main` merges it with the local changes, and conflicts are resolved in this repository
+
+### Requirement: Nothing private is shared
+The repository SHALL NOT contain keys, tokens, passwords, password hashes, `.env`, `auth.json`, databases, chats, memories, project data, or files generated with local machine details. The model provider, web search, voice, Tailscale and web sign-in SHALL stay each user's own.
+
+#### Scenario: Before a push
+- **WHEN** changes are committed
+- **THEN** `.gitignore` excludes secret and generated files, and a scan of tracked files finds no secrets
+
+### Requirement: Deploying page and instruction changes
+`Deploy-HermesCustom.ps1` SHALL copy the researcher's SOUL.md and the Projects Hub desktop page into the Hermes home, keeping a timestamped backup of each replaced file, and SHALL skip unchanged files.
+
+#### Scenario: Page edited
+- **WHEN** `plugins/projects-hub/desktop/plugin.js` is edited and the deploy script is run
+- **THEN** the desktop copy is replaced, the old one is in `backups`, and pressing Ctrl+R in Hermes shows the change
