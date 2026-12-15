@@ -30,6 +30,13 @@ The `context_length` set for the model in each profile (`custom_providers` → p
 - **WHEN** Kanban runs end with « Response Stopped — Repetition Detected » and cards are blocked after 2 failures
 - **THEN** the context pin is checked first, then the blocked cards are unblocked once it is fixed
 
+### Requirement: Sampling settings for the local model
+Each profile's custom provider for the Qwen model SHALL send Qwen's recommended thinking-mode sampling through `extra_body`: `temperature: 0.6`, `top_p: 0.95`, `presence_penalty: 1.5`. Without them the model server's defaults apply and long Kanban runs fall into repetition loops. Each user adds them to their own provider entry.
+
+#### Scenario: Reasoning loops on long runs
+- **WHEN** `errors.log` shows « Stream cut: the reasoning turned into a runaway repetition loop » with the context pin already correct
+- **THEN** the provider's `extra_body` is checked with `hermes -p <profile> config get custom_providers` and the three values are added if missing
+
 ### Requirement: Research and voice services
 Research SHALL use the SourceBook plugin (notebooks, deep research, studio audio), which relies on the user's SearXNG search, Keenable page fetching and Hermes text-to-speech. These services are the user's own and SHALL be optional for other users: skills SHALL have a fallback (`web_search` + `web_extract`) and SHALL report when a service is missing instead of failing silently.
 
