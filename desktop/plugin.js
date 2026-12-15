@@ -427,7 +427,7 @@ function InstructionsDialog({ open, onOpenChange, projectId, instructions, onSav
         jsxs(DialogFooter, {
           children: [
             jsx(Button, { variant: 'ghost', onClick: () => onOpenChange(false), children: 'Cancel' }),
-            jsx(Button, { onClick: save, disabled: busy, children: busy ? 'Saving...' : 'Save Instructions' })
+            jsx(Button, { onClick: save, disabled: busy || over, children: busy ? 'Saving...' : 'Save Instructions' })
           ]
         })
       ]
@@ -1818,8 +1818,16 @@ function ProjectDetailView({ project, isActive, onBack }) {
                           children: [
                             jsxs('button', {
                               type: 'button',
+                              title: l.url,
                               className: 'flex min-w-0 flex-1 items-center gap-1.5 text-left hover:underline',
-                              onClick: () => pluginCtx?.os?.openExternal(l.url),
+                              onClick: () => {
+                                const u = String(l.url || '').trim()
+                                if (!/^https?:\/\//i.test(u)) {
+                                  host.notify({ kind: 'error', message: 'Blocked link with unsupported URL scheme' })
+                                  return
+                                }
+                                pluginCtx?.os?.openExternal(u)
+                              },
                               children: [
                                 jsx(Codicon, { name: 'link-external', size: '0.75rem' }),
                                 jsx('span', { className: 'truncate', children: l.label })

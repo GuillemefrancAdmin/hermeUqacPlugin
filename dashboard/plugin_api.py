@@ -114,6 +114,30 @@ def _project_store_dir(proj: dict[str, Any]) -> Path:
     return d
 
 
+def _ensure_store_dir(proj: dict[str, Any]) -> Path:
+    d = _project_store_dir(proj)
+    d.mkdir(parents=True, exist_ok=True)
+    if _project_root(proj) is not None:
+        gi = d / ".gitignore"
+        if not gi.exists():
+            gi.write_text("*\n", encoding="utf-8")
+    return d
+
+
+def _sanitize_links(raw: Any) -> list[dict[str, Any]]:
+    if not isinstance(raw, list):
+        return []
+    clean: list[dict[str, Any]] = []
+    for entry in raw:
+        if not isinstance(entry, dict):
+            continue
+        url = entry.get("url")
+        if not isinstance(url, str) or not re.match(r"^https?://", url.strip(), re.I):
+            continue
+        clean.append(entry)
+    return clean
+
+
 def _read_project_json(proj: dict[str, Any]) -> dict[str, Any]:
     p = _project_store_dir(proj) / "project.json"
     default = {"use_account_memory": True, "links": [], "pinned_files": []}
@@ -122,15 +146,18 @@ def _read_project_json(proj: dict[str, Any]) -> dict[str, Any]:
     try:
         data = json.loads(p.read_text(encoding="utf-8"))
         if isinstance(data, dict):
-            return {**default, **data}
+            merged = {**default, **data}
+            merged["links"] = _sanitize_links(merged.get("links"))
+            if not isinstance(merged.get("pinned_files"), list):
+                merged["pinned_files"] = []
+            return merged
     except Exception:
         pass
     return default
 
 
 def _write_project_json(proj: dict[str, Any], data: dict[str, Any]) -> None:
-    d = _project_store_dir(proj)
-    d.mkdir(parents=True, exist_ok=True)
+    d = _ensure_store_dir(proj)
     p = d / "project.json"
     tmp = p.with_suffix(".tmp")
     tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
@@ -337,6 +364,15 @@ def _project_board(proj: dict[str, Any]) -> str | None:
         return slug if (root / "kanban" / "boards" / slug / "kanban.db").is_file() else None
 
 
+def _is_within_root(root_path: Path | None, candidate: str) -> bool:
+    if root_path is None or not candidate:
+        return False
+    try:
+        return Path(candidate).resolve().is_relative_to(root_path)
+    except Exception:
+        return False
+
+
 def _read_kanban_tasks(proj: dict[str, Any], preloaded: tuple[bool, list[dict[str, Any]]] | None = None) -> dict[str, Any]:
     avail, rows = preloaded if preloaded is not None else _load_kanban_rows()
     # Every task on the project's own board belongs to the project (local patch 2026-12-14).
@@ -353,20 +389,24 @@ def _read_kanban_tasks(proj: dict[str, Any], preloaded: tuple[bool, list[dict[st
     slug = str(proj.get("slug") or "").lower()
     pid = str(proj.get("id") or "")
     board_slug = str(proj.get("board_slug") or "").lower()
-    root_str = str(proj.get("primary_path") or "").lower()
+    primary_raw = str(proj.get("primary_path") or "").strip()
+    try:
+        root_path = Path(primary_raw).resolve() if primary_raw else None
+    except Exception:
+        root_path = None
 
     matched = []
     counts: dict[str, int] = {}
     for d in rows:
         t_proj = str(d.get("project_id") or d.get("project") or "").lower()
         t_tenant = str(d.get("tenant") or "").lower()
-        t_ws = str(d.get("workspace_path") or "").lower()
+        t_ws = str(d.get("workspace_path") or "").strip()
         if (
             str(d.get("id")) in own_ids
             or (pid and t_proj == pid.lower())
             or (slug and (t_proj == slug or t_tenant == slug))
             or (board_slug and t_tenant == board_slug)
-            or (root_str and t_ws and t_ws.startswith(root_str))
+            or _is_within_root(root_path, t_ws)
         ):
             st = str(d.get("status") or "todo")
             if st == "archived":  # local patch 2026-12-15: archived cards stay off the project board
@@ -466,6 +506,11 @@ def save_instructions(project_id: str, body: dict = Body(...)):
     if not proj:
         return JSONResponse({"error": {"code": "not_found", "message": "Project not found"}}, status_code=404)
     content = str(body.get("content") or "")
+    if len(content) > INSTRUCTION_CHAR_LIMIT:
+        return JSONResponse(
+            {"error": {"code": "invalid_input", "message": f"Instructions exceed {INSTRUCTION_CHAR_LIMIT:,} character limit"}},
+            status_code=400,
+        )
     filename = str(body.get("filename") or ".hermes.md").strip()
     if filename not in WRITABLE_CONTEXT_FILES:
         return JSONResponse(
@@ -493,8 +538,7 @@ def save_memory(project_id: str, body: dict = Body(...)):
         pjson["use_account_memory"] = bool(body["use_account_memory"])
         _write_project_json(proj, pjson)
     if "content" in body:
-        d = _project_store_dir(proj)
-        d.mkdir(parents=True, exist_ok=True)
+        d = _ensure_store_dir(proj)
         (d / "MEMORY.md").write_text(str(body.get("content") or ""), encoding="utf-8")
     return {"ok": True, "memory": _read_memory(proj, pjson)}
 
@@ -545,7 +589,7 @@ def add_knowledge_item(project_id: str, body: dict = Body(...)):
         content = str(body.get("content") or "")
         if len(content.encode("utf-8")) > MAX_KNOWLEDGE_BYTES:
             return JSONResponse({"error": {"code": "invalid_input", "message": "Content exceeds 2 MB limit"}}, status_code=400)
-        kdir = _project_store_dir(proj) / "knowledge"
+        kdir = _ensure_store_dir(proj) / "knowledge"
         kdir.mkdir(parents=True, exist_ok=True)
         (kdir / safe_name).write_text(content, encoding="utf-8")
     return {"ok": True, "knowledge": _read_knowledge(proj, pjson)}
@@ -659,7 +703,7 @@ def delete_link(project_id: str, body: dict = Body(...)):
         return JSONResponse({"error": {"code": "not_found", "message": "Project not found"}}, status_code=404)
     lid = str(body.get("id") or "")
     pjson = _read_project_json(proj)
-    links = [x for x in (pjson.get("links") or []) if x.get("id") != lid]
+    links = [x for x in _sanitize_links(pjson.get("links")) if x.get("id") != lid]
     pjson["links"] = links
     _write_project_json(proj, pjson)
     return {"ok": True, "links": links}
