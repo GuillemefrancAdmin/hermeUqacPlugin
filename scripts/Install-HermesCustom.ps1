@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
   Installs the hermesCustom setup on a PC that already has Hermes Agent:
-  Projects Hub (with the local changes) + SourceBook, the project-kickoff skill,
+  my customised plugins (full source in plugins\, e.g. Projects Hub) + SourceBook, the project-kickoff skill,
   the researcher profile, and the shared time-limit settings.
 
 .DESCRIPTION
@@ -15,7 +15,7 @@
 
 .PARAMETER ProjectsRoot   Folder where new projects are created. Asked if not given.
 .PARAMETER WithExtras     Also install the optional display plugins (pack\hermes-pack-extras.yaml).
-.PARAMETER SkipPlugins    Skip the plugin step (Projects Hub, SourceBook).
+.PARAMETER SkipPlugins    Skip the plugin step (customised plugins in plugins\, SourceBook).
 .PARAMETER ResearcherProfile  Name of the researcher profile to install (default: researcher).
 .PARAMETER SettingsProfiles   Profiles that get settings\config-set.txt (default: default + researcher).
 #>
@@ -71,32 +71,18 @@ Write-Host "Projects:    $ProjectsRoot"
 
 # 1. Plugins ------------------------------------------------------------------
 if (-not $SkipPlugins) {
-  Write-Step 'Plugins: Projects Hub and SourceBook'
-  $pluginLink = Join-Path $HermesHome 'plugins\projects-hub'
-  $pluginRepo = Join-Path $repo 'plugins\projects-hub'
+  Write-Step 'Plugins'
+  # Unmodified plugins come from their authors, pinned to exact versions.
   & hermes plugins pack install (Join-Path $repo 'pack\hermes-pack.yaml')
   if ($LASTEXITCODE -ne 0) { throw 'Plugin pack install failed (see above).' }
 
-  if (Test-LinkTo $pluginLink $pluginRepo) {
-    Write-Host 'Projects Hub already runs from the repository.'
-  } else {
-    if (-not (Test-Path $pluginLink)) { throw "Projects Hub was not installed at $pluginLink." }
-    if (Test-Path $pluginRepo) { throw "$pluginRepo already exists: move it away, then run this again." }
-    Move-Item $pluginLink $pluginRepo
-    $patch = Join-Path $repo 'plugins\projects-hub.local.patch'
-    if (Test-Path (Join-Path $pluginRepo '.git')) {
-      git -C $pluginRepo checkout -q -b local
-      git -C $pluginRepo apply --whitespace=nowarn $patch
-      if ($LASTEXITCODE -ne 0) { throw 'The local changes do not apply to this Projects Hub version.' }
-      git -C $pluginRepo add -A -- dashboard desktop
-      git -C $pluginRepo -c user.name=hermesCustom -c user.email=hermescustom@localhost commit -q -m 'Local changes from hermesCustom (projects-hub.local.patch)'
-      Add-Content (Join-Path $pluginRepo '.git\info\exclude') ".hermes-catalog.json`n.hermes-project/`n__pycache__/"
-    } else {
-      Push-Location $pluginRepo; try { git apply --whitespace=nowarn $patch } finally { Pop-Location }
-      if ($LASTEXITCODE -ne 0) { throw 'The local changes do not apply to this Projects Hub version.' }
-    }
-    New-Link $pluginLink $pluginRepo
-    Write-Host 'Projects Hub: local changes applied; Hermes updates no longer touch it.'
+  # Customised plugins: their full source is in this repository (plugins\<name>).
+  # Hermes runs them from here through a folder link and never updates them itself.
+  foreach ($dir in Get-ChildItem (Join-Path $repo 'plugins') -Directory) {
+    if (-not (Test-Path (Join-Path $dir.FullName 'plugin.yaml'))) { continue }
+    New-Link (Join-Path $HermesHome "plugins\$($dir.Name)") $dir.FullName
+    & hermes plugins enable $dir.Name
+    if ($LASTEXITCODE -ne 0) { Write-Warning "Could not enable $($dir.Name) (see above)." }
   }
   if ($WithExtras) {
     & hermes plugins pack install (Join-Path $repo 'pack\hermes-pack-extras.yaml')
