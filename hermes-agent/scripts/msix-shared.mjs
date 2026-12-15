@@ -51,7 +51,11 @@ export function channelBuildRequest(env = process.env) {
 // what Windows compares against the package manifest publisher at install.
 // Mirrored from electron-builder.config.cjs so the .appinstaller and the
 // manifest can never drift.
+// local patch 2026-12-15: HERMES_MSIX_PUBLISHER replaces it for self-built packages, so they are
+// signed with the builder's own certificate and install as a separate app beside the official one.
+// Unset, the value is upstream's.
 export const OUT_OF_STORE_PUBLISHER =
+  process.env.HERMES_MSIX_PUBLISHER ||
   'CN=Nous Research Inc., O=Nous Research Inc., L=Austin, S=Texas, C=US'
 
 // Content-Type for MSIX / App Installer artifacts. Without the right MIME the

@@ -23,6 +23,17 @@ Coding agents: start with [AGENTS.md](AGENTS.md). What the setup must do is spec
 - **Take a new Hermes release** into `hermes-agent/`: `git subtree pull --prefix=hermes-agent https://github.com/NousResearch/hermes-agent.git <tag>`.
 - After changing `plugins/projects-hub/dashboard/plugin_api.py`, restart the gateway (`hermes gateway restart`, when no Kanban card is running). After changing `desktop/plugin.js`, run the deploy script and press Ctrl+R in Hermes.
 
+## Build my own Hermes desktop app
+
+`scripts\Build-HermesDesktop.ps1` builds a sideload MSIX from `hermes-agent/` (with my `local patch` edits), signed with my own certificate (`CN=hermesCustom`), so it installs as a separate app beside the official Hermes.
+
+```powershell
+.\scripts\Build-HermesDesktop.ps1                 # -Sync -Cert: refresh C:\hsb from hermes-agent/, create the certificate once
+.\scripts\Build-HermesDesktop.ps1 -Build -Sign    # build (long, downloads its pinned tools) and sign
+```
+
+`C:\hsb` is only a build folder: edit `hermes-agent/`, commit, then sync. Installing needs the certificate trusted once (the script prints the admin command), then `Add-AppxPackage <file>.msix`.
+
 ## Customised plugins
 
 Each customised plugin is a normal folder of this repository: edit it, commit, push. Its full history (the author's commits, then mine) is part of this repository.
