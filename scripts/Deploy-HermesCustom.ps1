@@ -3,10 +3,14 @@
 
   Linked already (no deploy needed):
     %LOCALAPPDATA%\hermes\skills\productivity\project-kickoff -> skills\project-kickoff
+    %LOCALAPPDATA%\hermes\skills\idea-workflow               -> skills\idea-workflow (also in the researcher profile)
     %LOCALAPPDATA%\hermes\plugins\projects-hub               -> plugins\projects-hub
 
   Copied by this script (single files, on another drive, so no link possible):
     profiles\researcher\SOUL.md -> %LOCALAPPDATA%\hermes\profiles\researcher\SOUL.md
+    skills\grounded-citations\SKILL.md -> skills\research\grounded-citations\SKILL.md (default and researcher)
+      (a skill shipped with Hermes and modified here: copied, not linked, so Hermes's bundled-skill sync
+       keeps treating it as a user-modified copy)
     plugins\projects-hub\desktop\plugin.js -> %LOCALAPPDATA%\hermes\desktop-plugins\projects-hub\plugin.js
       (the desktop app reads its own copy; Hermes refreshes it at startup, this makes it immediate)
 
@@ -24,7 +28,9 @@ New-Item -ItemType Directory -Force -Path (Join-Path $hermes 'backups') | Out-Nu
 
 $copies = @(
   @{ From = 'profiles\researcher\SOUL.md'; To = "profiles\$ResearcherProfile\SOUL.md"; Backup = "$ResearcherProfile-SOUL.md" },
-  @{ From = 'plugins\projects-hub\desktop\plugin.js'; To = 'desktop-plugins\projects-hub\plugin.js'; Backup = 'desktop-plugins.projects-hub.plugin.js' }
+  @{ From = 'plugins\projects-hub\desktop\plugin.js'; To = 'desktop-plugins\projects-hub\plugin.js'; Backup = 'desktop-plugins.projects-hub.plugin.js' },
+  @{ From = 'skills\grounded-citations\SKILL.md'; To = 'skills\research\grounded-citations\SKILL.md'; Backup = 'default-grounded-citations.SKILL.md' },
+  @{ From = 'skills\grounded-citations\SKILL.md'; To = "profiles\$ResearcherProfile\skills\research\grounded-citations\SKILL.md"; Backup = "$ResearcherProfile-grounded-citations.SKILL.md" }
 )
 
 foreach ($c in $copies) {

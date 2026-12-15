@@ -29,6 +29,21 @@ On a machine using this repository, Hermes SHALL reach skills and plugins throug
 - **WHEN** `profiles/researcher/SOUL.md` is edited
 - **THEN** it takes effect only after `scripts\Deploy-HermesCustom.ps1` copies it into the profile
 
+### Requirement: Which skills live in the repository
+Every skill that exists only on this PC SHALL be in `skills/` and linked into the profiles that use it. A skill shipped with Hermes and modified here SHALL be in `skills/` as the stock copy plus a separate commit with the change, and SHALL be copied by the deploy script, not linked. Hub skills SHALL be listed by identifier in `skills/hub-skills.txt`, not copied. Skills shipped unmodified with Hermes and skills imported from other tools SHALL stay out (« Skill sources » in Reference).
+
+#### Scenario: Agent creates a new skill
+- **WHEN** an agent or the user creates a new skill in Hermes
+- **THEN** it is moved into `skills/<name>`, the Hermes folder is replaced by a link to it (original kept in `backups`), and the installer links it too
+
+#### Scenario: Skill installed from a hub
+- **WHEN** the user installs a skill with `hermes skills install <identifier>`
+- **THEN** a line `<identifier> <profiles>` is added to `skills/hub-skills.txt`
+
+#### Scenario: Bundled skill edited
+- **WHEN** `hermes skills list-modified` shows a skill shipped with Hermes as modified
+- **THEN** its stock copy and the change are committed to `skills/<name>` and the deploy script copies it into each profile
+
 ### Requirement: Hermes's own code is read-only reference
 The installed Hermes (under `C:\Program Files\WindowsApps\…` and the copies under `%LOCALAPPDATA%\hermes`) SHALL only be read, never edited. The Hermes source copy in `hermes-agent/` MAY be edited and built, but only for changes a plugin, skill, profile or setting cannot make; each such edit SHALL be marked with a `local patch <yyyy-MM-dd>` comment.
 
@@ -85,4 +100,18 @@ Before replacing or deleting a file of the live Hermes installation, a timestamp
 |---|---|
 | `skills\productivity\project-kickoff` | `<repo>\skills\project-kickoff` |
 | `profiles\researcher\skills\productivity\project-kickoff` | the skill link above (or the repo folder) |
+| `skills\idea-workflow` | `<repo>\skills\idea-workflow` |
+| `profiles\researcher\skills\idea-workflow` | `<repo>\skills\idea-workflow` |
 | `plugins\projects-hub` | `<repo>\plugins\projects-hub` |
+
+Copied by `scripts/Deploy-HermesCustom.ps1` (not linked): `profiles/researcher/SOUL.md`, `plugins/projects-hub/desktop/plugin.js`, and `skills/grounded-citations/SKILL.md` into `skills\research\grounded-citations\` of the default and researcher profiles.
+
+### Skill sources
+
+| Source (as `hermes skills list` shows it) | In this repository | Today |
+|---|---|---|
+| Only on this PC (written here or added by hand) | `skills/<name>/`, linked | `project-kickoff`, `idea-workflow` (4 skills) |
+| Shipped with Hermes, modified here (`hermes skills list-modified`) | `skills/<name>/`: stock commit + change commit, copied by deploy | `grounded-citations` (script path through `HERMES_HOME`) |
+| Installed from a hub (`hub`, `official`, `clawhub`) | One line in `skills/hub-skills.txt` | 12 skills |
+| Shipped with Hermes, unmodified (`builtin`) | Not stored: Hermes provides them | 39 skills on 2026-12-15 |
+| Imported from other tools (`openbot-imports/`, `claude-code-imports/`) | Not stored: copies of other tools' skills on this PC, never edited | 126 skills |

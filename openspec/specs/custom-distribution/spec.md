@@ -6,11 +6,25 @@ How this repository is applied to a Hermes installation, on this PC or another o
 ## Requirements
 
 ### Requirement: One-command install
-On a PC with Hermes (started once), git and Python, `Install-HermesCustom.ps1` SHALL install the unmodified plugins from `pack/hermes-pack.yaml`, link and enable every plugin folder under `plugins/`, link the kickoff skill into the default and researcher profiles, install the researcher profile distribution if missing, apply `settings/config-set.txt`, and run the deploy script. It SHALL end by listing the manual steps (models, gateway restart, enabling plugins in the app).
+On a PC with Hermes (started once), git and Python, `Install-HermesCustom.ps1` SHALL install the unmodified plugins from `pack/hermes-pack.yaml`, link and enable every plugin folder under `plugins/`, link the repository's skills into the default and researcher profiles, install the researcher profile distribution if missing, apply `settings/config-set.txt`, and run the deploy script. It SHALL end by listing the manual steps (models, gateway restart, enabling plugins in the app).
 
 #### Scenario: Fresh PC
 - **WHEN** the user clones the repository and runs the installer with `-ProjectsRoot`
-- **THEN** Projects Hub, SourceBook, the kickoff skill, the researcher profile and the settings are in place, and the user is told to choose models
+- **THEN** Projects Hub, SourceBook, the kickoff and idea-workflow skills, the hub skills, the researcher profile and the settings are in place, and the user is told to choose models
+
+### Requirement: Hub skills reinstalled by identifier
+The installer SHALL install each skill of `skills/hub-skills.txt` into the profiles listed on its line (`researcher` meaning the installer's researcher profile), with `hermes -p <profile> skills install <identifier> --yes`, skipping skills that profile's hub record already lists. `-SkipHubSkills` SHALL skip this step.
+
+#### Scenario: Skill already installed
+- **WHEN** the default profile's `.hub\lock.json` already lists `official/research/llm-wiki`
+- **THEN** the installer reports it as already installed and does not reinstall it
+
+### Requirement: Modified bundled skills on a new profile
+The deploy script SHALL skip a modified bundled skill whose folder does not exist yet in a profile (Hermes creates it the first time the profile starts), and the installer SHALL tell the user to start Hermes once and run the deploy script again.
+
+#### Scenario: Researcher profile just installed
+- **WHEN** the deploy reports « skipped … grounded-citations » for a new profile
+- **THEN** after Hermes has started once with that profile, running the deploy script again copies the fix
 
 ### Requirement: Safe to run again
 The installer SHALL check each step: existing correct links are kept, an existing researcher profile is kept, and a folder that would be replaced by a link is first moved aside with a timestamp.

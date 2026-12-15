@@ -16,6 +16,7 @@
 .PARAMETER ProjectsRoot   Folder where new projects are created. Asked if not given.
 .PARAMETER WithExtras     Also install the optional display plugins (pack\hermes-pack-extras.yaml).
 .PARAMETER SkipPlugins    Skip the plugin step (customised plugins in plugins\, SourceBook).
+.PARAMETER SkipHubSkills  Skip reinstalling the hub skills listed in skills\hub-skills.txt.
 .PARAMETER ResearcherProfile  Name of the researcher profile to install (default: researcher).
 .PARAMETER SettingsProfiles   Profiles that get settings\config-set.txt (default: default + researcher).
 #>
@@ -23,6 +24,7 @@ param(
   [string]   $ProjectsRoot,
   [switch]   $WithExtras,
   [switch]   $SkipPlugins,
+  [switch]   $SkipHubSkills,
   [string]   $ResearcherProfile = 'researcher',
   [string[]] $SettingsProfiles
 )
@@ -90,10 +92,12 @@ if (-not $SkipPlugins) {
   }
 }
 
-# 2. Kickoff skill ------------------------------------------------------------
-Write-Step 'Skill: project-kickoff'
+# 2. Own skills (linked) --------------------------------------------------------
+Write-Step 'Skills: project-kickoff, idea-workflow'
 $skillRepo = Join-Path $repo 'skills\project-kickoff'
+$ideaRepo  = Join-Path $repo 'skills\idea-workflow'
 New-Link (Join-Path $HermesHome 'skills\productivity\project-kickoff') $skillRepo
+New-Link (Join-Path $HermesHome 'skills\idea-workflow') $ideaRepo
 if ($ProjectsRoot -ne $DefaultRoot) {
   foreach ($f in 'SKILL.md', 'scripts\New-HermesProject.ps1') {
     $p = Join-Path $skillRepo $f
@@ -116,6 +120,31 @@ if (Test-Path (Join-Path $profileDir 'config.yaml')) {
   if ($LASTEXITCODE -ne 0) { throw 'Researcher profile install failed (see above).' }
 }
 New-Link (Join-Path $profileDir 'skills\productivity\project-kickoff') $skillRepo
+New-Link (Join-Path $profileDir 'skills\idea-workflow') $ideaRepo
+
+# 3b. Hub skills (reinstalled by identifier from skills\hub-skills.txt) -----------
+if ($SkipHubSkills) {
+  Write-Host "`nHub skills skipped (-SkipHubSkills)."
+} else {
+  Write-Step 'Hub skills'
+  $hub = Get-Content (Join-Path $repo 'skills\hub-skills.txt') | Where-Object { $_ -and $_ -notmatch '^\s*#' }
+  foreach ($line in $hub) {
+    $id, $profs = $line.Trim() -split '\s+', 2
+    foreach ($prof in ($profs -split ',')) {
+      $target = if ($prof -eq 'researcher') { $ResearcherProfile } else { $prof }
+      $skillsDir = if ($target -eq 'default') { Join-Path $HermesHome 'skills' } else { Join-Path $HermesHome "profiles\$target\skills" }
+      $lock = Join-Path $skillsDir '.hub\lock.json'
+      $installed = $false
+      if (Test-Path $lock) {
+        $entries = (Get-Content $lock -Raw | ConvertFrom-Json).installed
+        if ($entries) { $installed = @($entries.PSObject.Properties | Where-Object { $_.Value.identifier -eq $id }).Count -gt 0 }
+      }
+      if ($installed) { Write-Host "already installed  [$target] $id"; continue }
+      & hermes -p $target skills install $id --yes
+      if ($LASTEXITCODE -ne 0) { Write-Warning "[$target] could not install $id (see above)." }
+    }
+  }
+}
 
 # 4. Settings -----------------------------------------------------------------
 Write-Step "Settings for: $($SettingsProfiles -join ', ')"
@@ -141,5 +170,7 @@ Write-Host @"
        hermes -p $ResearcherProfile model
   2. Restart the gateway:  hermes gateway restart
   3. In the Hermes app: Settings > Plugins, turn on Projects Hub and SourceBook, then press Ctrl+R.
-  4. Check: hermes skills list   (project-kickoff should show as enabled)
+  4. Check: hermes skills list   (project-kickoff and the idea-* skills should show as enabled)
+  5. If the deploy above says "skipped ... grounded-citations" (a profile Hermes has not started yet),
+     start Hermes once, then run scripts\Deploy-HermesCustom.ps1 again.
 "@
