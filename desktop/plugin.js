@@ -24,6 +24,11 @@ import {
   ColorSwatches,
   compactNumber,
   ConfirmDialog,
+  ContextMenu,
+  ContextMenuContent,
+  ContextMenuItem,
+  ContextMenuSeparator,
+  ContextMenuTrigger,
   Dialog,
   DialogContent,
   DialogDescription,
@@ -62,6 +67,23 @@ import { Fragment, jsx, jsxs } from 'react/jsx-runtime'
 
 const ID = 'projects-hub'
 const ROUTE = '/projects'
+// local patch 2026-12-15: status columns for the project Kanban tab (always = shown even when empty)
+const KANBAN_COLUMNS = [
+  { id: 'triage', label: 'Triage', color: '#9ca3af' },
+  { id: 'todo', label: 'À faire', color: '#6b7280' },
+  { id: 'scheduled', label: 'Planifiée', color: '#a78bfa' },
+  { id: 'ready', label: 'Prête', color: '#3b82f6', always: true },
+  { id: 'running', label: 'En cours', color: '#10b981', always: true },
+  { id: 'blocked', label: 'Bloquée', color: '#ef4444', always: true },
+  { id: 'review', label: 'À revoir', color: '#f59e0b' },
+  { id: 'done', label: 'Terminée', color: '#64748b', always: true }
+]
+// Right-click "Move to" targets: like the main board, never Running, Review or Scheduled (the dispatcher
+// and agents set those), plus Archived.
+const KANBAN_MOVE_TARGETS = [
+  ...KANBAN_COLUMNS.filter((c) => !['running', 'review', 'scheduled'].includes(c.id)),
+  { id: 'archived', label: 'Archivée', color: '#94a3b8' }
+]
 const $selectedProjectId = atom(null)
 const $openCreateModal = atom(false)
 let pluginCtx = null
@@ -679,6 +701,105 @@ function ViewKnowledgeDialog({ open, onOpenChange, projectId, item }) {
   })
 }
 
+// local patch 2026-12-15: card details window for the project Kanban tab (opens on left click)
+function kbWhen(ts) {
+  const n = Number(ts)
+  if (!n) return ''
+  return new Date(n < 1e12 ? n * 1000 : n).toLocaleString('fr-CA', { dateStyle: 'short', timeStyle: 'short' })
+}
+
+function KanbanCardDialog({ open, onOpenChange, projectId, card }) {
+  const { data, isLoading, error } = useQuery({
+    queryKey: [ID, 'kanban-card', projectId, card?.id],
+    queryFn: () => backendFetch(`/workspace/${projectId}/kanban/${encodeURIComponent(card.id)}/detail`, {
+      method: 'POST',
+      body: { board: card.board || null }
+    }),
+    enabled: open && Boolean(projectId && card?.id)
+  })
+  const task = data?.task || card || {}
+  const col = KANBAN_MOVE_TARGETS.find((c) => c.id === task.status) || KANBAN_COLUMNS.find((c) => c.id === task.status)
+  const result = task.result || task.latest_summary || ''
+  const comments = data?.comments || []
+  const runs = data?.runs || []
+  const section = (label, content) => jsxs('div', {
+    className: 'flex flex-col gap-1',
+    children: [
+      jsx('div', { className: 'text-[11px] font-semibold uppercase tracking-wide text-(--ui-text-secondary)', children: label }),
+      content
+    ]
+  })
+  const text = (s) => jsx('pre', { className: 'whitespace-pre-wrap break-words font-sans text-xs leading-relaxed', children: s })
+  return jsx(Dialog, {
+    open,
+    onOpenChange,
+    children: jsxs(DialogContent, {
+      className: 'sm:max-w-[760px]',
+      children: [
+        jsxs(DialogHeader, {
+          children: [
+            jsx(DialogTitle, { children: task.title || card?.title || 'Carte' }),
+            jsx(DialogDescription, {
+              children: jsxs('span', {
+                className: 'inline-flex flex-wrap items-center gap-2',
+                children: [
+                  jsx('span', { style: { width: 8, height: 8, borderRadius: 9999, backgroundColor: col?.color || '#9ca3af', display: 'inline-block' } }),
+                  col?.label || task.status,
+                  jsx('span', { className: 'font-mono', children: `· ${task.assignee || 'non assignée'} · ${task.id || card?.id || ''}` }),
+                  task.created_at && jsx('span', { children: `· créée ${kbWhen(task.created_at)}` })
+                ]
+              })
+            })
+          ]
+        }),
+        jsx(ScrollArea, {
+          className: 'h-[460px] rounded-md border border-(--ui-stroke-secondary) p-3',
+          children: isLoading
+            ? jsx(GlyphSpinner, {})
+            : jsxs('div', {
+                className: 'flex flex-col gap-4',
+                children: [
+                  error && jsx('div', { className: 'text-xs text-(--ui-text-danger,#ef4444)', children: String(error?.message || error) }),
+                  data?._backendOffline && jsx('div', { className: 'text-xs text-(--ui-text-tertiary)', children: 'Détails indisponibles : redémarre la passerelle Hermes une fois pour activer cette fenêtre.' }),
+                  section('Description', text(task.body || '—')),
+                  result && section('Résultat', text(result)),
+                  section(`Commentaires (${comments.length})`, comments.length === 0
+                    ? text('—')
+                    : jsx('div', {
+                        className: 'flex flex-col gap-2',
+                        children: comments.map((c, i) => jsxs('div', {
+                          key: c.id || i,
+                          className: 'rounded-md border border-(--ui-stroke-secondary) p-2',
+                          children: [
+                            jsx('div', { className: 'mb-1 font-mono text-[10px] text-(--ui-text-tertiary)', children: `${c.author || ''} · ${kbWhen(c.created_at)}` }),
+                            text(c.body || '')
+                          ]
+                        }))
+                      })),
+                  runs.length > 0 && section(`Exécutions (${runs.length})`, jsx('div', {
+                    className: 'flex flex-col gap-1 font-mono text-[11px] text-(--ui-text-secondary)',
+                    children: runs.map((r, i) => jsx('div', {
+                      key: r.id || i,
+                      children: `#${r.id ?? i + 1} · ${r.outcome || r.status || ''} · ${r.profile || ''} · ${kbWhen(r.started_at)}`
+                    }))
+                  }))
+                ]
+              })
+        }),
+        jsx(DialogFooter, {
+          children: jsxs('div', {
+            className: 'flex w-full justify-between gap-2',
+            children: [
+              jsx(Button, { variant: 'ghost', onClick: () => { onOpenChange(false); host.navigate('/kanban') }, children: 'Ouvrir dans Kanban' }),
+              jsx(Button, { variant: 'ghost', onClick: () => onOpenChange(false), children: 'Fermer' })
+            ]
+          })
+        })
+      ]
+    })
+  })
+}
+
 // ---------------------------------------------------------------------------
 // Project Detail View (Claude 2-Column Workspace + Hermes Upgrades)
 // ---------------------------------------------------------------------------
@@ -709,6 +830,7 @@ function ProjectDetailView({ project, isActive, onBack }) {
   const [kbTitle, setKbTitle] = useState('')
   const [kbBody, setKbBody] = useState('')
   const [kbBusy, setKbBusy] = useState(false)
+  const [openCard, setOpenCard] = useState(null) // local patch 2026-12-15: card details window
 
   const { data: ws, refetch: refetchWs } = useQuery({
     queryKey: [ID, 'workspace', profile, project.id],
@@ -883,9 +1005,47 @@ function ProjectDetailView({ project, isActive, onBack }) {
     }
   }
 
+  // local patch 2026-12-15: right-click actions on project Kanban cards (same rules as the main board)
+  const moveKanbanCard = async (t, status) => {
+    try {
+      await backendFetch(`/workspace/${project.id}/kanban/${encodeURIComponent(t.id)}/move`, {
+        method: 'POST',
+        body: { status, board: t.board || null }
+      })
+      const col = KANBAN_COLUMNS.find((c) => c.id === status)
+      host.notify({ kind: 'success', message: `« ${t.title} » → ${col ? col.label : status}` })
+    } catch (e) {
+      host.notify({ kind: 'error', message: String(e?.message || e) })
+    } finally {
+      refetchWs()
+    }
+  }
+
+  const deleteKanbanCard = async (t) => {
+    if (!window.confirm(`Supprimer définitivement la carte « ${t.title} » (${t.id}) ?`)) return
+    try {
+      await backendFetch(`/workspace/${project.id}/kanban/${encodeURIComponent(t.id)}/delete`, {
+        method: 'POST',
+        body: { board: t.board || null }
+      })
+      host.notify({ kind: 'success', message: `Carte « ${t.title} » supprimée` })
+    } catch (e) {
+      host.notify({ kind: 'error', message: String(e?.message || e) })
+    } finally {
+      refetchWs()
+    }
+  }
+
   return jsxs('div', {
     className: 'flex h-full flex-col overflow-hidden',
     children: [
+      // local patch 2026-12-15: card details window (Kanban tab, left click or right-click → Ouvrir)
+      jsx(KanbanCardDialog, {
+        open: Boolean(openCard),
+        onOpenChange: (v) => { if (!v) setOpenCard(null) },
+        projectId: project.id,
+        card: openCard
+      }),
       // Top Header
       jsxs('div', {
         className: 'flex shrink-0 items-center justify-between gap-3 border-b border-(--ui-stroke-secondary) px-5 py-3',
@@ -1005,14 +1165,15 @@ function ProjectDetailView({ project, isActive, onBack }) {
 
       // 2-Column Main Area (Claude Projects Layout)
       jsxs('div', {
-        className: 'grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-12 overflow-hidden',
+        // local patch 2026-12-15: one full-width area; the old side column is the "Project information" tab
+        className: 'flex min-h-0 flex-1 flex-col overflow-hidden',
         children: [
-          // LEFT COLUMN: Inline Composer + Chats / RAG / Kanban
+          // Tabs area: Inline Composer + Chats / RAG / Kanban / Project information
           jsxs('div', {
-            className: 'flex min-h-0 flex-col border-r border-(--ui-stroke-secondary) lg:col-span-7 xl:col-span-8',
+            className: leftTab === 'info' ? 'flex shrink-0 flex-col' : 'flex min-h-0 flex-1 flex-col',
             children: [
-              // Claude-style inline New Chat Composer
-              jsxs('div', {
+              // Claude-style inline New Chat Composer (only on Chats and Knowledge Search)
+              (leftTab === 'chats' || leftTab === 'rag') && jsxs('div', {
                 className: 'shrink-0 border-b border-(--ui-stroke-secondary) p-5',
                 children: [
                   jsxs('div', {
@@ -1082,13 +1243,15 @@ function ProjectDetailView({ project, isActive, onBack }) {
                     children: jsxs(TabsList, {
                       className: 'h-7',
                       children: [
+                        // local patch 2026-12-15: tab order Project information, Chats, Kanban, Knowledge Search
+                        jsx(TabsTrigger, { value: 'info', className: 'h-6 px-2.5 text-xs', children: 'Project information' }),
                         jsx(TabsTrigger, { value: 'chats', className: 'h-6 px-2.5 text-xs', children: `Chats (${sessions.length})` }),
-                        jsx(TabsTrigger, { value: 'rag', className: 'h-6 px-2.5 text-xs', children: 'Knowledge Search' }),
                         jsx(TabsTrigger, {
                           value: 'kanban',
                           className: 'h-6 px-2.5 text-xs',
                           children: `Kanban (${kanban?.total || 0})`
-                        })
+                        }),
+                        jsx(TabsTrigger, { value: 'rag', className: 'h-6 px-2.5 text-xs', children: 'Knowledge Search' })
                       ]
                     })
                   }),
@@ -1103,8 +1266,8 @@ function ProjectDetailView({ project, isActive, onBack }) {
                 ]
               }),
 
-              // Tab Content
-              jsx(ScrollArea, {
+              // Tab Content (the "Project information" tab renders below, full width)
+              leftTab !== 'info' && jsx(ScrollArea, {
                 className: 'min-h-0 flex-1',
                 children: jsx('div', {
                   className: 'p-5',
@@ -1212,70 +1375,85 @@ function ProjectDetailView({ project, isActive, onBack }) {
                             })
                           ]
                         })
+                      // local patch 2026-12-15: the Kanban tab shows only the status columns (quick-add form removed)
                       : jsxs('div', {
                           className: 'flex flex-col gap-4',
                           children: [
-                            jsxs('div', {
-                              className: 'flex flex-col gap-2 rounded-lg border border-(--ui-stroke-secondary) p-3',
-                              children: [
-                                jsxs('div', {
-                                  className: 'flex items-center justify-between',
-                                  children: [
-                                    jsx('span', { className: 'text-xs font-medium', children: 'Quick-add Kanban Task' }),
-                                    jsx(Button, {
-                                      size: 'sm',
-                                      variant: 'ghost',
-                                      className: 'h-6 text-[11px]',
-                                      onClick: () => host.navigate('/kanban'),
-                                      children: 'Open Board →'
-                                    })
-                                  ]
-                                }),
-                                jsx(Input, {
-                                  value: kbTitle,
-                                  onChange: (e) => setKbTitle(e.target.value),
-                                  placeholder: 'Task title...'
-                                }),
-                                jsx(Textarea, {
-                                  value: kbBody,
-                                  onChange: (e) => setKbBody(e.target.value),
-                                  rows: 2,
-                                  placeholder: 'Details / acceptance criteria (optional)...'
-                                }),
-                                jsx('div', {
-                                  className: 'flex justify-end',
-                                  children: jsx(Button, {
-                                    size: 'sm',
-                                    disabled: kbBusy || backendOffline || !kbTitle.trim(),
-                                    onClick: createKanbanCard,
-                                    children: kbBusy ? 'Creating...' : 'Create Card'
-                                  })
-                                })
-                              ]
-                            }),
                             (kanban?.tasks || []).length === 0
                               ? jsx(EmptyState, {
                                   title: 'No Kanban tasks linked to this project',
                                   description: `Tasks with project="${project.slug}" or tenant="${project.slug}" appear here.`
                                 })
+                              // local patch 2026-12-15: status columns instead of one long list
                               : jsx('div', {
-                                  className: 'flex flex-col gap-1.5',
-                                  children: kanban.tasks.map((t) =>
-                                    jsxs('div', {
-                                      key: t.id,
-                                      className: 'flex items-center justify-between rounded-lg border border-(--ui-stroke-secondary) px-3 py-2 text-xs',
-                                      children: [
-                                        jsxs('div', {
-                                          className: 'min-w-0 flex-1',
-                                          children: [
-                                            jsx('div', { className: 'truncate font-medium', children: t.title }),
-                                            jsx('div', { className: 'text-[11px] text-(--ui-text-tertiary)', children: `${t.id} · ${t.assignee || 'unassigned'}` })
-                                          ]
-                                        }),
-                                        jsx(Badge, { variant: 'outline', className: 'text-[10px] capitalize', children: t.status })
-                                      ]
+                                  className: 'flex gap-3 overflow-x-auto pb-2',
+                                  children: KANBAN_COLUMNS
+                                    .filter((col) => col.always || kanban.tasks.some((t) => t.status === col.id))
+                                    .map((col) => {
+                                      const cards = kanban.tasks.filter((t) => t.status === col.id)
+                                      return jsxs('div', {
+                                        key: col.id,
+                                        className: 'flex min-w-56 flex-1 flex-col gap-2 rounded-lg p-2',
+                                        style: { backgroundColor: 'var(--ui-surface-secondary, rgba(127,127,127,0.06))' },
+                                        children: [
+                                          jsxs('div', {
+                                            className: 'flex items-center gap-1.5 px-1 text-[11px] font-semibold uppercase tracking-wide text-(--ui-text-secondary)',
+                                            children: [
+                                              jsx('span', { style: { width: 7, height: 7, borderRadius: 9999, backgroundColor: col.color, display: 'inline-block' } }),
+                                              col.label,
+                                              jsx('span', { className: 'font-normal text-(--ui-text-tertiary)', children: String(cards.length) })
+                                            ]
+                                          }),
+                                          cards.length === 0
+                                            ? jsx('div', { className: 'px-1 py-4 text-center text-[11px] text-(--ui-text-tertiary)', children: 'Vide' })
+                                            : cards.map((t) =>
+                                                // local patch 2026-12-15: same right-click menu as the main Kanban page
+                                                jsxs(ContextMenu, {
+                                                  children: [
+                                                    jsx(ContextMenuTrigger, {
+                                                      asChild: true,
+                                                      children: jsxs('div', {
+                                                        title: t.body || t.title,
+                                                        onClick: () => setOpenCard(t),
+                                                        className: 'flex cursor-pointer flex-col gap-1 rounded-md border border-(--ui-stroke-secondary) bg-(--ui-surface-primary,transparent) p-2 text-xs transition-colors hover:border-(--ui-accent)',
+                                                        style: { borderLeft: `3px solid ${col.color}` },
+                                                        children: [
+                                                          jsx('div', { className: 'line-clamp-2 font-medium', children: t.title }),
+                                                          t.body && jsx('div', { className: 'line-clamp-2 text-[11px] text-(--ui-text-secondary)', children: t.body.replace(/^En attente du feu vert[^\n]*\n*/i, '') }),
+                                                          jsx('div', { className: 'font-mono text-[10px] text-(--ui-text-tertiary)', children: `${t.assignee || 'non assignée'} · ${t.id}` })
+                                                        ]
+                                                      })
+                                                    }),
+                                                    jsxs(ContextMenuContent, {
+                                                      children: [
+                                                        jsxs(ContextMenuItem, {
+                                                          onSelect: () => setOpenCard(t),
+                                                          children: [jsx(Codicon, { name: 'link-external', size: '0.85rem' }), 'Ouvrir']
+                                                        }),
+                                                        jsx(ContextMenuSeparator, {}),
+                                                        ...KANBAN_MOVE_TARGETS.filter((s) => s.id !== t.status).map((s) =>
+                                                          jsxs(ContextMenuItem, {
+                                                            onSelect: () => moveKanbanCard(t, s.id),
+                                                            children: [
+                                                              jsx('span', { style: { width: 8, height: 8, borderRadius: 9999, backgroundColor: s.color, display: 'inline-block' } }),
+                                                              `Déplacer vers ${s.label}`
+                                                            ]
+                                                          }, s.id)
+                                                        ),
+                                                        jsx(ContextMenuSeparator, {}),
+                                                        jsxs(ContextMenuItem, {
+                                                          variant: 'destructive',
+                                                          onSelect: () => deleteKanbanCard(t),
+                                                          children: [jsx(Codicon, { name: 'trash', size: '0.85rem' }), 'Supprimer']
+                                                        })
+                                                      ]
+                                                    })
+                                                  ]
+                                                }, t.id)
+                                              )
+                                        ]
+                                      })
                                     })
-                                  )
                                 })
                           ]
                         })
@@ -1284,9 +1462,9 @@ function ProjectDetailView({ project, isActive, onBack }) {
             ]
           }),
 
-          // RIGHT COLUMN: Instructions, Memory, Knowledge Base, Folders, Links
-          jsx(ScrollArea, {
-            className: 'min-h-0 lg:col-span-5 xl:col-span-4',
+          // "Project information" tab: Instructions, Memory, Knowledge Base, Folders, Links
+          leftTab === 'info' && jsx(ScrollArea, {
+            className: 'min-h-0 flex-1',
             children: jsxs('div', {
               className: 'flex flex-col gap-5 p-5',
               children: [

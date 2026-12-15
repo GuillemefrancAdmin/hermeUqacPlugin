@@ -305,22 +305,49 @@ def _git_info(root: Path | None) -> dict[str, Any]:
         return {"is_repo": True, "branch": None, "dirty": 0}
 
 
-def _load_kanban_rows() -> tuple[bool, list[dict[str, Any]]]:
+def _load_kanban_rows(board: str | None = None) -> tuple[bool, list[dict[str, Any]]]:
+    """Tasks of ``board`` (None = the active board). Local patch 2026-12-14: per-project boards."""
     try:
         from hermes_cli import kanban_db as kdb
         from hermes_cli import kanban_db_connect as kdbc
     except Exception:
         return False, []
     try:
-        with kdbc.connect_closing() as conn:
+        with kdbc.connect_closing(board=board) as conn:
             tasks = kdb.list_tasks(conn, limit=200, order_by="created-desc")
         return True, [asdict(t) for t in tasks]
     except Exception:
         return False, []
 
 
+def _project_board(proj: dict[str, Any]) -> str | None:
+    """The project's bound board, only if that board exists (never create one by reading)."""
+    slug = str(proj.get("board_slug") or "").strip()
+    if not slug:
+        return None
+    try:
+        from hermes_cli import kanban_db as kdb
+        return slug if kdb.board_exists(slug) else None
+    except Exception:
+        try:
+            from hermes_constants import get_hermes_home
+            root = Path(get_hermes_home())
+        except Exception:
+            root = Path(os.environ.get("HERMES_HOME") or Path.home() / ".hermes")
+        return slug if (root / "kanban" / "boards" / slug / "kanban.db").is_file() else None
+
+
 def _read_kanban_tasks(proj: dict[str, Any], preloaded: tuple[bool, list[dict[str, Any]]] | None = None) -> dict[str, Any]:
     avail, rows = preloaded if preloaded is not None else _load_kanban_rows()
+    # Every task on the project's own board belongs to the project (local patch 2026-12-14).
+    own_board = _project_board(proj)
+    own_ids: set[str] = set()
+    if own_board:
+        b_avail, b_rows = _load_kanban_rows(own_board)
+        if b_avail:
+            avail = True
+            own_ids = {str(r.get("id")) for r in b_rows}
+            rows = b_rows + [r for r in rows if str(r.get("id")) not in own_ids]
     if not avail:
         return {"available": False, "tasks": [], "total": 0, "counts": {}}
     slug = str(proj.get("slug") or "").lower()
@@ -335,22 +362,29 @@ def _read_kanban_tasks(proj: dict[str, Any], preloaded: tuple[bool, list[dict[st
         t_tenant = str(d.get("tenant") or "").lower()
         t_ws = str(d.get("workspace_path") or "").lower()
         if (
-            (pid and t_proj == pid.lower())
+            str(d.get("id")) in own_ids
+            or (pid and t_proj == pid.lower())
             or (slug and (t_proj == slug or t_tenant == slug))
             or (board_slug and t_tenant == board_slug)
             or (root_str and t_ws and t_ws.startswith(root_str))
         ):
             st = str(d.get("status") or "todo")
+            if st == "archived":  # local patch 2026-12-15: archived cards stay off the project board
+                continue
             counts[st] = counts.get(st, 0) + 1
+            body = str(d.get("body") or "").strip().replace("\r", "")
             matched.append({
+                "board": own_board if str(d.get("id")) in own_ids else None,  # None = the active board
                 "id": d.get("id"),
                 "title": d.get("title"),
                 "status": st,
                 "assignee": d.get("assignee"),
                 "priority": d.get("priority"),
+                "body": body[:240],
                 "updated_at": d.get("completed_at") or d.get("started_at") or d.get("created_at"),
             })
-    return {"available": True, "tasks": matched[:30], "total": len(matched), "counts": counts}
+    # local patch 2026-12-15: return every card (the column view needs them all), not the first 30
+    return {"available": True, "tasks": matched[:500], "total": len(matched), "counts": counts}
 
 
 @router.get("/meta")
@@ -674,7 +708,7 @@ def create_project_kanban_task(project_id: str, body: dict = Body(...)):
     try:
         from hermes_cli import kanban_db as kdb
         from hermes_cli import kanban_db_connect as kdbc
-        with kdbc.connect_closing() as conn:
+        with kdbc.connect_closing(board=_project_board(proj)) as conn:
             task_id = kdb.create_task(
                 conn,
                 title=title,
@@ -686,6 +720,96 @@ def create_project_kanban_task(project_id: str, body: dict = Body(...)):
         return {"ok": True, "task_id": task_id, "kanban": _read_kanban_tasks(proj)}
     except Exception as exc:
         return JSONResponse({"error": {"code": "kanban_error", "message": str(exc)}}, status_code=500)
+
+
+# --- local patch 2026-12-15: card actions for the project Kanban tab (right-click menu) -------------
+# They reuse the built-in Kanban plugin's own route functions, so moves and deletes follow exactly the
+# same rules (locked statuses, blocking parents, run cleanup) as the main Kanban page.
+_KANBAN_API = None
+
+
+def _kanban_api():
+    global _KANBAN_API
+    if _KANBAN_API is None:
+        import importlib.util
+        import hermes_cli
+        path = Path(hermes_cli.__file__).resolve().parents[1] / "plugins" / "kanban" / "dashboard" / "plugin_api.py"
+        import sys
+        name = "projects_hub_kanban_api"
+        spec = importlib.util.spec_from_file_location(name, path)
+        mod = importlib.util.module_from_spec(spec)
+        # Pydantic resolves the module's postponed annotations (Optional[...]) through sys.modules,
+        # so the module must be registered before it runs; then finish any model left half-built.
+        sys.modules[name] = mod
+        spec.loader.exec_module(mod)
+        from pydantic import BaseModel
+        for obj in list(vars(mod).values()):
+            if isinstance(obj, type) and issubclass(obj, BaseModel) and obj is not BaseModel:
+                try:
+                    obj.model_rebuild(_types_namespace=vars(mod))
+                except Exception:
+                    pass
+        _KANBAN_API = mod
+    return _KANBAN_API
+
+
+def _card_board(proj: dict[str, Any], task_id: str, board: str | None) -> str | None:
+    """Only the project's own board or the active board (the two the tab reads)."""
+    own = _project_board(proj)
+    return own if (board and own and board == own) else None
+
+
+def _kanban_action(fn):
+    try:
+        return fn()
+    except Exception as exc:  # HTTPException from the Kanban routes carries status + detail
+        status = int(getattr(exc, "status_code", 500) or 500)
+        detail = getattr(exc, "detail", None) or str(exc)
+        if isinstance(detail, dict):
+            detail = detail.get("message") or detail.get("detail") or json.dumps(detail, ensure_ascii=False)
+        return JSONResponse({"error": {"code": "kanban_error", "message": str(detail)}}, status_code=status)
+
+
+@router.post("/workspace/{project_id}/kanban/{task_id}/move")
+def move_project_kanban_task(project_id: str, task_id: str, body: dict = Body(...)):
+    proj = _get_project(project_id)
+    if not proj:
+        return JSONResponse({"error": {"code": "not_found", "message": "Project not found"}}, status_code=404)
+    status = str(body.get("status") or "").strip()
+    board = _card_board(proj, task_id, body.get("board"))
+
+    def run():
+        api = _kanban_api()
+        api.update_task(task_id, api.UpdateTaskBody(status=status), board=board)
+        return {"ok": True, "kanban": _read_kanban_tasks(proj)}
+    return _kanban_action(run)
+
+
+@router.post("/workspace/{project_id}/kanban/{task_id}/detail")
+def detail_project_kanban_task(project_id: str, task_id: str, body: dict = Body(default={})):
+    """The full card, as the main Kanban page's card drawer gets it (body, result, comments, runs, links)."""
+    proj = _get_project(project_id)
+    if not proj:
+        return JSONResponse({"error": {"code": "not_found", "message": "Project not found"}}, status_code=404)
+    board = _card_board(proj, task_id, (body or {}).get("board"))
+
+    def run():
+        data = _kanban_api().get_task(task_id, board=board, run_state_type=None, run_state_name=None)
+        return json.loads(json.dumps(data, default=str))  # dataclass dates etc. -> plain JSON
+    return _kanban_action(run)
+
+
+@router.post("/workspace/{project_id}/kanban/{task_id}/delete")
+def delete_project_kanban_task(project_id: str, task_id: str, body: dict = Body(default={})):
+    proj = _get_project(project_id)
+    if not proj:
+        return JSONResponse({"error": {"code": "not_found", "message": "Project not found"}}, status_code=404)
+    board = _card_board(proj, task_id, (body or {}).get("board"))
+
+    def run():
+        _kanban_api().delete_task(task_id, board=board)
+        return {"ok": True, "kanban": _read_kanban_tasks(proj)}
+    return _kanban_action(run)
 
 
 PROJECT_MARKERS = (".git", "package.json", "pyproject.toml", "Cargo.toml", "CMakeLists.txt", "go.mod")
