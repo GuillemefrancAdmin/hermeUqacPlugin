@@ -1,0 +1,41 @@
+# runtime-environment Specification
+
+## Purpose
+The machine and services this setup runs on and depends on, so a coding agent knows what is available, what is local to this PC, and what each other user must bring.
+
+## Requirements
+
+### Requirement: Platform
+The setup SHALL run on Windows 11 with Hermes Agent from the Microsoft Store (Nous Research), Hermes home `%LOCALAPPDATA%\hermes`, two profiles (`default` and `researcher`), git, Python on PATH, and PowerShell 5.1. Scripts SHALL work in Windows PowerShell 5.1 (no `??`, `?:`, `&&` or `||`) and use absolute paths.
+
+#### Scenario: Writing a script
+- **WHEN** an agent adds a PowerShell script to `scripts/`
+- **THEN** it parses and runs in Windows PowerShell 5.1
+
+### Requirement: Language model
+Agents SHALL run on a local model (a Qwen model, `qwen4-35b-a3b-compact` at the time of writing) served through the user's own LiteLLM proxy as an OpenAI-compatible custom provider. Each other user SHALL configure their own provider with `hermes model`; no model or key is part of this repository. Agent instructions SHALL be written for a small local model: short steps, fixed limits, one call per expensive tool, explicit stop conditions.
+
+#### Scenario: Instructions with an open-ended loop
+- **WHEN** a skill says « search until you have enough »
+- **THEN** it is rewritten with a fixed number of searches and a stop rule
+
+### Requirement: Research and voice services
+Research SHALL use the SourceBook plugin (notebooks, deep research, studio audio), which relies on the user's SearXNG search, Keenable page fetching and Hermes text-to-speech. These services are the user's own and SHALL be optional for other users: skills SHALL have a fallback (`web_search` + `web_extract`) and SHALL report when a service is missing instead of failing silently.
+
+#### Scenario: SourceBook missing
+- **WHEN** SourceBook tools are not available
+- **THEN** the analysis uses the web fallback with its limits and says so in ANALYSIS.md
+
+### Requirement: Kanban workers
+Background work SHALL run as Hermes Kanban workers: a card in Prête with an assignee (`default` or `researcher`) is picked up by the dispatcher; a card blocked twice may be split into sub-cards by Hermes's decomposer. Cards needing physical work (bench measurements, photos) SHALL block and ask the user for the data, never produce numbers.
+
+#### Scenario: Card needs measurements
+- **WHEN** a worker gets a card that asks for laboratory measurements
+- **THEN** it comments the request for data and blocks the card
+
+### Requirement: Remote access network
+Remote access SHALL go through Tailscale (`tailscale serve` for HTTPS inside the tailnet). The same machine also serves the LiteLLM proxy to the tailnet; agents SHALL NOT change existing `tailscale serve` routes other than Hermes's own.
+
+#### Scenario: Adding an HTTPS route
+- **WHEN** a new service needs HTTPS on the tailnet
+- **THEN** it gets a new port, and the routes for LiteLLM and Hermes stay unchanged

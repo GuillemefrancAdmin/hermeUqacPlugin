@@ -2,6 +2,8 @@
 
 My customisations of Hermes Agent, under version control. Hermes reads most of them straight from here.
 
+Coding agents: start with [AGENTS.md](AGENTS.md). What the setup must do is specified in [openspec/specs](openspec/specs) (13 capabilities, including this folder layout, deployment and the change workflow).
+
 | Folder | What | How Hermes uses it |
 |---|---|---|
 | `skills/project-kickoff/` | Project kickoff skill (folder, notebook, board, AGENTS.md, delegated analysis) | Linked: `%LOCALAPPDATA%\hermes\skills\productivity\project-kickoff` points here (the researcher profile links to that) |
