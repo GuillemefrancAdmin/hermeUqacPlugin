@@ -11,7 +11,7 @@
 
 - Si `ANALYSIS.md` n'existe pas dans ce dossier : regarde la carte « Analyse approfondie » du tableau
   `{{BOARD}}`. Prête ou en cours → dis que l'analyse tourne en arrière-plan et ne la refais pas. Absente
-  → charge le skill `project-kickoff` et délègue-la (étape A8), sauf si on te dit « fais l'analyse ici ».
+  → charge le skill `project-kickoff` et délègue-la (étape A8). Elle ne se fait jamais dans le chat.
 - Si `ANALYSIS.md` existe : lis-le au début de chaque nouvelle conversation et travaille à partir de lui.
   Ne refais pas l'analyse sauf si on te le demande (« refais l'analyse »).
 
@@ -24,7 +24,8 @@ passe toujours `board: "{{BOARD}}"` et `project: "{{BOARD}}"`.
 - Tâche prévue → carte créée avec `initial_status: "blocked"` (en attente de mon feu vert) et un
   `assignee` : `researcher` pour la recherche, `default` pour le reste.
   Ne crée jamais une carte « ready » : un worker la lancerait tout seul.
-- Tâche faite dans le chat → commentaire « En cours dans le chat », puis `kanban_complete` avec le résultat.
+- Tâche demandée dans le chat → l'agent du chat ne la fait pas lui-même : il débloque sa carte (ou la
+  crée prête) et un worker l'exécute, puis `kanban_complete` avec le résultat.
 - Bloqué ou question pour moi → commentaire sur la carte.
 - Vérifie le tableau (`kanban_list`) avant de créer une carte, pour éviter les doublons.
 

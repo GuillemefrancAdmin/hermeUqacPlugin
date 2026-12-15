@@ -21,13 +21,13 @@ folder, board, notebook or analysis.
 
 A short request is enough: « create a new project on the edison battery » gives the name (« Edison
 Battery ») and the subject. Do not stop to ask for the goal: use « Comprendre le sujet et décider de la
-suite » unless the user gave one, and go through part A and part B in the same turn.
+suite » unless the user gave one, and go through part A in the same turn (part B is delegated in A8).
 
 **The project already exists** (`desktop_project` `list` shows it, e.g. created earlier without this skill):
 reuse it. Do not create a second one. Run part A without step 4: create the folder, notebook, board,
 and `AGENTS.md`. Then anchor the folder to the project in the terminal:
 `hermes project add-folder <slug> "<folder>" --primary`.
-Then run part B.
+Then delegate part B (step A8).
 
 Two parts: **A. create the project** (only when it does not exist yet), then **B. the deep analysis**.
 Answer the user in the language they write in (usually French).
@@ -74,8 +74,8 @@ Answer the user in the language they write in (usually French).
 7. **Move this chat into the project**: `desktop_project` with `action: "switch"` and the slug.
    The move happens when this turn ends (`moved: "pending"`): until then keep using **absolute paths**.
    (CLI: `hermes project use <slug>`.)
-8. **Delegate the analysis to a background worker** (do NOT run part B in this chat), unless the user said
-   « juste crée le projet » or « fais l'analyse ici ». The kickoff request is the user's go-ahead, so this
+8. **Delegate the analysis to a background worker** (never run part B in this chat, even if asked « fais
+   l'analyse ici »), unless the user said « juste crée le projet ». The kickoff request is the user's go-ahead, so this
    card is the one exception to the « planned = blocked » rule. Create it with the script, in the
    terminal (NOT with a long `kanban_create` call, which the local model garbles), one call, short values:
    `python "${HERMES_HOME}/skills/productivity/project-kickoff/scripts/delegate_analysis.py" --slug <slug>
@@ -98,9 +98,11 @@ Mode **tracker**: the user decides what runs in the background. Always pass `boa
   ending with « En attente du feu vert : débloque la tâche pour la lancer en arrière-plan, ou demande-la
   dans le chat. » Never create a planned task without `initial_status: "blocked"`: a ready task is
   picked up by a background worker within a minute.
-- **Task done in the chat**: find its card (`kanban_list`) or create it as above; post
-  `kanban_comment` « En cours dans le chat » when you start; when finished, `kanban_complete` with a
-  `result` saying what was produced and where (file paths). One card per real task, not per message.
+- **Task asked for in the chat** (the user wants it done now): the chat agent never does it itself.
+  Find its card (`kanban_list`) and `kanban_unblock` it, or create it ready (no `initial_status`) with the
+  right assignee; a background worker runs it and the board shows its status. When the worker finishes,
+  it `kanban_complete`s the card with a `result` saying what was produced and where (file paths).
+  One card per real task, not per message.
 - **Stuck or waiting for the user**: `kanban_comment` with the question; the card stays blocked.
 - **User starts a card in the background**: they unblock it (Kanban view or
   `hermes kanban --board <slug> unblock <id>`); a worker then shows it as running, then done or review.
@@ -112,22 +114,20 @@ Mode **tracker**: the user decides what runs in the background. Always pass `boa
 ## B. Deep analysis → `<folder>/ANALYSIS.md`
 
 Part B is normally run by the **Kanban worker** of the « Analyse approfondie » card (see A8). If you are
-in a chat instead, do not run it: check the board (`kanban_list`); if the card is ready or running, say
-the analysis is in progress; if there is no card, create it as in A8. Run part B in a chat only when the
-user explicitly asks « fais l'analyse ici ».
+in a chat instead, never run it, even if the user asks « fais l'analyse ici »: check the board
+(`kanban_list`); if the card is ready or running, say the analysis is in progress; if there is no card,
+create it as in A8.
 
-**As the worker**: your card is the « Analyse approfondie » card, so skip step 0. Step 6 closes YOUR
-card with `kanban_complete` (the result is what the user is notified with: summary, questions for the
-user, paths of ANALYSIS.md and briefingAudio.mp3, number of next-step cards). Skip step 7 (no chat).
-Everything else is the same; use absolute paths under the project folder.
+**As the worker**: your card is the « Analyse approfondie » card. Step 6 closes YOUR card with
+`kanban_complete` (the result is what the user is notified with: summary, questions for the user, paths
+of ANALYSIS.md and briefingAudio.mp3, number of next-step cards). Use absolute paths under the project
+folder.
 
 If `ANALYSIS.md` already exists, do NOT redo it: read it, summarise it in 5 lines, and ask what to do next.
 To refresh an analysis the user deletes or renames the file (or explicitly asks « refais l'analyse »).
 
 Work in this order and keep to the limits; the local model loops when a step has no end.
 
-0. **Card**: on the project board, create (or find) the card « Analyse approfondie » as a planned task
-   (`initial_status: "blocked"`) and comment « En cours dans le chat ». You complete it in step 6.
 1. **Frame** (no tools): restate the subject, the goal, and 5–8 key questions the analysis must answer.
 2. **Local material**: list the folder (and sub-folders, depth 2). Read the README / docs / notes that
    exist (at most 10 files, skim long ones). Note what they already establish.
@@ -153,7 +153,7 @@ Work in this order and keep to the limits; the local model loops when a step has
    5. **Audio briefing — as soon as gathering is finished** (always, unless SourceBook was not used or
       the user said « pas d'audio »):
       - On the board, create the card « Briefing audio » (`initial_status: "blocked"`) and comment
-        « En cours dans le chat ».
+        « En cours (carte Analyse approfondie) ».
       - `sourcebook_studio` with `notebook` = the id, `kind: "audio"`, `style: "brief"`,
         `duration: "medium"` (about 5 minutes; `"long"` only if the user asked for a long one),
         `language: "French"` (always, unless the user asked for another language), `focus` = the subject + the goal in one sentence.
@@ -193,9 +193,6 @@ Work in this order and keep to the limits; the local model loops when a step has
       in order with `kanban_link` only when a step really needs the previous one.
    b. THEN, last action of the mission, `kanban_complete` the « Analyse approfondie » card (result: path of
       `ANALYSIS.md`, number of sources, notebook id, number of cards created). Never complete before (a).
-7. **Reply in chat**: the Résumé, the Questions pour l'utilisateur, the path of `ANALYSIS.md`, the path
-   of `briefingAudio.mp3` (also playable in the SourceBook notebook, Studio), and
-   « N tâches ajoutées au tableau <name> (en attente de ton feu vert) ».
 
 ## Rules
 
@@ -207,5 +204,6 @@ Work in this order and keep to the limits; the local model loops when a step has
 - Do not start building anything (code, documents) during the kickoff: the analysis ends with questions.
 - The kickoff's analysis always runs in the background (A8). Other cards stay blocked until the user
   gives the go-ahead (unblocking in the Kanban view, or « lance-la » in a chat: then `kanban_unblock`).
+- The chat agent only routes: it never runs a card's work itself (« Délégation » in its SOUL.md).
 - Product/app ideas that need a spec rather than a study: after the analysis, suggest the
   `idea-superpowers-suite` skill as the next step.

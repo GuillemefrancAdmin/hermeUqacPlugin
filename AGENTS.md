@@ -8,6 +8,7 @@ The owner's customisations of **Hermes Agent** (Nous Research's desktop AI agent
 
 What the customisations do, in one line each:
 
+- **Main agent** (`profiles/default/SOUL.md`): the chat agent never works itself; it delegates every task to a subagent or a Kanban worker and reports the result.
 - **Project kickoff** (`skills/project-kickoff`): « crée un projet sur X » → folder, SourceBook notebook, Kanban board, AGENTS.md, then a background research card.
 - **Researcher agent** (`profiles/researcher`): a Hermes profile that runs research cards and writes a sourced, French `ANALYSIS.md` and audio briefing.
 - **Projects Hub** (`plugins/projects-hub`): a third-party plugin, customised so each project page shows its Kanban board as status columns with card details and right-click actions.
@@ -26,6 +27,7 @@ What the customisations do, in one line each:
 | `security-and-privacy` | Always: secrets, approval gates, actions reserved to the user |
 | `runtime-environment` | You need to know the platform, model, services and limits |
 | `project-kickoff`, `project-tasks`, `project-analysis` | You change the kickoff skill or how agents use Kanban |
+| `main-agent` | You change the chat agent's instructions (`profiles/default/SOUL.md`) |
 | `researcher-agent` | You change the researcher profile |
 | `projects-hub-workspace` | You change the Projects Hub plugin |
 | `hermes-settings` | You change `settings/config-set.txt` |
@@ -58,7 +60,7 @@ Project-wide constraints are also in `openspec/config.yaml` (`context:`).
 hermes skills list; hermes plugins list                  # is everything loaded?
 hermes kanban boards list                                # running cards (check before a restart)
 hermes -p default gateway restart                        # refuses while sessions are live; --yes interrupts
-.\scripts\Deploy-HermesCustom.ps1                        # copy SOUL.md and the Projects Hub page
+.\scripts\Deploy-HermesCustom.ps1                        # copy both SOUL.md files and the Projects Hub page
 openspec list --specs; openspec validate --specs --strict
 git subtree pull --prefix=plugins/projects-hub https://github.com/Efendiminati/hermes-projects-hub main
 git subtree pull --prefix=hermes-agent https://github.com/NousResearch/hermes-agent.git <tag>   # new Hermes release

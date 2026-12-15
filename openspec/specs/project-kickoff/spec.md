@@ -41,7 +41,7 @@ The kickoff SHALL write `AGENTS.md` from `templates/AGENTS.md` with every placeh
 - **THEN** the kickoff continues without it and tells the user how to ask for it again
 
 ### Requirement: Analysis delegated to the background
-Unless the user asked to only create the project or to analyse in the chat, the kickoff SHALL create the « Analyse approfondie » card with `scripts/delegate_analysis.py` (assignee `researcher`, workspace = the folder, status ready) and SHALL end the chat turn without researching.
+Unless the user asked to only create the project, the kickoff SHALL create the « Analyse approfondie » card with `scripts/delegate_analysis.py` (assignee `researcher`, workspace = the folder, status ready) and SHALL end the chat turn without researching.
 
 #### Scenario: Normal kickoff
 - **WHEN** the project, notebook and board exist

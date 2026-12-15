@@ -7,6 +7,7 @@
     %LOCALAPPDATA%\hermes\plugins\projects-hub               -> plugins\projects-hub
 
   Copied by this script (single files, on another drive, so no link possible):
+    profiles\default\SOUL.md    -> %LOCALAPPDATA%\hermes\SOUL.md (the main agent: delegates all work)
     profiles\researcher\SOUL.md -> %LOCALAPPDATA%\hermes\profiles\researcher\SOUL.md
     skills\grounded-citations\SKILL.md -> skills\research\grounded-citations\SKILL.md (default and researcher)
       (a skill shipped with Hermes and modified here: copied, not linked, so Hermes's bundled-skill sync
@@ -27,6 +28,7 @@ $stamp = Get-Date -Format yyyyMMdd-HHmmss
 New-Item -ItemType Directory -Force -Path (Join-Path $hermes 'backups') | Out-Null
 
 $copies = @(
+  @{ From = 'profiles\default\SOUL.md'; To = 'SOUL.md'; Backup = 'default-SOUL.md' },
   @{ From = 'profiles\researcher\SOUL.md'; To = "profiles\$ResearcherProfile\SOUL.md"; Backup = "$ResearcherProfile-SOUL.md" },
   @{ From = 'plugins\projects-hub\desktop\plugin.js'; To = 'desktop-plugins\projects-hub\plugin.js'; Backup = 'desktop-plugins.projects-hub.plugin.js' },
   @{ From = 'skills\grounded-citations\SKILL.md'; To = 'skills\research\grounded-citations\SKILL.md'; Backup = 'default-grounded-citations.SKILL.md' },

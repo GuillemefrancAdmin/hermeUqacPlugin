@@ -30,16 +30,16 @@ Every card SHALL have an assignee: `researcher` for research, sources, analysis,
 - **WHEN** a card asks for a comparison of solutions
 - **THEN** its assignee is `researcher`
 
-### Requirement: Work done in the chat is tracked
-When a task is done in the chat, the agent SHALL comment « En cours dans le chat » on its card when starting and complete it with a result naming what was produced and where. A stuck task SHALL get a comment with the question and stay blocked. Agents SHALL check the board for an existing card (or use an idempotency key) before creating one.
-
-#### Scenario: Task finished in chat
-- **WHEN** the agent finishes writing a document requested in the chat
-- **THEN** the matching card is completed with the file path in its result
-
 ### Requirement: French and camelCase
 Card titles, bodies, comments and results SHALL be in French. Files and folders created in a project SHALL be named in camelCase, except names tools look for (AGENTS.md, ANALYSIS.md, DECISIONS.md, README.md, framework files).
 
 #### Scenario: New document
 - **WHEN** an agent creates a supplier comparison file
 - **THEN** it is named like `comparatifFournisseurs.xlsx`
+
+### Requirement: Work asked for in the chat runs in the background
+When the user asks in the chat for a project task to be done now, the chat agent SHALL unblock its card, or create it ready with an assignee, so a background worker runs it; it SHALL NOT do the task in the chat. The worker SHALL complete the card with a result naming what was produced and where. A stuck task SHALL get a comment with the question and stay blocked. Agents SHALL check the board for an existing card (or use an idempotency key) before creating one.
+
+#### Scenario: Task asked for in chat
+- **WHEN** the user asks in the chat to write a document for the project now
+- **THEN** its card is ready with an assignee, a worker writes the document, and the card is completed with the file path in its result

@@ -59,7 +59,7 @@ The repository SHALL NOT contain keys, tokens, passwords, password hashes, `.env
 - **THEN** `.gitignore` excludes secret and generated files, and a scan of tracked files finds no secrets
 
 ### Requirement: Deploying page and instruction changes
-`Deploy-HermesCustom.ps1` SHALL copy the researcher's SOUL.md and the Projects Hub desktop page into the Hermes home, keeping a timestamped backup of each replaced file, and SHALL skip unchanged files.
+`Deploy-HermesCustom.ps1` SHALL copy the default profile's and the researcher's SOUL.md and the Projects Hub desktop page into the Hermes home, keeping a timestamped backup of each replaced file, and SHALL skip unchanged files.
 
 #### Scenario: Page edited
 - **WHEN** `plugins/projects-hub/desktop/plugin.js` is edited and the deploy script is run

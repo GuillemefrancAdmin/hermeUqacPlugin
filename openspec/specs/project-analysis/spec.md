@@ -6,11 +6,15 @@ The deep analysis of a new project, run by the researcher as the Kanban worker o
 ## Requirements
 
 ### Requirement: Runs in the background, once
-The analysis SHALL run as the « Analyse approfondie » card's worker, not in a chat, unless the user explicitly asks « fais l'analyse ici ». If `ANALYSIS.md` already exists it SHALL NOT be redone unless the user deletes it or asks « refais l'analyse ».
+The analysis SHALL run as the « Analyse approfondie » card's worker, never in a chat, even when the user asks « fais l'analyse ici ». If `ANALYSIS.md` already exists it SHALL NOT be redone unless the user deletes it or asks « refais l'analyse ».
 
 #### Scenario: Analysis exists
 - **WHEN** a worker starts and `ANALYSIS.md` exists in the folder
 - **THEN** it summarises the file in 5 lines and asks what to do next instead of researching
+
+#### Scenario: User asks for the analysis in the chat
+- **WHEN** the user says « fais l'analyse ici »
+- **THEN** the chat agent checks the board and creates or points to the « Analyse approfondie » card instead of researching
 
 ### Requirement: Bounded research in SourceBook
 Research SHALL go through the project notebook: one `sourcebook_deep_research` call (depth standard), `sourcebook_search` for each key question, and at most one narrower gap-filling call, then stop. A timed-out deep research SHALL NOT be called again. Without SourceBook, the fallback SHALL be at most 2 passes and 15 web sources, stated in ANALYSIS.md.

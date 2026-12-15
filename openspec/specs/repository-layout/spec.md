@@ -19,7 +19,7 @@ New kinds of customisation SHALL get a folder following this pattern, and this s
 - **THEN** it uses `hermes-agent/` in this repository, a git subtree of NousResearch/hermes-agent
 
 ### Requirement: Hermes reads the repository through links
-On a machine using this repository, Hermes SHALL reach skills and plugins through Windows junctions, so an edit in the repository is the edit Hermes runs (« Links from the Hermes home » in Reference). Files Hermes cannot read through a link SHALL be copied by `scripts/Deploy-HermesCustom.ps1`: the researcher's `SOUL.md` and the Projects Hub desktop page (`desktop-plugins\projects-hub\plugin.js`, the copy the desktop app loads).
+On a machine using this repository, Hermes SHALL reach skills and plugins through Windows junctions, so an edit in the repository is the edit Hermes runs (« Links from the Hermes home » in Reference). Files Hermes cannot read through a link SHALL be copied by `scripts/Deploy-HermesCustom.ps1`: the default profile's and the researcher's `SOUL.md` and the Projects Hub desktop page (`desktop-plugins\projects-hub\plugin.js`, the copy the desktop app loads).
 
 #### Scenario: Editing a skill
 - **WHEN** `skills/project-kickoff/SKILL.md` is edited in the repository
@@ -28,6 +28,10 @@ On a machine using this repository, Hermes SHALL reach skills and plugins throug
 #### Scenario: Editing the researcher's instructions
 - **WHEN** `profiles/researcher/SOUL.md` is edited
 - **THEN** it takes effect only after `scripts\Deploy-HermesCustom.ps1` copies it into the profile
+
+#### Scenario: Editing the main agent's instructions
+- **WHEN** `profiles/default/SOUL.md` is edited
+- **THEN** it takes effect in new chat sessions only after `scripts\Deploy-HermesCustom.ps1` copies it to `%LOCALAPPDATA%\hermes\SOUL.md`
 
 ### Requirement: Which skills live in the repository
 Every skill that exists only on this PC SHALL be in `skills/` and linked into the profiles that use it. A skill shipped with Hermes and modified here SHALL be in `skills/` as the stock copy plus a separate commit with the change, and SHALL be copied by the deploy script, not linked. Hub skills SHALL be listed by identifier in `skills/hub-skills.txt`, not copied. Skills shipped unmodified with Hermes and skills imported from other tools SHALL stay out (« Skill sources » in Reference).
@@ -84,7 +88,7 @@ Before replacing or deleting a file of the live Hermes installation, a timestamp
 |---|---|
 | `plugins/<name>/` | Complete source of each customised Hermes plugin (git subtree, with the author's history) |
 | `skills/<name>/` | Hermes skills written or customised here (SKILL.md, scripts/, templates/) |
-| `profiles/<name>/` | Hermes profile distributions (SOUL.md, distribution.yaml, role-only config.yaml) |
+| `profiles/<name>/` | Hermes profile distributions (SOUL.md, distribution.yaml, role-only config.yaml); `profiles/default/` holds only the main agent's SOUL.md |
 | `settings/config-set.txt` | Hermes settings applied with `hermes config set`, one `key value` per line |
 | `pack/*.yaml` | Hermes plugin packs: unmodified plugins pinned to exact commits |
 | `scripts/` | Install-HermesCustom.ps1 (install on a PC), Deploy-HermesCustom.ps1 (copy files Hermes cannot link), Build-HermesDesktop.ps1 (build and sign my own Hermes desktop MSIX from `hermes-agent/`, in the build checkout `C:\hsb`) |
@@ -104,7 +108,7 @@ Before replacing or deleting a file of the live Hermes installation, a timestamp
 | `profiles\researcher\skills\idea-workflow` | `<repo>\skills\idea-workflow` |
 | `plugins\projects-hub` | `<repo>\plugins\projects-hub` |
 
-Copied by `scripts/Deploy-HermesCustom.ps1` (not linked): `profiles/researcher/SOUL.md`, `plugins/projects-hub/desktop/plugin.js`, and `skills/grounded-citations/SKILL.md` into `skills\research\grounded-citations\` of the default and researcher profiles.
+Copied by `scripts/Deploy-HermesCustom.ps1` (not linked): `profiles/default/SOUL.md` (to `SOUL.md` in the Hermes home), `profiles/researcher/SOUL.md`, `plugins/projects-hub/desktop/plugin.js`, and `skills/grounded-citations/SKILL.md` into `skills\research\grounded-citations\` of the default and researcher profiles.
 
 ### Skill sources
 

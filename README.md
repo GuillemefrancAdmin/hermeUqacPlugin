@@ -8,6 +8,7 @@ Coding agents: start with [AGENTS.md](AGENTS.md). What the setup must do is spec
 |---|---|---|
 | `skills/project-kickoff/` | Project kickoff skill (folder, notebook, board, AGENTS.md, delegated analysis) | Linked: `%LOCALAPPDATA%\hermes\skills\productivity\project-kickoff` points here (the researcher profile links to that) |
 | `plugins/<name>/` | **Complete source of each plugin I customised** (today: `projects-hub`), with the author's history, brought in with `git subtree` | Linked: `%LOCALAPPDATA%\hermes\plugins\<name>` points here; Hermes never updates it |
+| `profiles/default/SOUL.md` | Main chat agent instructions (delegates all work to other agents) | Copied by `scripts/Deploy-HermesCustom.ps1` |
 | `profiles/researcher/SOUL.md` | Researcher agent instructions | Copied by `scripts/Deploy-HermesCustom.ps1` |
 | `pack/hermes-pack.yaml` | **Unmodified** plugins the setup needs (SourceBook), pinned to exact author versions; `hermes-pack-extras.yaml` = optional display plugins | Used by the install script |
 | `profiles/researcher/distribution.yaml` + `config.yaml` | The researcher as a Hermes profile distribution (role settings only, no model, no keys) | `hermes profile install`, via the install script |

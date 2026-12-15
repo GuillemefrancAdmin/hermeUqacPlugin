@@ -72,5 +72,6 @@ After a Hermes app update (the Store updates it automatically), the agent SHALL 
 | `plugins/<name>/desktop/plugin.js` | `scripts\Deploy-HermesCustom.ps1`, then Ctrl+R in the Hermes app |
 | `plugins/<name>/dashboard/*.py` (server routes) | Gateway restart |
 | `plugins/<name>` agent code (`__init__.py`, tools) | Gateway restart |
+| `profiles/default/SOUL.md` | `scripts\Deploy-HermesCustom.ps1` (used from the next new chat session, `/new`) |
 | `profiles/researcher/SOUL.md` | `scripts\Deploy-HermesCustom.ps1` (used from the researcher's next run) |
 | `settings/config-set.txt` | `scripts\Install-HermesCustom.ps1 -SkipPlugins` (applies to both profiles), then gateway restart |
