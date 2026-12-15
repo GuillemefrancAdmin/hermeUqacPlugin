@@ -1,4 +1,4 @@
-﻿# Never commit Hermes secrets or private data
+# Never commit Hermes secrets or private data
 .env
 *.env
 auth.json
@@ -15,5 +15,6 @@ __pycache__/
 *.pyc
 node_modules/
 
-# Plugins are their own git repositories (forks): tracked inside their own folder, not here
-plugins/*/
+# Hermes install records and project notes inside plugin folders
+plugins/*/.hermes-catalog.json
+.hermes-project/
