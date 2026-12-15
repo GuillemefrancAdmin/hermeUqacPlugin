@@ -13,12 +13,14 @@ Coding agents: start with [AGENTS.md](AGENTS.md). What the setup must do is spec
 | `profiles/researcher/distribution.yaml` + `config.yaml` | The researcher as a Hermes profile distribution (role settings only, no model, no keys) | `hermes profile install`, via the install script |
 | `settings/config-set.txt` | Time limits and Kanban settings for both profiles | Applied by the install script |
 | `openspec/` | One proposal per change (why, what, tasks), archived when done | Not used by Hermes |
+| `hermes-agent/` | **Hermes Agent source** (NousResearch/hermes-agent) with its full history, at the installed release (`v1.0.2`), brought in with `git subtree`. Editable and buildable (`apps/desktop`: `pnpm run build`, `pnpm run dist`) | Not used by the installed Hermes |
 | `hermesCustom.code-workspace` | VS Code workspace, with the installed Hermes source added **read-only, for searching** | — |
 
 ## Rules
 
 - **Never** copy the Hermes home folder here: it holds `.env`, `auth.json`, keys and chat databases. `.gitignore` blocks the usual secret files, but only my own files belong in this repo.
-- **Never edit the installed Hermes source** (under `C:\Program Files\WindowsApps\...`): it is read-only and replaced by every app update. Change behaviour through skills, plugins and config only.
+- **Never edit the installed Hermes** (under `C:\Program Files\WindowsApps\...` or `%LOCALAPPDATA%\hermes`): it is read-only and replaced by every app update. Change behaviour through skills, plugins and config; only when they cannot do it, edit the copy in `hermes-agent/` and mark the edit `local patch <date>`.
+- **Take a new Hermes release** into `hermes-agent/`: `git subtree pull --prefix=hermes-agent https://github.com/NousResearch/hermes-agent.git <tag>`.
 - After changing `plugins/projects-hub/dashboard/plugin_api.py`, restart the gateway (`hermes gateway restart`, when no Kanban card is running). After changing `desktop/plugin.js`, run the deploy script and press Ctrl+R in Hermes.
 
 ## Customised plugins

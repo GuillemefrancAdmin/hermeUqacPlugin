@@ -4,9 +4,10 @@ githubCopilot:
 
 context: |
   This repository holds customisations of Hermes Agent (Nous Research desktop app, Windows Store build),
-  never Hermes itself. Hermes's installed source is read-only and replaced by every app update: change
-  behaviour only through plugins (plugins/<name>, full source via git subtree), skills (skills/<name>),
-  profile files (profiles/<name>) and settings (settings/config-set.txt).
+  plus a copy of the Hermes source in hermes-agent/ (git subtree, at the installed release tag). The
+  installed Hermes is read-only and replaced by every app update. Change behaviour through plugins (plugins/<name>, full source via git subtree), skills (skills/<name>),
+  profile files (profiles/<name>) and settings (settings/config-set.txt); edit hermes-agent/ only when
+  those cannot do it, marking each edit `local patch <yyyy-MM-dd>`.
   Hermes runs skills and plugins straight from this repository through folder links; the researcher's
   SOUL.md and the Projects Hub desktop page are copied by scripts/Deploy-HermesCustom.ps1.
   Never commit secrets: no keys, tokens, passwords, .env, auth.json, databases or personal data.
