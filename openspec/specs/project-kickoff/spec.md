@@ -1,24 +1,31 @@
 # project-kickoff Specification
 
 ## Purpose
-Turns a short request such as « crée un nouveau projet sur la batterie Edison » into a complete Hermes project: folder, SourceBook notebook, Kanban board, AGENTS.md, and a deep analysis started in the background. Implemented by `skills/project-kickoff` (SKILL.md part A, scripts, templates/AGENTS.md).
+Turns a short request such as « crée un nouveau projet sur la batterie Edison », after a short interview with the user (Cadrage), into a complete Hermes project: folder, SourceBook notebook, Kanban board, AGENTS.md, and a deep analysis started in the background. Implemented by `skills/project-kickoff` (SKILL.md part A, scripts, templates/AGENTS.md).
 
 ## Requirements
 
 ### Requirement: Start from a minimal request
-The agent SHALL take the project name and subject from the request. Before creating anything for a new project, it SHALL load the official `grill-me` skill (load name `software-development/grill-me`, because `nox-grill-me` declares the same name) and interview the user (« Cadrage »): at most 3 rounds of at most 5 numbered questions, each with a recommended answer, in French, about the user's intent only (goal, scope in and out, audience, constraints, deadline, expected deliverable, sources the user already has), without calling tools. When the user answers « vas-y » (or similar), the remaining recommendations SHALL be adopted. The agent SHALL end with a synthesis of the decisions and start part A once the user confirms. It SHALL skip the Cadrage when the user says « sans questions » or « juste crée le projet », when the project already exists, and when the kickoff runs from a Kanban worker; the goal then defaults to « Comprendre le sujet et décider de la suite ».
+The agent SHALL take the project name and subject from the request. Before creating anything for a new project, it SHALL run the Cadrage (next requirement), unless the user says « sans questions » or « juste crée le projet », the project already exists, or the kickoff runs from a Kanban worker; the goal then defaults to « Comprendre le sujet et décider de la suite ».
 
 #### Scenario: Short request
 - **WHEN** the user writes « create a new project on the edison battery »
-- **THEN** the agent loads grill-me, asks a first round of at most 5 questions with recommendations, and creates nothing yet
-
-#### Scenario: User accepts the recommendations
-- **WHEN** the user answers « vas-y » to a round
-- **THEN** the agent adopts the open recommendations, shows the synthesis and starts part A after confirmation, without another round
+- **THEN** the agent starts the Cadrage and creates nothing yet
 
 #### Scenario: User wants no questions
 - **WHEN** the user writes « crée le projet X, sans questions »
 - **THEN** the agent creates the project in the same turn with the default goal
+
+### Requirement: Cadrage with grill-me
+The Cadrage SHALL load the official `grill-me` skill (load name `software-development/grill-me`, because `nox-grill-me` declares the same name) and SHALL ask at most 3 rounds of at most 5 numbered questions, each with a recommended answer, in French, about the user's intent only, without other tool calls. « vas-y » SHALL adopt the remaining recommendations. The Cadrage SHALL end with a synthesis and part A SHALL start once the user confirms.
+
+#### Scenario: First round
+- **WHEN** the Cadrage starts
+- **THEN** the agent asks at most 5 questions with recommendations and ends its turn
+
+#### Scenario: User accepts the recommendations
+- **WHEN** the user answers « vas-y » to a round
+- **THEN** the agent adopts the open recommendations, shows the synthesis and starts part A after confirmation, without another round
 
 ### Requirement: Project folder
 The project folder SHALL default to `<projects root>\<folderName>`, where the projects root is `D:\Github\hermesProject` unless the installer was given another one, and `folderName` is the name in camelCase with accents removed. The agent SHALL state the folder in its reply and SHALL use another path only when the user gives one. If the folder exists and is not empty, the agent SHALL ask before writing in it.
