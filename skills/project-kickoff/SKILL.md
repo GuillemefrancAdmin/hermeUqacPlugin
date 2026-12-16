@@ -38,6 +38,10 @@ Answer the user in the language they write in (usually French).
 0. **Cadrage (questions to the user, with the `grill-me` skill)**. New project only. Skip it, with the
    goal « Comprendre le sujet et décider de la suite », when the user says « sans questions », « juste crée
    le projet » or « pas de questions », or when you run as a Kanban worker.
+   **Project type, always asked** (even with « sans questions », then as the only question; not when you
+   run as a Kanban worker): « ❓ Q1 — Type de projet : projet UQAC ou projet privé ? », with no
+   recommendation (only the user knows). Skip it only if the request already says « UQAC » or « privé ».
+   Keep the answer as the type: `UQAC` or `Privé`. Without an answer, ask again.
    1. Load the skill `software-development/grill-me` with `skill_view` (exactly this name: plain
       `grill-me` is ambiguous here and fails) and follow its round format, with these limits:
       - **No other tool call** during the Cadrage (no search, no file read): ask only about the user's intent.
@@ -49,17 +53,18 @@ Answer the user in the language they write in (usually French).
         constraints (budget, time, technology, rules), deadline, sources or documents the user already
         has, what a good result looks like.
       - First round: say in one line that you ask a few questions before creating the project, and
-        that « vas-y » accepts your recommendations.
+        that « vas-y » accepts your recommendations. Q1 is the project type (above).
+        « vas-y » never answers the project type.
       - After each round, END YOUR TURN and wait for the answers.
    2. Answers received: check this list. Each point needs a clear answer from the user (« aucune » counts
-      as clear): goal (decision or deliverable at the end), in scope, out of scope, for whom, constraints,
+      as clear): project type (UQAC or Privé), goal (decision or deliverable at the end), in scope, out of scope, for whom, constraints,
       deadline, expected deliverable, documents or sources already available.
       - A point is still open when it has no answer, a vague answer (« je ne sais pas », « peut-être »,
         « on verra »), or contradicts another answer. Then ask the next round: up to 5 questions on the
         open points, and on new questions the answers raised. Never ask again a point already clear.
       - Every point clear → go to 3.
       « vas-y », « ok », « go », « tes recommandations » = adopt every open recommendation, go to 3.
-   3. **Synthesis** (one message, at most 8 lines, in French): « Cadrage » with the goal, in scope, out of
+   3. **Synthesis** (one message, at most 8 lines, in French): « Cadrage » with the type (UQAC or Privé), the goal, in scope, out of
       scope, constraints, expected deliverable. Ask « On crée le projet ? ». END YOUR TURN.
    4. User confirms → part A with the Cadrage: the goal is the Cadrage goal. Keep the synthesis text for
       steps 6 and 8. User corrects → update the synthesis once, then go on with part A.
@@ -95,7 +100,8 @@ Answer the user in the language they write in (usually French).
 6. **Write `AGENTS.md`** in the folder: read `templates/AGENTS.md` from this skill's folder
    (`${HERMES_HOME}/skills/productivity/project-kickoff/templates/AGENTS.md`), replace every `{{…}}`
    placeholder (`{{BOARD}}` = the slug; `{{CADRAGE}}` = the A0 synthesis as a short list, or « Aucun
-   cadrage » if A0 was skipped), and write it with the file tool. Do not overwrite an existing
+   cadrage » if A0 was skipped; `{{PROJECT_TYPE}}` = `UQAC` or `Privé`, « non précisé » if unknown), and
+   write it with the file tool. Do not overwrite an existing
    `AGENTS.md`: if one exists, append the missing sections only (« Démarrage du projet », « Tâches »).
    - Hermes asks the user to approve every write to `AGENTS.md` (security gate). Just BEFORE the write,
      say in the chat: « J'écris AGENTS.md : approuve la demande qui s'affiche. » Write it in its own
@@ -113,7 +119,8 @@ Answer the user in the language they write in (usually French).
    `python "${HERMES_HOME}/skills/productivity/project-kickoff/scripts/delegate_analysis.py" --slug <slug>
    --folder "<folder>" --notebook <nb_id> --name "<name>" --subject "<subject>" --goal "<goal>"
    --brief "<Cadrage in one line, no line breaks, at most 400 characters>"`
-   (leave `--brief` out if A0 was skipped). It prints `{"ok": true, "id": "t_…", "status": "ready", "assignee": "researcher"}` (card assigned to the
+   (the Cadrage starts with « Type : UQAC » or « Type : Privé »; with no Cadrage, pass only
+   `--brief "Type : <type>"`; leave `--brief` out if the type is unknown). It prints `{"ok": true, "id": "t_…", "status": "ready", "assignee": "researcher"}` (card assigned to the
    researcher agent, workspace = the folder, skill project-kickoff, 2 h max; re-running it does not
    duplicate the card). If it prints `"ok": false`, show the output to the user; do not retry more than once.
 9. **Reply and stop**: folder, notebook, board, and « L'analyse approfondie tourne en arrière-plan

@@ -1,5 +1,6 @@
 # {{PROJECT_NAME}}
 
+**Type :** {{PROJECT_TYPE}}
 **Sujet :** {{SUBJECT}}
 **Objectif :** {{GOAL}}
 **Dossier :** `{{FOLDER}}`

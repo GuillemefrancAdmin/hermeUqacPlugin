@@ -13,7 +13,7 @@ The agent SHALL take the project name and subject from the request. Before creat
 - **THEN** the agent starts the Cadrage and creates nothing yet
 
 #### Scenario: User wants no questions
-- **WHEN** the user writes « crée le projet X, sans questions »
+- **WHEN** the user writes « crée le projet UQAC X, sans questions »
 - **THEN** the agent creates the project in the same turn with the default goal
 
 ### Requirement: Cadrage with grill-me
@@ -79,3 +79,14 @@ The goal from the Cadrage SHALL be the project goal, and the Cadrage synthesis S
 #### Scenario: Project created after a Cadrage
 - **WHEN** the user confirmed the Cadrage synthesis
 - **THEN** AGENTS.md has a « Cadrage » section with the decisions and the analysis card body carries the same Cadrage
+
+### Requirement: Project type asked
+For a new project, the agent SHALL ask whether it is a UQAC project or a private project, as the first question of the Cadrage, with no recommendation. It SHALL ask it even when the user says « sans questions » (then as the only question), SHALL skip it only when the request already says « UQAC » or « privé », and SHALL NOT take « vas-y » as an answer to it. The type (`UQAC` or `Privé`) SHALL be written in the AGENTS.md header and in the analysis card's Cadrage.
+
+#### Scenario: Request without the type
+- **WHEN** the user writes « crée un projet sur X, sans questions »
+- **THEN** the agent asks only « projet UQAC ou projet privé ? » and creates the project after the answer
+
+#### Scenario: Request with the type
+- **WHEN** the user writes « crée un projet UQAC sur X »
+- **THEN** the agent does not ask the type and AGENTS.md shows « Type : UQAC »
