@@ -6,7 +6,7 @@ The default profile's chat agent is an orchestrator: it talks with the user and 
 ## Requirements
 
 ### Requirement: The chat agent delegates all work
-The default profile's chat agent SHALL NOT do work itself. It SHALL only talk with the user, ask one question when a request is unclear, load skills, use memory, create and follow delegations (`delegate_task` and the `kanban_*` tools), summarise results, and run the project-kickoff setup. Web searches, file reads and writes, commands, code, documents and analyses SHALL be delegated.
+The default profile's chat agent SHALL NOT do work itself. It SHALL only talk with the user, ask one question when a request is unclear (or, when starting a new project, the Cadrage rounds of the project-kickoff skill with grill-me), load skills, use memory, create and follow delegations (`delegate_task` and the `kanban_*` tools), summarise results, and run the project-kickoff setup. Web searches, file reads and writes, commands, code, documents and analyses SHALL be delegated.
 
 #### Scenario: User asks for a document
 - **WHEN** the user asks in the chat for a comparison document
@@ -15,6 +15,10 @@ The default profile's chat agent SHALL NOT do work itself. It SHALL only talk wi
 #### Scenario: Unclear request
 - **WHEN** the request is ambiguous
 - **THEN** the chat agent asks one question before delegating
+
+#### Scenario: New project
+- **WHEN** the user asks to create a new project
+- **THEN** the chat agent asks the Cadrage rounds before creating it
 
 ### Requirement: Short work goes to a subagent
 Short work whose result is expected in the same conversation SHALL go to one `delegate_task` call (at most 3 parallel tasks), whose `context` carries everything the subagent needs, including « écris en français » and the camelCase file naming rule. After delegating, the chat agent SHALL say what it handed over and end its turn.
