@@ -13,7 +13,7 @@ param(
   [string] $Folder,   # default: D:\Github\hermesProject\<nameInCamelCase>
   [string] $Subject = "(à préciser)",
   [string] $Goal = "(à préciser)",
-  [ValidateSet('UQAC', 'Privé', '')] [string] $Type = '',   # project type asked by the kickoff
+  [ValidateSet('UQAC', 'Personnel', '')] [string] $Type = '',   # project type asked by the kickoff
   [string] $Cadrage,     # the kickoff's Cadrage (grill-me synthesis); empty = "Aucun cadrage"
   [switch] $NoAnalysis   # by default the "Analyse approfondie" card is created and runs in the background
 )
