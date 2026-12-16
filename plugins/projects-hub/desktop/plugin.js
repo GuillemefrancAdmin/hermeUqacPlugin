@@ -1495,6 +1495,172 @@ function KanbanCardDialog({ open, onOpenChange, projectId, card, onOpenCard }) {
 // Project Detail View (Claude 2-Column Workspace + Hermes Upgrades)
 // ---------------------------------------------------------------------------
 
+// local patch 2026-12-16: Questions tab. Shows the agents' question files (`*Questions*V<n>.md`) with their
+// choices as buttons and saves each answer through /workspace/<id>/questions/answer (French UI: the user's language).
+function QuestionCard({ projectId, file, q, saved, onSaved }) {
+  const [sel, setSel] = useState([])
+  const [other, setOther] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [err, setErr] = useState('')
+  const [editing, setEditing] = useState(!saved)
+  useEffect(() => { setEditing(!saved) }, [saved?.answer, saved?.date])
+
+  const toggle = (n) => {
+    setErr('')
+    if (q.multi) setSel((s) => (s.includes(n) ? s.filter((x) => x !== n) : [...s, n]))
+    else setSel((s) => (s.length === 1 && s[0] === n ? [] : [n]))
+  }
+  const save = async () => {
+    if (!sel.length && !other.trim()) { setErr('Choisissez une réponse ou remplissez « Autre ».'); return }
+    setBusy(true)
+    setErr('')
+    try {
+      await backendFetch(`/workspace/${projectId}/questions/answer`, {
+        method: 'POST',
+        body: { path: file.path, qid: q.id, choices: sel, other: other.trim() }
+      })
+      haptic('success')
+      setSel([])
+      setOther('')
+      onSaved()
+    } catch (e) {
+      setErr(String(e?.message || e))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return jsxs('div', {
+    className: 'flex flex-col gap-2 rounded-lg border border-(--ui-stroke-secondary) p-3',
+    children: [
+      jsxs('div', {
+        className: 'flex items-start justify-between gap-3',
+        children: [
+          jsxs('div', {
+            className: 'min-w-0',
+            children: [
+              jsxs('div', {
+                className: 'text-sm font-medium',
+                children: [jsx('span', { className: 'mr-1.5 font-mono text-(--ui-text-tertiary)', children: q.id }), q.text]
+              }),
+              q.note && jsx('p', { className: 'mt-1 text-xs text-(--ui-text-secondary)', children: q.note }),
+              q.multi && jsx('p', { className: 'mt-1 text-[11px] text-(--ui-text-tertiary)', children: 'Plusieurs réponses possibles.' })
+            ]
+          }),
+          saved && jsx(Badge, { variant: 'secondary', className: 'shrink-0 text-[10px]', children: `Répondu le ${saved.date}` })
+        ]
+      }),
+      saved && !editing && jsxs('div', {
+        className: 'flex items-center justify-between gap-2 rounded-md bg-(--ui-surface-secondary,transparent) px-2 py-1.5 text-xs',
+        children: [
+          jsx('span', { className: 'min-w-0', children: saved.answer }),
+          jsx(Button, { size: 'sm', variant: 'ghost', className: 'h-6 shrink-0 text-[11px]', onClick: () => setEditing(true), children: 'Modifier' })
+        ]
+      }),
+      editing && jsxs(Fragment, {
+        children: [
+          jsx('div', {
+            className: 'flex flex-col gap-1.5',
+            children: q.choices.map((c) => {
+              const on = sel.includes(c.n)
+              return jsxs('button', {
+                key: c.n,
+                type: 'button',
+                onClick: () => toggle(c.n),
+                className: cn(
+                  'flex items-start gap-2 rounded-md border px-2.5 py-1.5 text-left text-xs transition-colors',
+                  on ? 'border-(--ui-accent) bg-(--chrome-action-hover)' : 'border-(--ui-stroke-secondary) hover:border-(--ui-accent)'
+                ),
+                children: [
+                  jsx('span', {
+                    className: cn('mt-0.5 size-3 shrink-0 border', q.multi ? 'rounded-sm' : 'rounded-full', on ? 'border-(--ui-accent) bg-(--ui-accent)' : 'border-(--ui-stroke-primary)')
+                  }),
+                  jsx('span', { className: 'min-w-0 flex-1', children: `${c.n}. ${c.label}` }),
+                  c.recommended && jsx(Badge, { variant: 'outline', className: 'shrink-0 text-[10px]', children: 'recommandé' })
+                ]
+              })
+            })
+          }),
+          jsx(Input, {
+            value: other,
+            maxLength: 2000,
+            onChange: (e) => { setOther(e.target.value); setErr('') },
+            placeholder: 'Autre : précisez (facultatif)',
+            className: 'h-8 text-xs'
+          }),
+          jsxs('div', {
+            className: 'flex items-center justify-end gap-2',
+            children: [
+              err && jsx('span', { className: 'mr-auto text-[11px] text-(--ui-danger,#f87171)', children: err }),
+              saved && jsx(Button, { size: 'sm', variant: 'ghost', className: 'h-7 text-xs', onClick: () => { setEditing(false); setSel([]); setOther(''); setErr('') }, children: 'Annuler' }),
+              jsx(Button, { size: 'sm', className: 'h-7 text-xs', disabled: busy, onClick: save, children: busy ? 'Enregistrement…' : 'Enregistrer' })
+            ]
+          })
+        ]
+      })
+    ]
+  })
+}
+
+function QuestionsTab({ projectId }) {
+  const { data, isLoading, refetch } = useQuery({
+    queryKey: [ID, 'questions', projectId],
+    queryFn: () => backendFetch(`/workspace/${projectId}/questions`),
+    refetchInterval: 30000
+  })
+  if (isLoading) return jsx('div', { className: 'flex justify-center py-10', children: jsx(GlyphSpinner, {}) })
+  if (data?._backendOffline) {
+    return jsx(EmptyState, { title: 'Questions indisponibles', description: 'Redémarrez le gateway (hermes gateway restart), puis rouvrez cet onglet.' })
+  }
+  const files = data?.files || []
+  if (files.length === 0) {
+    return jsx(EmptyState, {
+      title: 'Aucune question en attente',
+      description: 'Les agents écrivent leurs questions dans des fichiers « …Questions…V0.x.md » du dossier du projet ; ils apparaîtront ici.'
+    })
+  }
+  return jsx('div', {
+    className: 'flex flex-col gap-6',
+    children: files.map((f) => {
+      const answered = f.questions.filter((q) => f.answers?.[q.id]).length
+      const sections = []
+      for (const q of f.questions) {
+        const last = sections[sections.length - 1]
+        if (last && last.name === q.section) last.items.push(q)
+        else sections.push({ name: q.section, items: [q] })
+      }
+      return jsxs('div', {
+        key: f.path,
+        className: 'flex flex-col gap-3',
+        children: [
+          jsxs('div', {
+            className: 'flex flex-col gap-0.5',
+            children: [
+              jsxs('div', {
+                className: 'flex items-center justify-between gap-2',
+                children: [
+                  jsx('span', { className: 'text-sm font-semibold', children: f.title }),
+                  jsx(Badge, { variant: answered === f.questions.length ? 'secondary' : 'outline', className: 'text-[10px]', children: `${answered} / ${f.questions.length} répondues` })
+                ]
+              }),
+              jsx('span', { className: 'font-mono text-[11px] text-(--ui-text-tertiary)', children: f.path }),
+              jsx('span', { className: 'text-[11px] text-(--ui-text-tertiary)', children: `Réponses enregistrées dans ${f.answers_folder}/` })
+            ]
+          }),
+          ...sections.map((s) => jsxs('div', {
+            key: `${f.path}-${s.name}`,
+            className: 'flex flex-col gap-2',
+            children: [
+              s.name && jsx('span', { className: 'text-[0.6875rem] font-medium uppercase tracking-wide text-(--ui-text-tertiary)', children: s.name }),
+              ...s.items.map((q) => jsx(QuestionCard, { key: q.id, projectId, file: f, q, saved: f.answers?.[q.id], onSaved: () => refetch() }))
+            ]
+          }))
+        ]
+      })
+    })
+  })
+}
+
 function ProjectDetailView({ project, isActive, onBack }) {
   const profile = useValue(host.state.profile)
   const [leftTab, setLeftTab] = useState('chats')
@@ -1943,6 +2109,8 @@ function ProjectDetailView({ project, isActive, onBack }) {
                           className: 'h-6 px-2.5 text-xs',
                           children: `Kanban (${kanban?.total || 0})`
                         }),
+                        // local patch 2026-12-16: Questions tab (agents' question files, answered by clicking)
+                        jsx(TabsTrigger, { value: 'questions', className: 'h-6 px-2.5 text-xs', children: 'Questions' }),
                         jsx(TabsTrigger, { value: 'rag', className: 'h-6 px-2.5 text-xs', children: 'Knowledge Search' })
                       ]
                     })
@@ -2067,6 +2235,9 @@ function ProjectDetailView({ project, isActive, onBack }) {
                             })
                           ]
                         })
+                      // local patch 2026-12-16: Questions tab
+                      : leftTab === 'questions'
+                        ? jsx(QuestionsTab, { projectId: project.id })
                       // local patch 2026-12-15: the Kanban tab shows only the status columns (quick-add form removed)
                       : jsxs('div', {
                           className: 'flex flex-col gap-4',

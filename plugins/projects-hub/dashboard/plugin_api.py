@@ -764,6 +764,224 @@ def list_project_files(project_id: str, subdir: str = Query("")):
     return {"entries": entries[:200], "subdir": subdir}
 
 
+# ---------------------------------------------------------------------------
+# local patch 2026-12-16: Questions tab. Agents write questions for the user as Markdown files
+# (`*Questions*V<n>.md`: `**Qn. text**`, numbered choices, « (recommandé) », « (MS) » = several);
+# the tab shows them as buttons and writes the answers where the agents read them.
+# ---------------------------------------------------------------------------
+
+_Q_FILE_RE = re.compile(r"^(?P<base>.*Questions.*?)V(?P<ver>\d+(?:\.\d+)*)\.md$")
+_Q_HEAD_RE = re.compile(r"^\*\*Q(?P<num>\d+)\.\s*(?P<text>.+?)\*\*\s*(?P<note>.*)$")
+_Q_CHOICE_RE = re.compile(r"^(?P<n>\d+)\.\s+(?P<label>.+)$")
+_Q_SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build", ".hermes-project"}
+_Q_ROW_RE = re.compile(r"^\|\s*Q(?P<num>\d+)\s*\|")
+
+
+def _q_find_files(root: Path) -> list[Path]:
+    """Latest version of each questions file under root (depth <= 6, at most 5000 entries looked at)."""
+    best: dict[tuple[str, str], tuple[tuple[int, ...], Path]] = {}
+    seen = 0
+    stack = [(root, 0)]
+    while stack and seen < 5000:
+        d, depth = stack.pop()
+        try:
+            entries = list(d.iterdir())
+        except Exception:
+            continue
+        for p in entries:
+            seen += 1
+            if p.is_dir():
+                if p.name not in _Q_SKIP_DIRS and not p.name.startswith(".") and depth < 6:
+                    stack.append((p, depth + 1))
+                continue
+            m = _Q_FILE_RE.match(p.name)
+            if not m:
+                continue
+            ver = tuple(int(x) for x in m.group("ver").split("."))
+            key = (str(p.parent), m.group("base"))
+            if key not in best or ver > best[key][0]:
+                best[key] = (ver, p)
+    return sorted((v[1] for v in best.values()), key=lambda p: str(p).lower())
+
+
+def _q_parse(text: str) -> dict[str, Any]:
+    title = ""
+    section = ""
+    questions: list[dict[str, Any]] = []
+    cur: dict[str, Any] | None = None
+    for raw in text.splitlines():
+        line = raw.strip()
+        if line.startswith("# ") and not title:
+            title = line[2:].strip()
+            continue
+        if line.startswith("## "):
+            section = line[3:].strip()
+            cur = None
+            continue
+        m = _Q_HEAD_RE.match(line)
+        if m:
+            qtext = m.group("text").strip()
+            cur = {
+                "id": f"Q{m.group('num')}",
+                "section": section,
+                "text": qtext,
+                "note": m.group("note").strip(),
+                "multi": "(MS)" in qtext or "(MS)" in m.group("note"),
+                "choices": [],
+            }
+            questions.append(cur)
+            continue
+        if cur is None:
+            continue
+        m = _Q_CHOICE_RE.match(line)
+        if m:
+            label = m.group("label").strip()
+            rec = "(recommandé" in label
+            cur["choices"].append({"n": int(m.group("n")), "label": label, "recommended": rec})
+    return {"title": title, "questions": questions}
+
+
+def _q_field(q: dict[str, Any]) -> str:
+    """Template field of a question: the « §1.2 » / « Pages liminaires » part, else the section."""
+    head = q["text"].split(" — ", 1)[0].strip()
+    return head if head.startswith("§") else q["section"]
+
+
+def _q_answers_target(root: Path, qfile: Path) -> tuple[Path, str]:
+    """(answers folder, file name pattern without the date) for a questions file."""
+    base = _Q_FILE_RE.match(qfile.name).group("base")
+    anc = qfile.parent
+    root_res = root.resolve()
+    while True:
+        if (anc / "0Commun").is_dir():
+            phase = "Da" if "2Da" in qfile.relative_to(anc).parts else "Do"
+            return anc / "0Commun" / "correspondance", f"ReponsesCollecte{phase}.md"
+        if anc.resolve() == root_res or anc.parent == anc:
+            break
+        anc = anc.parent
+    return qfile.parent, f"{base}Reponses.md"
+
+
+def _q_cell(s: str) -> str:
+    return " ".join(str(s).split()).replace("|", "\\|")
+
+
+def _q_read_answers(folder: Path, suffix: str, base: str) -> dict[str, dict[str, str]]:
+    """Latest saved answer per question number, for one questions file (column « Questions » = base)."""
+    out: dict[str, dict[str, str]] = {}
+    if not folder.is_dir():
+        return out
+    for p in sorted(folder.glob(f"*{suffix}")):
+        try:
+            lines = p.read_text(encoding="utf-8").splitlines()
+        except Exception:
+            continue
+        for line in lines:
+            if not _Q_ROW_RE.match(line):
+                continue
+            cells = [c.strip() for c in re.split(r"(?<!\\)\|", line.strip().strip("|"))]
+            if len(cells) < 6 or cells[5] != base:
+                continue
+            out[cells[0]] = {"answer": cells[3].replace("\\|", "|"), "date": cells[4], "file": p.name}
+    return out
+
+
+@router.get("/workspace/{project_id}/questions")
+def list_project_questions(project_id: str):
+    proj = _get_project(project_id)
+    if not proj:
+        return JSONResponse({"error": {"code": "not_found", "message": "Project not found"}}, status_code=404)
+    root = _project_root(proj)
+    if not root:
+        return {"files": []}
+    files = []
+    for qf in _q_find_files(root):
+        try:
+            parsed = _q_parse(qf.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        if not parsed["questions"]:
+            continue
+        folder, suffix = _q_answers_target(root, qf)
+        base = _Q_FILE_RE.match(qf.name).group("base")
+        files.append({
+            "path": str(qf.relative_to(root.resolve())).replace("\\", "/"),
+            "title": parsed["title"] or qf.name,
+            "questions": parsed["questions"],
+            "answers": _q_read_answers(folder, suffix, base),
+            "answers_folder": str(folder.relative_to(root.resolve())).replace("\\", "/") if folder.resolve().is_relative_to(root.resolve()) else str(folder),
+        })
+    return {"files": files}
+
+
+@router.post("/workspace/{project_id}/questions/answer")
+def save_project_question_answer(project_id: str, body: dict = Body(...)):
+    proj = _get_project(project_id)
+    if not proj:
+        return JSONResponse({"error": {"code": "not_found", "message": "Project not found"}}, status_code=404)
+    root = _project_root(proj)
+    if not root:
+        return JSONResponse({"error": {"code": "no_folder", "message": "Project has no folder"}}, status_code=400)
+    rel = str(body.get("path") or "")
+    qfile = _safe_rel_path(root, rel) if rel else None
+    if not qfile or not qfile.is_file() or not _Q_FILE_RE.match(qfile.name):
+        return JSONResponse({"error": {"code": "bad_path", "message": "Not a questions file of this project"}}, status_code=400)
+    parsed = _q_parse(qfile.read_text(encoding="utf-8"))
+    qid = str(body.get("qid") or "")
+    q = next((x for x in parsed["questions"] if x["id"] == qid), None)
+    if not q:
+        return JSONResponse({"error": {"code": "bad_question", "message": f"Unknown question {qid}"}}, status_code=400)
+    raw_sel = body.get("choices") or []
+    if not isinstance(raw_sel, list):
+        raw_sel = [raw_sel]
+    by_n = {c["n"]: c["label"] for c in q["choices"]}
+    try:
+        sel = sorted({int(x) for x in raw_sel})
+    except (TypeError, ValueError):
+        return JSONResponse({"error": {"code": "bad_choice", "message": "Choices must be numbers"}}, status_code=400)
+    if any(n not in by_n for n in sel) or (len(sel) > 1 and not q["multi"]):
+        return JSONResponse({"error": {"code": "bad_choice", "message": "Choice not offered for this question"}}, status_code=400)
+    other = str(body.get("other") or "").strip()
+    if len(other) > 2000:
+        return JSONResponse({"error": {"code": "too_long", "message": "Autre: 2000 characters at most"}}, status_code=400)
+    if not sel and not other:
+        return JSONResponse({"error": {"code": "empty", "message": "Pick a choice or fill Autre"}}, status_code=400)
+    def _plain(label: str) -> str:
+        return re.sub(r"\s*\(recommandé[^)]*\)", "", label).strip()
+
+    parts = [f"{n}. {_plain(by_n[n])}" for n in sel]
+    if other:
+        parts.append(f"Autre : {other}")
+    answer = " ; ".join(parts)
+
+    folder, suffix = _q_answers_target(root, qfile)
+    base = _Q_FILE_RE.match(qfile.name).group("base")
+    today = time.strftime("%Y-%m-%d")
+    target = folder / f"{time.strftime('%Y%m%d')}{suffix}"
+    folder.mkdir(parents=True, exist_ok=True)
+    header = (
+        f"# Réponses aux questions — {today}\n\n"
+        "Saisies par l'utilisateur dans Projects Hub (onglet Questions). Une ligne par question ; "
+        "la réponse la plus récente compte.\n\n"
+        "| N° | Champ | Question | Réponse | Date | Questions |\n"
+        "|---|---|---|---|---|---|\n"
+    )
+    lines = target.read_text(encoding="utf-8").splitlines() if target.exists() else header.rstrip("\n").splitlines()
+    row = "| " + " | ".join([qid, _q_cell(_q_field(q)), _q_cell(q["text"]), _q_cell(answer), today, _q_cell(base)]) + " |"
+    kept = []
+    for line in lines:
+        m = _Q_ROW_RE.match(line)
+        if m and f"Q{m.group('num')}" == qid and line.rstrip().endswith(f"| {_q_cell(base)} |"):
+            continue
+        kept.append(line)
+    kept.append(row)
+    tmp = target.with_suffix(".tmp")
+    tmp.write_text("\n".join(kept) + "\n", encoding="utf-8")
+    tmp.replace(target)
+    return {"ok": True, "qid": qid, "answer": answer, "date": today,
+            "file": str(target.relative_to(root.resolve())).replace("\\", "/") if target.resolve().is_relative_to(root.resolve()) else str(target)}
+
+
 @router.post("/workspace/{project_id}/kanban/create")
 def create_project_kanban_task(project_id: str, body: dict = Body(...)):
     proj = _get_project(project_id)
