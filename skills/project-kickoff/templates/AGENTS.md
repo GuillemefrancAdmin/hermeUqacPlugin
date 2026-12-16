@@ -31,7 +31,9 @@ passe toujours `board: "{{BOARD}}"` et `project: "{{BOARD}}"`.
   Ne crée jamais une carte « ready » : un worker la lancerait tout seul.
 - Tâche demandée dans le chat → l'agent du chat ne la fait pas lui-même : il débloque sa carte (ou la
   crée prête) et un worker l'exécute, puis `kanban_complete` avec le résultat.
-- Bloqué ou question pour moi → commentaire sur la carte.
+- Bloqué ou question pour moi → commentaire sur la carte : la question, puis 2 à 4 choix numérotés
+  (le recommandé en premier, suivi de « (recommandé) »), puis « Autre : précisez ». Jamais de question
+  sans choix.
 - Vérifie le tableau (`kanban_list`) avant de créer une carte, pour éviter les doublons.
 
 ## Règles du projet

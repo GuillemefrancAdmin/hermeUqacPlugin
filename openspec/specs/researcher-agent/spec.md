@@ -32,3 +32,10 @@ The researcher profile SHALL be installable as a Hermes profile distribution car
 #### Scenario: Install on another PC
 - **WHEN** the distribution is installed with `hermes profile install`
 - **THEN** the profile has the researcher's SOUL.md and toolsets, and the user still picks the model with `hermes -p researcher model`
+
+### Requirement: Questions with answer choices
+Every question the researcher asks the user (card comment, card result, `ANALYSIS.md` questions section) SHALL come with 2 to 4 numbered answer choices, the recommended one first and marked « (recommandé) », ending with « Autre : précisez ». When the `clarify` tool is available, the researcher SHALL use it instead. It SHALL NOT ask an open question without choices.
+
+#### Scenario: Researcher blocked
+- **WHEN** the researcher needs the user to choose between two sources of scope
+- **THEN** its card comment lists the question with numbered choices, then it blocks the card

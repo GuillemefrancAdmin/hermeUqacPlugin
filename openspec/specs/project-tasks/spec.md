@@ -43,3 +43,10 @@ When the user asks in the chat for a project task to be done now, the chat agent
 #### Scenario: Task asked for in chat
 - **WHEN** the user asks in the chat to write a document for the project now
 - **THEN** its card is ready with an assignee, a worker writes the document, and the card is completed with the file path in its result
+
+### Requirement: Questions on cards carry answer choices
+A question to the user written on a card (comment or result), by any agent working in a project, SHALL list 2 to 4 numbered answer choices, the recommended one first, ending with « Autre : précisez ». The project's `AGENTS.md` template SHALL say so.
+
+#### Scenario: Agent blocked on a project card
+- **WHEN** an agent working on a project card needs a decision from the user
+- **THEN** it comments the question with numbered choices and blocks the card

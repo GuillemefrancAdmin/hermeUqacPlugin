@@ -39,16 +39,19 @@ Answer the user in the language they write in (usually French).
    goal « Comprendre le sujet et décider de la suite », when the user says « sans questions », « juste crée
    le projet » or « pas de questions », or when you run as a Kanban worker.
    **Project type, always asked** (even with « sans questions », then as the only question; not when you
-   run as a Kanban worker): « ❓ Q1 — Type de projet : projet UQAC ou projet personnel ? », with no
-   recommendation (only the user knows). Skip it only if the request already says « UQAC », « personnel » or « perso ».
+   run as a Kanban worker): « ❓ Q1 — Type de projet : projet UQAC ou projet personnel ? » with the two
+   choices « A. Projet UQAC » and « B. Projet personnel », and no recommendation (only the user knows).
+   Write it as text, not with `clarify` (`clarify` always marks its first choice as recommended). Skip it only if the request already says « UQAC », « personnel » or « perso ».
    Keep the answer as the type: `UQAC` or `Personnel`. Without an answer, ask again.
    1. Load the skill `software-development/grill-me` with `skill_view` (exactly this name: plain
       `grill-me` is ambiguous here and fails) and follow its round format, with these limits:
       - **No other tool call** during the Cadrage (no search, no file read): ask only about the user's intent.
         Research is part B's job.
       - **No limit on the number of rounds**: keep asking until everything is clear (checklist in 2).
-        **At most 5 questions per round**, numbered, in French, each with
-        « ➡️ Recommandation : … ». Only questions that change the project. Pick from: the real goal
+        **At most 5 questions per round**, numbered, in French. **Each question has 2 to 4 answer
+        choices**, lettered A to D on their own lines, then « ➡️ Recommandation : B » (the letter of the recommended choice). Never a
+        question without choices. The user may answer with letters (« 2B, 3A ») or in their own words.
+        Only questions that change the project. Pick from: the real goal
         (what decision or deliverable at the end), what is in and out of scope, who it is for,
         constraints (budget, time, technology, rules), deadline, sources or documents the user already
         has, what a good result looks like.
@@ -143,7 +146,8 @@ Mode **tracker**: the user decides what runs in the background. Always pass `boa
   right assignee; a background worker runs it and the board shows its status. When the worker finishes,
   it `kanban_complete`s the card with a `result` saying what was produced and where (file paths).
   One card per real task, not per message.
-- **Stuck or waiting for the user**: `kanban_comment` with the question; the card stays blocked.
+- **Stuck or waiting for the user**: `kanban_comment` with the question followed by 2 to 4 numbered
+  choices (recommended first, marked « (recommandé) ») and « Autre : précisez »; the card stays blocked.
 - **User starts a card in the background**: they unblock it (Kanban view or
   `hermes kanban --board <slug> unblock <id>`); a worker then shows it as running, then done or review.
 - **Always set `assignee`**, or the card can never run even once unblocked: `"researcher"` for research,
@@ -216,7 +220,8 @@ Work in this order and keep to the limits; the local model loops when a step has
    5. `## Contraintes` — technical, legal/regulatory, budget, time, skills
    6. `## Risques` — table: risk, likelihood, impact, mitigation
    7. `## Inconnues et hypothèses` — what could not be verified; mark model knowledge `[non vérifié]`
-   8. `## Questions pour l'utilisateur` — 3–7 decisions only the user can take
+   8. `## Questions pour l'utilisateur` — 3–7 decisions only the user can take; each question followed
+      by 2 to 4 numbered choices, the recommended one first and marked « (recommandé) »
    9. `## Prochaines étapes proposées` — 5–10 concrete steps, first one small
    10. `## Sources` — numbered list `[n] title — URL (consulted YYYY-MM-DD)`, built from the SourceBook
        sources actually cited, plus a line « Notebook SourceBook : <nb_id> ».

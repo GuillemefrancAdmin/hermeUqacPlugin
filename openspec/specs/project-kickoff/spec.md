@@ -17,11 +17,15 @@ The agent SHALL take the project name and subject from the request. Before creat
 - **THEN** the agent creates the project in the same turn with the default goal
 
 ### Requirement: Cadrage with grill-me
-The Cadrage SHALL load the official `grill-me` skill (load name `software-development/grill-me`, because `nox-grill-me` declares the same name) and SHALL ask rounds of at most 5 numbered questions, each with a recommended answer, in French, about the user's intent only, without other tool calls. « vas-y » SHALL adopt the remaining recommendations. The Cadrage SHALL end with a synthesis and part A SHALL start once the user confirms.
+The Cadrage SHALL load the official `grill-me` skill (load name `software-development/grill-me`, because `nox-grill-me` declares the same name) and SHALL ask rounds of at most 5 numbered questions in French, each with 2 to 4 lettered choices (A to D) and a recommended letter, about the user's intent only, without other tool calls. « vas-y » SHALL adopt the remaining recommendations. The Cadrage SHALL end with a synthesis; part A SHALL start once the user confirms.
 
 #### Scenario: First round
 - **WHEN** the Cadrage starts
-- **THEN** the agent asks at most 5 questions with recommendations and ends its turn
+- **THEN** the agent asks at most 5 questions, each with lettered choices and a recommendation, and ends its turn
+
+#### Scenario: User answers with letters
+- **WHEN** the user answers « 2B, 3A »
+- **THEN** the agent takes choice B for question 2 and choice A for question 3
 
 #### Scenario: User accepts the recommendations
 - **WHEN** the user answers « vas-y » to a round
@@ -81,12 +85,19 @@ The goal from the Cadrage SHALL be the project goal, and the Cadrage synthesis S
 - **THEN** AGENTS.md has a « Cadrage » section with the decisions and the analysis card body carries the same Cadrage
 
 ### Requirement: Project type asked
-For a new project, the agent SHALL ask whether it is a UQAC project or a personal project, as the first question of the Cadrage, with no recommendation. It SHALL ask it even when the user says « sans questions » (then as the only question), SHALL skip it only when the request already says « UQAC », « personnel » or « perso », and SHALL NOT take « vas-y » as an answer to it. The type (`UQAC` or `Personnel`) SHALL be written in the AGENTS.md header and in the analysis card's Cadrage.
+For a new project, the agent SHALL ask, as the first Cadrage question, « A. Projet UQAC » or « B. Projet personnel », with no recommendation. It SHALL ask it even with « sans questions » (then alone), SHALL skip it only when the request says « UQAC », « personnel » or « perso », and SHALL NOT take « vas-y » as an answer. The type (`UQAC` or `Personnel`) SHALL be written in the AGENTS.md header and in the analysis card's Cadrage.
 
 #### Scenario: Request without the type
 - **WHEN** the user writes « crée un projet sur X, sans questions »
-- **THEN** the agent asks only « projet UQAC ou projet personnel ? » and creates the project after the answer
+- **THEN** the agent asks only « projet UQAC ou projet personnel ? » with the choices A and B, and creates the project after the answer
 
 #### Scenario: Request with the type
 - **WHEN** the user writes « crée un projet UQAC sur X »
 - **THEN** the agent does not ask the type and AGENTS.md shows « Type : UQAC »
+
+### Requirement: Analysis questions carry answer choices
+The « Questions pour l'utilisateur » section of `ANALYSIS.md`, and the questions in the analysis card's result, SHALL give each question 2 to 4 numbered answer choices, the recommended one first and marked « (recommandé) ».
+
+#### Scenario: Analysis written
+- **WHEN** the worker writes the questions section of ANALYSIS.md
+- **THEN** each question is followed by numbered choices, one marked « (recommandé) »
