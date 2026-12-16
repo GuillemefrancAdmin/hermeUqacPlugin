@@ -107,14 +107,17 @@ Before replacing or deleting a file of the live Hermes installation, a timestamp
 | `skills\idea-workflow` | `<repo>\skills\idea-workflow` |
 | `profiles\researcher\skills\idea-workflow` | `<repo>\skills\idea-workflow` |
 | `plugins\projects-hub` | `<repo>\plugins\projects-hub` |
+| `profiles\specialistedo\skills\productivity\redaction-do-da` | `<repo>\skills\redaction-do-da` |
+| `profiles\specialistedo\skills\productivity\project-kickoff` | `<repo>\skills\project-kickoff` |
+| `profiles\specialistedo\plugin-data\sourcebook\notebooks` | `plugin-data\sourcebook\notebooks` of the default profile (not the repository) |
 
-Copied by `scripts/Deploy-HermesCustom.ps1` (not linked): `profiles/default/SOUL.md` (to `SOUL.md` in the Hermes home), `profiles/researcher/SOUL.md`, `plugins/projects-hub/desktop/plugin.js`, and every file of `skills/grounded-citations/` into `skills\research\grounded-citations\` of the default and researcher profiles.
+Copied by `scripts/Deploy-HermesCustom.ps1` (not linked): `profiles/default/SOUL.md` (to `SOUL.md` in the Hermes home), `profiles/researcher/SOUL.md`, `profiles/specialistedo/SOUL.md`, `plugins/projects-hub/desktop/plugin.js`, and every file of `skills/grounded-citations/` into `skills\research\grounded-citations\` of the default and researcher profiles.
 
 ### Skill sources
 
 | Source (as `hermes skills list` shows it) | In this repository | Today |
 |---|---|---|
-| Only on this PC (written here or added by hand) | `skills/<name>/`, linked | `project-kickoff`, `idea-workflow` (4 skills) |
+| Only on this PC (written here or added by hand) | `skills/<name>/`, linked | `project-kickoff`, `idea-workflow` (4 skills), `redaction-do-da` (specialistedo profile) |
 | Shipped with Hermes, modified here (`hermes skills list-modified`) | `skills/<name>/`: stock commit + change commit, copied by deploy | `grounded-citations` (script path through `HERMES_HOME`) |
 | Installed from a hub (`hub`, `official`, `clawhub`) | One line in `skills/hub-skills.txt` | 12 skills |
 | Shipped with Hermes, unmodified (`builtin`) | Not stored: Hermes provides them | 39 skills on 2026-12-15 |

@@ -1,0 +1,8 @@
+name: specialistedo
+version: 1.0.0
+description: DO/DA specialist for Québec RI projects (SCT templates). Writes and checks opportunity and business cases, keeps SIGRI figures consistent, files project documents. Formal French, cited sources, mandatory human review.
+author: hermesCustom
+distribution_owned:
+  - SOUL.md
+  - config.yaml
+  - distribution.yaml

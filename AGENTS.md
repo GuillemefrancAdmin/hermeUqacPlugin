@@ -11,6 +11,7 @@ What the customisations do, in one line each:
 - **Main agent** (`profiles/default/SOUL.md`): the chat agent never works itself; it delegates every task to a subagent or a Kanban worker and reports the result.
 - **Project kickoff** (`skills/project-kickoff`): « crée un projet sur X » → folder, SourceBook notebook, Kanban board, AGENTS.md, then a background research card.
 - **Researcher agent** (`profiles/researcher`): a Hermes profile that runs research cards and writes a sourced, French `ANALYSIS.md` and audio briefing.
+- **DO specialist** (`profiles/specialistedo`, `skills/redaction-do-da`): a Hermes profile that writes and checks Québec RI opportunity and business cases (DO/DA); its knowledge base stays in the `agentSpecialisteDo` project folder.
 - **Projects Hub** (`plugins/projects-hub`): a third-party plugin, customised so each project page shows its Kanban board as status columns with card details and right-click actions.
 - **Settings** (`settings/config-set.txt`): long timeouts for the local model and Kanban pacing, for both profiles.
 - **Installer** (`scripts/Install-HermesCustom.ps1`): sets all of this up on another PC.
@@ -29,6 +30,7 @@ What the customisations do, in one line each:
 | `project-kickoff`, `project-tasks`, `project-analysis` | You change the kickoff skill or how agents use Kanban |
 | `main-agent` | You change the chat agent's instructions (`profiles/default/SOUL.md`) |
 | `researcher-agent` | You change the researcher profile |
+| `do-specialist-agent` | You change the DO specialist profile or its skill |
 | `projects-hub-workspace` | You change the Projects Hub plugin |
 | `hermes-settings` | You change `settings/config-set.txt` |
 | `project-folders` | You touch how project folders are named or filled |

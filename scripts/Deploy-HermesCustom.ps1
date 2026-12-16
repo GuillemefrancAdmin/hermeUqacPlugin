@@ -5,10 +5,12 @@
     %LOCALAPPDATA%\hermes\skills\productivity\project-kickoff -> skills\project-kickoff
     %LOCALAPPDATA%\hermes\skills\idea-workflow               -> skills\idea-workflow (also in the researcher profile)
     %LOCALAPPDATA%\hermes\plugins\projects-hub               -> plugins\projects-hub
+    %LOCALAPPDATA%\hermes\profiles\specialistedo\skills\productivity\redaction-do-da -> skills\redaction-do-da
 
   Copied by this script (single files, on another drive, so no link possible):
     profiles\default\SOUL.md    -> %LOCALAPPDATA%\hermes\SOUL.md (the main agent: delegates all work)
     profiles\researcher\SOUL.md -> %LOCALAPPDATA%\hermes\profiles\researcher\SOUL.md
+    profiles\specialistedo\SOUL.md -> %LOCALAPPDATA%\hermes\profiles\specialistedo\SOUL.md (DO/DA specialist)
     skills\grounded-citations\** -> skills\research\grounded-citations\** (every file; default and researcher)
       (a skill shipped with Hermes and modified here: copied, not linked, so Hermes's bundled-skill sync
        keeps treating it as a user-modified copy, which it never updates, scripts included)
@@ -18,7 +20,7 @@
   The previous version of each copied file goes to %LOCALAPPDATA%\hermes\backups first.
   Usage:  .\scripts\Deploy-HermesCustom.ps1
 #>
-param([string] $ResearcherProfile = 'researcher')
+param([string] $ResearcherProfile = 'researcher', [string] $SpecialistProfile = 'specialistedo')
 $ErrorActionPreference = 'Stop'
 $repo = Split-Path $PSScriptRoot -Parent
 $hermes = if ($env:HERMES_HOME) { $env:HERMES_HOME }
@@ -30,6 +32,7 @@ New-Item -ItemType Directory -Force -Path (Join-Path $hermes 'backups') | Out-Nu
 $copies = @(
   @{ From = 'profiles\default\SOUL.md'; To = 'SOUL.md'; Backup = 'default-SOUL.md' },
   @{ From = 'profiles\researcher\SOUL.md'; To = "profiles\$ResearcherProfile\SOUL.md"; Backup = "$ResearcherProfile-SOUL.md" },
+  @{ From = 'profiles\specialistedo\SOUL.md'; To = "profiles\$SpecialistProfile\SOUL.md"; Backup = "$SpecialistProfile-SOUL.md" },
   @{ From = 'plugins\projects-hub\desktop\plugin.js'; To = 'desktop-plugins\projects-hub\plugin.js'; Backup = 'desktop-plugins.projects-hub.plugin.js' }
 )
 # grounded-citations: every file of the skill (Hermes keeps a user-modified skill folder as-is, scripts included).

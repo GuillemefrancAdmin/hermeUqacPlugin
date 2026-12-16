@@ -1,0 +1,8 @@
+# Spécialiste DO role settings only. The model is NOT set here: each user picks their own
+# (hermes -p specialistedo model). The skill redaction-do-da and SourceBook access are linked
+# by Install-HermesCustom.ps1.
+platform_toolsets:
+  cli: [clarify, code_execution, file, kanban, memory, session_search, skills, sourcebook, terminal, todo, vision, web]
+kanban:
+  review_dispatch: true
+  max_in_progress: 1

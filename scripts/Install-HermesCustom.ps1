@@ -2,7 +2,7 @@
 .SYNOPSIS
   Installs the hermesCustom setup on a PC that already has Hermes Agent:
   my customised plugins (full source in plugins\, e.g. Projects Hub) + SourceBook, the project-kickoff skill,
-  the researcher profile, and the shared time-limit settings.
+  the researcher profile, the DO/DA specialist profile, and the shared time-limit settings.
 
 .DESCRIPTION
   Run from a clone of this repository, in a normal PowerShell window (not as admin):
@@ -18,6 +18,7 @@
 .PARAMETER SkipPlugins    Skip the plugin step (customised plugins in plugins\, SourceBook).
 .PARAMETER SkipHubSkills  Skip reinstalling the hub skills listed in skills\hub-skills.txt.
 .PARAMETER ResearcherProfile  Name of the researcher profile to install (default: researcher).
+.PARAMETER SpecialistProfile  Name of the DO/DA specialist profile to install (default: specialistedo).
 .PARAMETER SettingsProfiles   Profiles that get settings\config-set.txt (default: default + researcher).
 #>
 param(
@@ -26,6 +27,7 @@ param(
   [switch]   $SkipPlugins,
   [switch]   $SkipHubSkills,
   [string]   $ResearcherProfile = 'researcher',
+  [string]   $SpecialistProfile = 'specialistedo',
   [string[]] $SettingsProfiles
 )
 $ErrorActionPreference = 'Stop'
@@ -122,6 +124,29 @@ if (Test-Path (Join-Path $profileDir 'config.yaml')) {
 New-Link (Join-Path $profileDir 'skills\productivity\project-kickoff') $skillRepo
 New-Link (Join-Path $profileDir 'skills\idea-workflow') $ideaRepo
 
+# 3a. DO/DA specialist profile ------------------------------------------------
+Write-Step "Profile: $SpecialistProfile"
+$specDir = Join-Path $HermesHome "profiles\$SpecialistProfile"
+if (Test-Path (Join-Path $specDir 'config.yaml')) {
+  Write-Host "Profile '$SpecialistProfile' exists: kept as is (its SOUL.md is refreshed by Deploy-HermesCustom.ps1)."
+} else {
+  & hermes profile install (Join-Path $repo 'profiles\specialistedo') --name $SpecialistProfile --yes
+  if ($LASTEXITCODE -ne 0) { throw 'Specialist profile install failed (see above).' }
+}
+New-Link (Join-Path $specDir 'skills\productivity\redaction-do-da') (Join-Path $repo 'skills\redaction-do-da')
+New-Link (Join-Path $specDir 'skills\productivity\project-kickoff') $skillRepo
+# SourceBook: the specialist reads the default profile's notebooks (one folder link; a link per notebook is refused).
+$specNotebooks = Join-Path $specDir 'plugin-data\sourcebook\notebooks'
+$defNotebooks  = Join-Path $HermesHome 'plugin-data\sourcebook\notebooks'
+if (-not (Test-Path $specNotebooks)) {
+  New-Item -ItemType Directory -Force -Path $defNotebooks | Out-Null
+  New-Link $specNotebooks $defNotebooks
+} else { Write-Host "kept            $specNotebooks" }
+$kb = Join-Path $ProjectsRoot 'agentSpecialisteDo'
+if (-not (Test-Path (Join-Path $kb 'gabarits'))) {
+  Write-Warning "Knowledge base not found: copy the agentSpecialisteDo project folder (gabarits\, baseConnaissance\, ...) to $kb. It is not in this repository."
+}
+
 # 3b. Hub skills (reinstalled by identifier from skills\hub-skills.txt) -----------
 if ($SkipHubSkills) {
   Write-Host "`nHub skills skipped (-SkipHubSkills)."
@@ -164,7 +189,7 @@ foreach ($prof in $SettingsProfiles) {
 # Seed them now, so the deploy below can put the modified grounded-citations in place.
 # A profile that opted out of bundled skills (.no-bundled-skills) is left alone.
 Write-Step 'Bundled skills'
-foreach ($prof in @('default', $ResearcherProfile)) {
+foreach ($prof in @('default', $ResearcherProfile, $SpecialistProfile)) {
   $home_ = if ($prof -eq 'default') { $HermesHome } else { Join-Path $HermesHome "profiles\$prof" }
   if (Test-Path (Join-Path $home_ 'skills\research\grounded-citations\SKILL.md')) { Write-Host "already seeded  [$prof]"; continue }
   if (Test-Path (Join-Path $home_ '.no-bundled-skills')) { Write-Host "opted out       [$prof] (bundled skills not seeded)"; continue }
@@ -174,15 +199,17 @@ foreach ($prof in @('default', $ResearcherProfile)) {
 
 # 5. Desktop page copy and researcher instructions ------------------------------
 Write-Step 'Deploy'
-& (Join-Path $PSScriptRoot 'Deploy-HermesCustom.ps1') -ResearcherProfile $ResearcherProfile
+& (Join-Path $PSScriptRoot 'Deploy-HermesCustom.ps1') -ResearcherProfile $ResearcherProfile -SpecialistProfile $SpecialistProfile
 
 Write-Step 'Done. Still to do by hand'
 Write-Host @"
   1. Choose your models (keys are never part of this package):
        hermes model
        hermes -p $ResearcherProfile model
+       hermes -p $SpecialistProfile model
   2. Restart the gateway:  hermes gateway restart
   3. In the Hermes app: Settings > Plugins, turn on Projects Hub and SourceBook, then press Ctrl+R.
   4. Check: hermes skills list   (project-kickoff and the idea-* skills should show as enabled)
+     Check: hermes -p $SpecialistProfile skills list   (redaction-do-da should show as enabled)
   5. Check: hermes skills list-modified   (grounded-citations should be listed)
 "@
