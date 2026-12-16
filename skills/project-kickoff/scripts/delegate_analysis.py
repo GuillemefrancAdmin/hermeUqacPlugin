@@ -5,7 +5,7 @@ garble long tool arguments). The card starts ready, so a background worker picks
 
 Usage:
   python delegate_analysis.py --slug edison-battery --folder "D:/Github/hermesProject/edisonBattery" \
-      --notebook nb_xxx --name "Edison Battery" --subject "..." [--goal "..."]
+      --notebook nb_xxx --name "Edison Battery" --subject "..." [--goal "..."] [--brief "<Cadrage in one line>"]
 Prints the result of `hermes kanban create --json` (the card id and status), or an error line.
 """
 from __future__ import annotations
@@ -25,6 +25,7 @@ def main() -> None:
     p.add_argument("--name", required=True)
     p.add_argument("--subject", required=True)
     p.add_argument("--goal", default="Comprendre le sujet et décider de la suite")
+    p.add_argument("--brief", default="", help="the kickoff Cadrage (grill-me synthesis), one line")
     p.add_argument("--assignee", default="researcher")
     a = p.parse_args()
 
@@ -32,7 +33,8 @@ def main() -> None:
     body = (
         f"Projet {a.name}. Dossier : {folder}. Sujet : {a.subject}. Objectif : {a.goal}. "
         f"Notebook SourceBook : {a.notebook}. Tableau : {a.slug}. "
-        "Tu es le worker de cette carte : exécute la partie B du skill project-kickoff "
+        + (f"Cadrage : {' '.join(a.brief.split())[:800]}. " if a.brief.strip() else "")
+        + "Tu es le worker de cette carte : exécute la partie B du skill project-kickoff "
         "(recherche SourceBook, briefing audio, ANALYSIS.md, cartes des prochaines étapes)."
     )
     hermes = shutil.which("hermes") or "hermes"

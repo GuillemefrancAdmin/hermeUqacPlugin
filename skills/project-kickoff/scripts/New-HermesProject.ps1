@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS
   Create a Hermes project from the terminal: folder + SourceBook notebook + Kanban board (one per project)
   + AGENTS.md (kickoff and task rules) + `hermes project create`, and optionally the analysis card.
@@ -13,6 +13,7 @@ param(
   [string] $Folder,   # default: D:\Github\hermesProject\<nameInCamelCase>
   [string] $Subject = "(à préciser)",
   [string] $Goal = "(à préciser)",
+  [string] $Cadrage,     # the kickoff's Cadrage (grill-me synthesis); empty = "Aucun cadrage"
   [switch] $NoAnalysis   # by default the "Analyse approfondie" card is created and runs in the background
 )
 $ErrorActionPreference = 'Stop'
@@ -51,7 +52,8 @@ if (Test-Path $agents) {
   $text = (Get-Content $template -Raw -Encoding UTF8).
     Replace('{{PROJECT_NAME}}', $Name).Replace('{{SUBJECT}}', $Subject).Replace('{{GOAL}}', $Goal).
     Replace('{{FOLDER}}', $Folder).Replace('{{DATE}}', (Get-Date -Format 'yyyy-MM-dd')).
-    Replace('{{NOTEBOOK_ID}}', $notebook).Replace('{{BOARD}}', $slug)
+    Replace('{{NOTEBOOK_ID}}', $notebook).Replace('{{BOARD}}', $slug).
+    Replace('{{CADRAGE}}', $(if ($Cadrage) { $Cadrage } else { 'Aucun cadrage' }))
   [IO.File]::WriteAllText($agents, $text, (New-Object Text.UTF8Encoding $false))
   Write-Host "Wrote $agents"
 }
@@ -71,6 +73,6 @@ if ($show -notmatch [regex]::Escape("primary: $Folder")) {
 # 5. The analysis card, delegated to a background worker (ready -> picked up within a minute)
 if (-not $NoAnalysis) {
   python -I (Join-Path $PSScriptRoot 'delegate_analysis.py') --slug $slug --folder $Folder --notebook $notebook `
-    --name $Name --subject $Subject --goal $Goal 2>&1 | Out-String | Write-Host
+    --name $Name --subject $Subject --goal $Goal $(if ($Cadrage) { '--brief'; ($Cadrage -replace '\s+', ' ') }) 2>&1 | Out-String | Write-Host
 }
 Write-Host "Done. Project '$Name' (slug $slug): sidebar of the Hermes desktop app; its tasks are on the Kanban board '$slug'."

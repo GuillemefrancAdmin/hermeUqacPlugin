@@ -7,6 +7,10 @@
 **Notebook SourceBook :** `{{NOTEBOOK_ID}}`
 **Tableau Kanban :** `{{BOARD}}`
 
+## Cadrage
+
+{{CADRAGE}}
+
 ## Démarrage du projet
 
 - Si `ANALYSIS.md` n'existe pas dans ce dossier : regarde la carte « Analyse approfondie » du tableau

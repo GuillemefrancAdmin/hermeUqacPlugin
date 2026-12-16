@@ -1,6 +1,6 @@
 ﻿---
 name: project-kickoff
-description: "New project / nouveau projet: load BEFORE desktop_project. Creates the folder (D:\\Github\\hermesProject), SourceBook notebook, Kanban board and AGENTS.md, then runs the deep sourced analysis into ANALYSIS.md plus an audio briefing (briefingAudio.mp3). Also for an existing project without folder or ANALYSIS.md."
+description: "New project / nouveau projet: load BEFORE desktop_project. Questions the user first (Cadrage, with grill-me), then creates the folder (D:\\Github\\hermesProject), SourceBook notebook, Kanban board and AGENTS.md, then runs the deep sourced analysis into ANALYSIS.md plus an audio briefing (briefingAudio.mp3). Also for an existing project without folder or ANALYSIS.md."
 version: 1.0.0
 author: Local setup (2026-12-14)
 license: MIT
@@ -9,7 +9,8 @@ metadata:
   hermes:
     tags: [Projects, Kickoff, Research, Analysis, Planning]
     category: productivity
-    related_skills: [grounded-citations, domain-intel, osint-investigation, arxiv, idea-superpowers-suite]---
+    related_skills: [grill-me, grounded-citations, domain-intel, osint-investigation, arxiv, idea-superpowers-suite]
+---
 
 # Project Kickoff
 
@@ -19,13 +20,13 @@ working in a project folder whose `AGENTS.md` asks for the kickoff and `ANALYSIS
 **Never call `desktop_project` with `action: "create"` before following part A**: a bare project has no
 folder, board, notebook or analysis.
 
-A short request is enough: « create a new project on the edison battery » gives the name (« Edison
-Battery ») and the subject. Do not stop to ask for the goal: use « Comprendre le sujet et décider de la
-suite » unless the user gave one, and go through part A in the same turn (part B is delegated in A8).
+A short request is enough to start: « create a new project on the edison battery » gives the name
+(« Edison Battery ») and the subject. Then run step A0 (Cadrage: questions to the user) BEFORE creating
+anything, and part A once the user has confirmed (part B is delegated in A8).
 
 **The project already exists** (`desktop_project` `list` shows it, e.g. created earlier without this skill):
-reuse it. Do not create a second one. Run part A without step 4: create the folder, notebook, board,
-and `AGENTS.md`. Then anchor the folder to the project in the terminal:
+reuse it. Do not create a second one. Skip A0. Run part A without step 4: create the folder, notebook,
+board, and `AGENTS.md`. Then anchor the folder to the project in the terminal:
 `hermes project add-folder <slug> "<folder>" --primary`.
 Then delegate part B (step A8).
 
@@ -34,9 +35,33 @@ Answer the user in the language they write in (usually French).
 
 ## A. Create the project
 
-1. **Take the minimum from the request; do not ask questions unless the subject itself is unclear**:
+0. **Cadrage (questions to the user, with the `grill-me` skill)**. New project only. Skip it, with the
+   goal « Comprendre le sujet et décider de la suite », when the user says « sans questions », « juste crée
+   le projet » or « pas de questions », or when you run as a Kanban worker.
+   1. Load the skill `software-development/grill-me` with `skill_view` (exactly this name: plain
+      `grill-me` is ambiguous here and fails) and follow its round format, with these limits:
+      - **No other tool call** during the Cadrage (no search, no file read): ask only about the user's intent.
+        Research is part B's job.
+      - **At most 3 rounds**, **at most 5 questions per round**, numbered, in French, each with
+        « ➡️ Recommandation : … ». Only questions that change the project. Pick from: the real goal
+        (what decision or deliverable at the end), what is in and out of scope, who it is for,
+        constraints (budget, time, technology, rules), deadline, sources or documents the user already
+        has, what a good result looks like.
+      - First round: say in one line that you ask a few questions before creating the project, and
+        that « vas-y » accepts your recommendations.
+      - After each round, END YOUR TURN and wait for the answers.
+   2. Answers received: if questions remain whose answer really changes the project and you have done
+      fewer than 3 rounds, ask the next round. Otherwise go to 3.
+      « vas-y », « ok », « go », « tes recommandations » = adopt every open recommendation, go to 3.
+   3. **Synthesis** (one message, at most 8 lines, in French): « Cadrage » with the goal, in scope, out of
+      scope, constraints, expected deliverable. Ask « On crée le projet ? ». END YOUR TURN.
+   4. User confirms → part A with the Cadrage: the goal is the Cadrage goal. Keep the synthesis text for
+      steps 6 and 8. User corrects → update the synthesis once, then go on with part A.
+   - If the skill cannot be loaded, do not search for another one: ask the same rounds with the same limits.
+
+1. **Take the minimum from the request and the Cadrage**:
    - project name (from the request);
-   - the subject, and the goal (default: « Comprendre le sujet et décider de la suite »);
+   - the subject, and the goal (from the Cadrage; default: « Comprendre le sujet et décider de la suite »);
    - the folder: **default `D:\Github\hermesProject\<folderName>`**, where `folderName` is the name in
      **camelCase** (accents removed, first word lowercase, each next word capitalised, no spaces or
      symbols: « Batterie Edison » → `batterieEdison`, « Étude marché: vélos » → `etudeMarcheVelos`, « LimaWorkflow » → `limaWorkflow`).
@@ -63,7 +88,8 @@ Answer the user in the language they write in (usually French).
    and check again. Never go on with a project that has no folder.
 6. **Write `AGENTS.md`** in the folder: read `templates/AGENTS.md` from this skill's folder
    (`${HERMES_HOME}/skills/productivity/project-kickoff/templates/AGENTS.md`), replace every `{{…}}`
-   placeholder (`{{BOARD}}` = the slug), and write it with the file tool. Do not overwrite an existing
+   placeholder (`{{BOARD}}` = the slug; `{{CADRAGE}}` = the A0 synthesis as a short list, or « Aucun
+   cadrage » if A0 was skipped), and write it with the file tool. Do not overwrite an existing
    `AGENTS.md`: if one exists, append the missing sections only (« Démarrage du projet », « Tâches »).
    - Hermes asks the user to approve every write to `AGENTS.md` (security gate). Just BEFORE the write,
      say in the chat: « J'écris AGENTS.md : approuve la demande qui s'affiche. » Write it in its own
@@ -79,8 +105,9 @@ Answer the user in the language they write in (usually French).
    card is the one exception to the « planned = blocked » rule. Create it with the script, in the
    terminal (NOT with a long `kanban_create` call, which the local model garbles), one call, short values:
    `python "${HERMES_HOME}/skills/productivity/project-kickoff/scripts/delegate_analysis.py" --slug <slug>
-   --folder "<folder>" --notebook <nb_id> --name "<name>" --subject "<subject>" --goal "<goal>"`
-   It prints `{"ok": true, "id": "t_…", "status": "ready", "assignee": "researcher"}` (card assigned to the
+   --folder "<folder>" --notebook <nb_id> --name "<name>" --subject "<subject>" --goal "<goal>"
+   --brief "<Cadrage in one line, no line breaks, at most 400 characters>"`
+   (leave `--brief` out if A0 was skipped). It prints `{"ok": true, "id": "t_…", "status": "ready", "assignee": "researcher"}` (card assigned to the
    researcher agent, workspace = the folder, skill project-kickoff, 2 h max; re-running it does not
    duplicate the card). If it prints `"ok": false`, show the output to the user; do not retry more than once.
 9. **Reply and stop**: folder, notebook, board, and « L'analyse approfondie tourne en arrière-plan
@@ -128,7 +155,10 @@ To refresh an analysis the user deletes or renames the file (or explicitly asks 
 
 Work in this order and keep to the limits; the local model loops when a step has no end.
 
-1. **Frame** (no tools): restate the subject, the goal, and 5–8 key questions the analysis must answer.
+1. **Frame** (no tools): read the Cadrage (section « Cadrage » of the folder's `AGENTS.md`, or the
+   « Cadrage : » line of your card body). Restate the subject, the goal, and 5–8 key questions the
+   analysis must answer: they cover the Cadrage's goal and expected deliverable and stay inside its scope
+   (nothing from « hors périmètre »). No Cadrage: frame from the subject and the goal.
 2. **Local material**: list the folder (and sub-folders, depth 2). Read the README / docs / notes that
    exist (at most 10 files, skim long ones). Note what they already establish.
 3. **Gather the subject information with SourceBook** (the project notebook id is in `AGENTS.md`,
