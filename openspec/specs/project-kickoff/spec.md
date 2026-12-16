@@ -17,15 +17,11 @@ The agent SHALL take the project name and subject from the request. Before creat
 - **THEN** the agent creates the project in the same turn with the default goal
 
 ### Requirement: Cadrage with grill-me
-The Cadrage SHALL load the official `grill-me` skill (load name `software-development/grill-me`, because `nox-grill-me` declares the same name) and SHALL ask rounds of at most 5 numbered questions, each with a recommended answer, in French, about the user's intent only, without other tool calls. There SHALL be no limit on the number of rounds: the agent SHALL keep asking until the goal, scope in and out, audience, constraints, deadline, expected deliverable and existing sources each have a clear answer (no answer, a vague answer or a contradiction means not clear). « vas-y » SHALL adopt the remaining recommendations. The Cadrage SHALL end with a synthesis and part A SHALL start once the user confirms.
+The Cadrage SHALL load the official `grill-me` skill (load name `software-development/grill-me`, because `nox-grill-me` declares the same name) and SHALL ask rounds of at most 5 numbered questions, each with a recommended answer, in French, about the user's intent only, without other tool calls. « vas-y » SHALL adopt the remaining recommendations. The Cadrage SHALL end with a synthesis and part A SHALL start once the user confirms.
 
 #### Scenario: First round
 - **WHEN** the Cadrage starts
 - **THEN** the agent asks at most 5 questions with recommendations and ends its turn
-
-#### Scenario: Vague answer
-- **WHEN** the user answers « on verra » about the deadline after the third round
-- **THEN** the agent asks a fourth round about the deadline instead of moving to the synthesis
 
 #### Scenario: User accepts the recommendations
 - **WHEN** the user answers « vas-y » to a round
@@ -58,6 +54,13 @@ The kickoff SHALL write `AGENTS.md` from `templates/AGENTS.md` with every placeh
 #### Scenario: Approval times out
 - **WHEN** the user does not approve the AGENTS.md write
 - **THEN** the kickoff continues without it and tells the user how to ask for it again
+
+### Requirement: Cadrage until every point is clear
+The Cadrage SHALL have no limit on the number of rounds. The agent SHALL keep asking until the goal, scope in and out, audience, constraints, deadline, expected deliverable and existing sources each have a clear answer; no answer, a vague answer or a contradiction is not clear.
+
+#### Scenario: Vague answer
+- **WHEN** the user answers « on verra » about the deadline after the third round
+- **THEN** the agent asks a fourth round about the deadline instead of moving to the synthesis
 
 ### Requirement: Analysis delegated to the background
 Unless the user asked to only create the project, the kickoff SHALL create the « Analyse approfondie » card with `scripts/delegate_analysis.py` (assignee `researcher`, workspace = the folder, status ready, the Cadrage in one line as `--brief` when there is one) and SHALL end the chat turn without researching.
