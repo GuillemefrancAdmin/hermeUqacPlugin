@@ -14,7 +14,7 @@ Coding agents: start with [AGENTS.md](AGENTS.md). What the setup must do is spec
 | `profiles/researcher/distribution.yaml` + `config.yaml` | The researcher as a Hermes profile distribution (role settings only, no model, no keys) | `hermes profile install`, via the install script |
 | `settings/config-set.txt` | Time limits and Kanban settings for both profiles | Applied by the install script |
 | `openspec/` | One proposal per change (why, what, tasks), archived when done | Not used by Hermes |
-| `hermes-agent/` | **Hermes Agent source** (NousResearch/hermes-agent) with its full history, at the installed release (`v1.0.2`), brought in with `git subtree`. Editable and buildable (`apps/desktop`: `pnpm run build`, `pnpm run dist`) | Not used by the installed Hermes |
+| `hermes-agent/` | **Hermes Agent source** (NousResearch/hermes-agent) with its full history, at the installed release (`v1.0.5`), brought in with `git subtree`. Editable and buildable (`apps/desktop`: `pnpm run build`, `pnpm run dist`) | Not used by the installed Hermes |
 | `hermesCustom.code-workspace` | VS Code workspace, with the installed Hermes source added **read-only, for searching** | — |
 
 ## Rules
