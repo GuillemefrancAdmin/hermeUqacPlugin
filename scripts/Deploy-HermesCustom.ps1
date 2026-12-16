@@ -9,9 +9,9 @@
   Copied by this script (single files, on another drive, so no link possible):
     profiles\default\SOUL.md    -> %LOCALAPPDATA%\hermes\SOUL.md (the main agent: delegates all work)
     profiles\researcher\SOUL.md -> %LOCALAPPDATA%\hermes\profiles\researcher\SOUL.md
-    skills\grounded-citations\SKILL.md -> skills\research\grounded-citations\SKILL.md (default and researcher)
+    skills\grounded-citations\** -> skills\research\grounded-citations\** (every file; default and researcher)
       (a skill shipped with Hermes and modified here: copied, not linked, so Hermes's bundled-skill sync
-       keeps treating it as a user-modified copy)
+       keeps treating it as a user-modified copy, which it never updates, scripts included)
     plugins\projects-hub\desktop\plugin.js -> %LOCALAPPDATA%\hermes\desktop-plugins\projects-hub\plugin.js
       (the desktop app reads its own copy; Hermes refreshes it at startup, this makes it immediate)
 
@@ -30,10 +30,17 @@ New-Item -ItemType Directory -Force -Path (Join-Path $hermes 'backups') | Out-Nu
 $copies = @(
   @{ From = 'profiles\default\SOUL.md'; To = 'SOUL.md'; Backup = 'default-SOUL.md' },
   @{ From = 'profiles\researcher\SOUL.md'; To = "profiles\$ResearcherProfile\SOUL.md"; Backup = "$ResearcherProfile-SOUL.md" },
-  @{ From = 'plugins\projects-hub\desktop\plugin.js'; To = 'desktop-plugins\projects-hub\plugin.js'; Backup = 'desktop-plugins.projects-hub.plugin.js' },
-  @{ From = 'skills\grounded-citations\SKILL.md'; To = 'skills\research\grounded-citations\SKILL.md'; Backup = 'default-grounded-citations.SKILL.md' },
-  @{ From = 'skills\grounded-citations\SKILL.md'; To = "profiles\$ResearcherProfile\skills\research\grounded-citations\SKILL.md"; Backup = "$ResearcherProfile-grounded-citations.SKILL.md" }
+  @{ From = 'plugins\projects-hub\desktop\plugin.js'; To = 'desktop-plugins\projects-hub\plugin.js'; Backup = 'desktop-plugins.projects-hub.plugin.js' }
 )
+# grounded-citations: every file of the skill (Hermes keeps a user-modified skill folder as-is, scripts included).
+$gcRoot = Join-Path $repo 'skills\grounded-citations'
+foreach ($target in @(@{ Dir = 'skills\research\grounded-citations'; Tag = 'default' },
+                      @{ Dir = "profiles\$ResearcherProfile\skills\research\grounded-citations"; Tag = $ResearcherProfile })) {
+  Get-ChildItem $gcRoot -Recurse -File | ForEach-Object {
+    $rel = $_.FullName.Substring($gcRoot.Length + 1)
+    $copies += @{ From = "skills\grounded-citations\$rel"; To = "$($target.Dir)\$rel"; Backup = "$($target.Tag)-grounded-citations.$($rel -replace '\\','.')" }
+  }
+}
 
 foreach ($c in $copies) {
   $src = Join-Path $repo $c.From

@@ -108,7 +108,7 @@ Before replacing or deleting a file of the live Hermes installation, a timestamp
 | `profiles\researcher\skills\idea-workflow` | `<repo>\skills\idea-workflow` |
 | `plugins\projects-hub` | `<repo>\plugins\projects-hub` |
 
-Copied by `scripts/Deploy-HermesCustom.ps1` (not linked): `profiles/default/SOUL.md` (to `SOUL.md` in the Hermes home), `profiles/researcher/SOUL.md`, `plugins/projects-hub/desktop/plugin.js`, and `skills/grounded-citations/SKILL.md` into `skills\research\grounded-citations\` of the default and researcher profiles.
+Copied by `scripts/Deploy-HermesCustom.ps1` (not linked): `profiles/default/SOUL.md` (to `SOUL.md` in the Hermes home), `profiles/researcher/SOUL.md`, `plugins/projects-hub/desktop/plugin.js`, and every file of `skills/grounded-citations/` into `skills\research\grounded-citations\` of the default and researcher profiles.
 
 ### Skill sources
 
