@@ -14,6 +14,9 @@
     skills\grounded-citations\** -> skills\research\grounded-citations\** (every file; default and researcher)
       (a skill shipped with Hermes and modified here: copied, not linked, so Hermes's bundled-skill sync
        keeps treating it as a user-modified copy, which it never updates, scripts included)
+    skills\redaction-do-da\scripts\surveillerReponses.py -> profiles\specialistedo\scripts\surveillerReponses.py
+      (monitor script of the cron job "surveiller-reponses-do": Hermes runs only scripts that are
+       really inside the profile's scripts folder, so it cannot be a link)
     plugins\projects-hub\desktop\plugin.js -> %LOCALAPPDATA%\hermes\desktop-plugins\projects-hub\plugin.js
       (the desktop app reads its own copy; Hermes refreshes it at startup, this makes it immediate)
 
@@ -33,6 +36,7 @@ $copies = @(
   @{ From = 'profiles\default\SOUL.md'; To = 'SOUL.md'; Backup = 'default-SOUL.md' },
   @{ From = 'profiles\researcher\SOUL.md'; To = "profiles\$ResearcherProfile\SOUL.md"; Backup = "$ResearcherProfile-SOUL.md" },
   @{ From = 'profiles\specialistedo\SOUL.md'; To = "profiles\$SpecialistProfile\SOUL.md"; Backup = "$SpecialistProfile-SOUL.md" },
+  @{ From = 'skills\redaction-do-da\scripts\surveillerReponses.py'; To = "profiles\$SpecialistProfile\scripts\surveillerReponses.py"; Backup = "$SpecialistProfile-scripts.surveillerReponses.py" },
   @{ From = 'plugins\projects-hub\desktop\plugin.js'; To = 'desktop-plugins\projects-hub\plugin.js'; Backup = 'desktop-plugins.projects-hub.plugin.js' }
 )
 # grounded-citations: every file of the skill (Hermes keeps a user-modified skill folder as-is, scripts included).
@@ -44,6 +48,10 @@ foreach ($target in @(@{ Dir = 'skills\research\grounded-citations'; Tag = 'defa
     $copies += @{ From = "skills\grounded-citations\$rel"; To = "$($target.Dir)\$rel"; Backup = "$($target.Tag)-grounded-citations.$($rel -replace '\\','.')" }
   }
 }
+
+# The specialist profile's scripts folder: created here when the profile exists (Hermes creates it only on first cron use).
+$specHome = Join-Path $hermes "profiles\$SpecialistProfile"
+if (Test-Path $specHome) { New-Item -ItemType Directory -Force -Path (Join-Path $specHome 'scripts') | Out-Null }
 
 foreach ($c in $copies) {
   $src = Join-Path $repo $c.From

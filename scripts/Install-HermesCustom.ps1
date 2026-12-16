@@ -201,6 +201,23 @@ foreach ($prof in @('default', $ResearcherProfile, $SpecialistProfile)) {
 Write-Step 'Deploy'
 & (Join-Path $PSScriptRoot 'Deploy-HermesCustom.ps1') -ResearcherProfile $ResearcherProfile -SpecialistProfile $SpecialistProfile
 
+# 6. Answers watch of the specialist (cron job, monitor mode) ---------------------
+Write-Step 'Answers watch (cron job surveiller-reponses-do)'
+$specScripts = Join-Path $specDir 'scripts'
+if (Test-Path $specScripts) {
+  # Projects folder read by the monitor script (UTF-8 without BOM).
+  [IO.File]::WriteAllText((Join-Path $specScripts 'surveillerReponses.cfg'), $ProjectsRoot, (New-Object Text.UTF8Encoding $false))
+  $jobs = (& hermes -p $SpecialistProfile cron list --all 2>&1) -join "`n"
+  if ($jobs -match 'surveiller-reponses-do') {
+    Write-Host 'Job surveiller-reponses-do exists: kept as is.'
+  } else {
+    $prompt = [IO.File]::ReadAllText((Join-Path $repo 'skills\redaction-do-da\references\promptSurveillance.txt'), [Text.Encoding]::UTF8)
+    & hermes -p $SpecialistProfile cron create 'every 30m' $prompt --name surveiller-reponses-do `
+      --monitor-script surveillerReponses.py --skill redaction-do-da --deliver local --catch-up on
+    if ($LASTEXITCODE -ne 0) { Write-Warning 'Could not create the answers watch job (see above).' }
+  }
+} else { Write-Warning "No scripts folder in profile ${SpecialistProfile}: answers watch not created." }
+
 Write-Step 'Done. Still to do by hand'
 Write-Host @"
   1. Choose your models (keys are never part of this package):
