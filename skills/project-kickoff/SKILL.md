@@ -234,6 +234,17 @@ Work in this order and keep to the limits; the local model loops when a step has
       `default` otherwise, `workspace_kind: "dir"` + the project folder) per « Prochaine étape proposée »,
       titled in French with the step, body = what to do and why (cite the ANALYSIS.md section). Link them
       in order with `kanban_link` only when a step really needs the previous one.
+   a2. **UQAC project only** (« Type : UQAC » in `AGENTS.md` or in your card body): also create the
+      planned card « Rédiger le dossier d'opportunité (DO) » (`initial_status: "blocked"`, assignee
+      `default`, `workspace_kind: "dir"` + the project folder; `kanban_list` first, do not duplicate it).
+      Body, in French, at most 6 lines:
+      « Rédiger le dossier d'opportunité (DO) du projet à partir de ANALYSIS.md et du Cadrage (AGENTS.md).
+      Utilise l'agent spécialiste DO produit par le projet agentSpecialisteDo
+      (D:/Github/hermesProject/agentSpecialisteDo : le skill ou le profil qu'il fournit).
+      S'il n'est pas encore disponible : kanban_comment « Agent spécialiste DO pas encore disponible »,
+      kanban_block la carte, et ne rédige pas le DO sans lui.
+      En attente du feu vert : débloque la tâche pour la lancer en arrière-plan. »
+      Count it with the next-step cards. Personal project (« Type : Personnel ») or no type: no DO card.
    b. THEN, last action of the mission, `kanban_complete` the « Analyse approfondie » card (result: path of
       `ANALYSIS.md`, number of sources, notebook id, number of cards created). Never complete before (a).
 
