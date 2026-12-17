@@ -31,7 +31,7 @@ Project folders SHALL NOT be stored in this repository. A project may have its o
 
 #### Scenario: Backing up a project
 - **WHEN** the user wants a project under version control
-- **THEN** it gets its own repository in its own folder, not a sub-folder of hermesCustom
+- **THEN** it gets its own repository in its own folder, not a sub-folder of hermeUqacPlugin
 
 ## Reference
 

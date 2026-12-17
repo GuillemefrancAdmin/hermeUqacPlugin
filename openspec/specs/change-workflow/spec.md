@@ -1,7 +1,7 @@
 # change-workflow Specification
 
 ## Purpose
-The order of work for any change in hermesCustom, so every change has a recorded reason (OpenSpec), a recorded diff (git), a deployment, and a check. Written for coding agents (Claude Code, Copilot, Cline, OpenCode) and people working in this repository.
+The order of work for any change in hermeUqacPlugin, so every change has a recorded reason (OpenSpec), a recorded diff (git), a deployment, and a check. Written for coding agents (Claude Code, Copilot, Cline, OpenCode) and people working in this repository.
 
 ## Requirements
 

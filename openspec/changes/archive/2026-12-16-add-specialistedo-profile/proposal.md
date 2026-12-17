@@ -1,6 +1,6 @@
 ## Why
 
-The DO specialist agent (`specialistedo` profile, skill `redaction-do-da`) was built by the Kanban card of the `agentSpecialisteDo` project and lives only on this PC: its skill in the project folder, its persona copied by hand into the profile, its profile cloned from `default`. The owner wants it in hermesCustom so the installer sets it up on another PC and its instructions follow the repository's rules.
+The DO specialist agent (`specialistedo` profile, skill `redaction-do-da`) was built by the Kanban card of the `agentSpecialisteDo` project and lives only on this PC: its skill in the project folder, its persona copied by hand into the profile, its profile cloned from `default`. The owner wants it in hermeUqacPlugin so the installer sets it up on another PC and its instructions follow the repository's rules.
 
 ## What Changes
 

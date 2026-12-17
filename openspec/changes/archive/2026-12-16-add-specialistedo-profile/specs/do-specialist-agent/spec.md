@@ -5,10 +5,10 @@ The `specialistedo` profile SHALL be defined in `profiles/specialistedo/` (SOUL.
 
 #### Scenario: Skill edited
 - **WHEN** someone changes the DO skill
-- **THEN** they edit `skills/redaction-do-da/` in hermesCustom, and the profile uses the change without a deploy
+- **THEN** they edit `skills/redaction-do-da/` in hermeUqacPlugin, and the profile uses the change without a deploy
 
 ### Requirement: Knowledge base outside the repository
-The skill's knowledge base (templates, `baseConnaissance/`, EFVP method) SHALL stay in the `agentSpecialisteDo` project folder and SHALL NOT be committed to hermesCustom. The installer SHALL warn when that folder is missing.
+The skill's knowledge base (templates, `baseConnaissance/`, EFVP method) SHALL stay in the `agentSpecialisteDo` project folder and SHALL NOT be committed to hermeUqacPlugin. The installer SHALL warn when that folder is missing.
 
 #### Scenario: New PC without the project folder
 - **WHEN** the installer runs on a PC without `<ProjectsRoot>\agentSpecialisteDo`

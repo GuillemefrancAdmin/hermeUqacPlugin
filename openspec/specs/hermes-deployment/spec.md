@@ -56,7 +56,7 @@ A Hermes desktop app on another PC SHALL be connected to this gateway's address,
 - **THEN** the plugin pages are copied to that PC and the plugins are turned on in its Settings > Plugins
 
 ### Requirement: Hermes app updates
-After a Hermes app update (the Store updates it automatically), the agent SHALL check that the links and plugins still load (`hermes skills list`, `hermes plugins list`) and SHALL update the Hermes source path in `hermesCustom.code-workspace` to the new version folder.
+After a Hermes app update (the Store updates it automatically), the agent SHALL check that the links and plugins still load (`hermes skills list`, `hermes plugins list`) and SHALL update the Hermes source path in `hermeUqacPlugin.code-workspace` to the new version folder.
 
 #### Scenario: Version folder changed
 - **WHEN** the WindowsApps folder name has a new version number

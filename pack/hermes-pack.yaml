@@ -1,4 +1,4 @@
-# Unmodified plugins the hermesCustom setup needs, pinned to exact author versions.
+# Unmodified plugins the hermeUqacPlugin setup needs, pinned to exact author versions.
 # Install: hermes plugins pack install pack\hermes-pack.yaml
 # Customised plugins are NOT listed here: their full source lives in plugins\<name> and
 # Install-HermesCustom.ps1 links them into Hermes.

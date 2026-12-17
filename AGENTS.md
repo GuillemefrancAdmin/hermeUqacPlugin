@@ -1,4 +1,4 @@
-# AGENTS.md — hermesCustom
+# AGENTS.md — hermeUqacPlugin
 
 Read this first if you are a coding agent working in this repository.
 
@@ -68,4 +68,4 @@ git subtree pull --prefix=plugins/projects-hub https://github.com/Efendiminati/h
 git subtree pull --prefix=hermes-agent https://github.com/NousResearch/hermes-agent.git <tag>   # new Hermes release
 ```
 
-Logs: `%LOCALAPPDATA%\hermes\logs\agent.log`, `errors.log`. Hermes source: `hermes-agent/` in this repository (the installed copy, read-only, is the second folder of `hermesCustom.code-workspace`).
+Logs: `%LOCALAPPDATA%\hermes\logs\agent.log`, `errors.log`. Hermes source: `hermes-agent/` in this repository (the installed copy, read-only, is the second folder of `hermeUqacPlugin.code-workspace`).

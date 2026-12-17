@@ -1,4 +1,4 @@
-# hermesCustom
+# hermeUqacPlugin
 
 My customisations of Hermes Agent, under version control. Hermes reads most of them straight from here.
 
@@ -17,7 +17,7 @@ Coding agents: start with [AGENTS.md](AGENTS.md). What the setup must do is spec
 | `settings/config-set.txt` | Time limits and Kanban settings for both profiles | Applied by the install script |
 | `openspec/` | One proposal per change (why, what, tasks), archived when done | Not used by Hermes |
 | `hermes-agent/` | **Hermes Agent source** (NousResearch/hermes-agent) with its full history, at the installed release (`v1.0.5`), brought in with `git subtree`. Editable and buildable (`apps/desktop`: `pnpm run build`, `pnpm run dist`) | Not used by the installed Hermes |
-| `hermesCustom.code-workspace` | VS Code workspace, with the installed Hermes source added **read-only, for searching** | — |
+| `hermeUqacPlugin.code-workspace` | VS Code workspace, with the installed Hermes source added **read-only, for searching** | — |
 
 ## Rules
 
@@ -28,7 +28,7 @@ Coding agents: start with [AGENTS.md](AGENTS.md). What the setup must do is spec
 
 ## Build my own Hermes desktop app
 
-`scripts\Build-HermesDesktop.ps1` builds a sideload MSIX from `hermes-agent/` (with my `local patch` edits), signed with my own certificate (`CN=hermesCustom`), so it installs as a separate app beside the official Hermes.
+`scripts\Build-HermesDesktop.ps1` builds a sideload MSIX from `hermes-agent/` (with my `local patch` edits), signed with my own certificate (`CN=hermeUqacPlugin`), so it installs as a separate app beside the official Hermes.
 
 ```powershell
 .\scripts\Build-HermesDesktop.ps1                 # -Sync -Cert: refresh C:\hsb from hermes-agent/, create the certificate once
@@ -62,7 +62,7 @@ Needs Hermes Agent (started once), git and Python. In a normal PowerShell window
 
 ```powershell
 git clone https://github.com/GuillemefrancAdmin/hermesCustom D:\Github\hermesCustom
-D:\Github\hermesCustom\scripts\Install-HermesCustom.ps1 -ProjectsRoot "D:\Github\hermesProject"
+D:\Github\hermeUqacPlugin\scripts\Install-HermesCustom.ps1 -ProjectsRoot "D:\Github\hermesProject"
 ```
 
 The script installs the unmodified plugins from `pack\hermes-pack.yaml`, links and enables every customised plugin under `plugins\` (Hermes asks to approve each plugin's permissions), links the kickoff skill, installs the researcher and DO specialist profiles and applies `settings/config-set.txt`. It can be run again safely. Options: `-WithExtras` for the display plugins, `-SkipPlugins`, `-ResearcherProfile <name>`, `-SpecialistProfile <name>`.

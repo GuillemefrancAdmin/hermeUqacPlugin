@@ -1,7 +1,7 @@
 name: researcher
 version: 1.0.0
 description: Research agent for project kickoffs. Reads SourceBook notebooks, writes the French analysis and audio briefing, files the next-step Kanban cards.
-author: hermesCustom
+author: hermeUqacPlugin
 distribution_owned:
   - SOUL.md
   - config.yaml

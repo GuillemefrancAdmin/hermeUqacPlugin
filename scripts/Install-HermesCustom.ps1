@@ -1,13 +1,13 @@
 <#
 .SYNOPSIS
-  Installs the hermesCustom setup on a PC that already has Hermes Agent:
+  Installs the hermeUqacPlugin setup on a PC that already has Hermes Agent:
   my customised plugins (full source in plugins\, e.g. Projects Hub) + SourceBook, the project-kickoff skill,
   the researcher profile, the DO/DA specialist profile, and the shared time-limit settings.
 
 .DESCRIPTION
   Run from a clone of this repository, in a normal PowerShell window (not as admin):
-    git clone <this repo> D:\Github\hermesCustom
-    D:\Github\hermesCustom\scripts\Install-HermesCustom.ps1 -ProjectsRoot "D:\Github\hermesProject"
+    git clone <this repo> D:\Github\hermeUqacPlugin
+    D:\Github\hermeUqacPlugin\scripts\Install-HermesCustom.ps1 -ProjectsRoot "D:\Github\hermesProject"
 
   Safe to run again: each step checks what is already in place.
   Hermes asks you to approve each plugin's permissions during the plugin step: that is expected.
@@ -43,7 +43,7 @@ function Test-LinkTo($path, $target) {
 function New-Link($path, $target) {
   if (Test-LinkTo $path $target) { Write-Host "already linked  $path"; return }
   if (Test-Path $path) {
-    $backup = "$path.before-hermesCustom-$(Get-Date -Format yyyyMMdd-HHmmss)"
+    $backup = "$path.before-hermeUqacPlugin-$(Get-Date -Format yyyyMMdd-HHmmss)"
     Move-Item $path $backup
     Write-Host "moved aside     $path -> $backup"
   }

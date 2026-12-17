@@ -6,14 +6,14 @@
               C:\hsb: `git subtree split` to the branch hermes-build, then C:\hsb is set to it.
               C:\hsb is a build folder only: never edit there, edit hermes-agent/ and sync.
     -Cert     Create my code-signing certificate once (CurrentUser\My, subject $Publisher) and
-              export its public part to $OutDir\hermesCustom-signing.cer. No admin needed.
+              export its public part to $OutDir\hermeUqacPlugin-signing.cer. No admin needed.
     -Build    Run Hermes's own scripts\build-bundle.ps1 in C:\hsb with HERMES_MSIX_PUBLISHER set,
               so the package carries my publisher (a separate app beside the official Hermes).
     -Sign     Sign the built .msix files with my certificate (signtool from the Windows SDK).
   With no switch: -Sync -Cert.
 
   Installing the signed package needs the certificate trusted once, from an ADMIN PowerShell:
-    Import-Certificate -FilePath "$env:LOCALAPPDATA\hermes-build\hermesCustom-signing.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople
+    Import-Certificate -FilePath "$env:LOCALAPPDATA\hermes-build\hermeUqacPlugin-signing.cer" -CertStoreLocation Cert:\LocalMachine\TrustedPeople
   then: Add-AppxPackage <path to the .msix>
 
   Usage:  .\scripts\Build-HermesDesktop.ps1 [-Sync] [-Cert] [-Build] [-Sign]
@@ -24,7 +24,7 @@ param(
   [switch] $Build,
   [switch] $Sign,
   [string] $BuildDir = 'C:\hsb',
-  [string] $Publisher = 'CN=hermesCustom',
+  [string] $Publisher = 'CN=hermeUqacPlugin',
   [string] $OutDir = (Join-Path $env:LOCALAPPDATA 'hermes-build')
 )
 $ErrorActionPreference = 'Stop'
@@ -62,11 +62,11 @@ if ($Cert) {
   if (-not $c) {
     Write-Host "cert: creating code-signing certificate $Publisher (CurrentUser\My, 3 years)"
     $c = New-SelfSignedCertificate -Type CodeSigningCert -Subject $Publisher -CertStoreLocation Cert:\CurrentUser\My `
-      -KeyUsage DigitalSignature -FriendlyName 'hermesCustom MSIX signing' -NotAfter (Get-Date).AddYears(3) `
+      -KeyUsage DigitalSignature -FriendlyName 'hermeUqacPlugin MSIX signing' -NotAfter (Get-Date).AddYears(3) `
       -TextExtension @('2.5.29.19={text}')
   }
   New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
-  $cer = Join-Path $OutDir 'hermesCustom-signing.cer'
+  $cer = Join-Path $OutDir 'hermeUqacPlugin-signing.cer'
   Export-Certificate -Cert $c -FilePath $cer | Out-Null
   $trusted = Get-ChildItem Cert:\LocalMachine\TrustedPeople | Where-Object { $_.Thumbprint -eq $c.Thumbprint }
   Write-Host "cert: $($c.Subject)  thumbprint $($c.Thumbprint)  valid to $($c.NotAfter.ToString('yyyy-MM-dd'))"
