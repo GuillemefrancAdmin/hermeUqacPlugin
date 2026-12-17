@@ -1,0 +1,9 @@
+{
+  "name": "uqac-project-management",
+  "label": "Gestion UQAC",
+  "description": "Cadrage (grill) management for UQAC projects: rounds, lettered-choice questions, saved answers.",
+  "icon": "Organization",
+  "version": "1.0.0",
+  "tab": {"hidden": true},
+  "api": "plugin_api.py"
+}

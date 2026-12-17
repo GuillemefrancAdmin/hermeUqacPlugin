@@ -1,0 +1,439 @@
+"""UQAC Project Management — Cadrage (grill) management for UQAC projects.
+
+Mounted by Hermes at /api/plugins/uqac-project-management.
+
+Routes:
+- GET /projects — projects flagged « Type : UQAC », each with its Cadrage summary.
+- GET /workspace/{id}/cadrage — latest Cadrage questions file, questions with lettered choices,
+  saved answers, clarity report over the fixed points.
+- POST /workspace/{id}/cadrage/answer — one answer (letter choice or free text), with input checks.
+- POST /workspace/{id}/cadrage/round — a grill round (≤ 5 questions, lettered choices, one
+  recommended letter), written into the project's next version questions file.
+
+Grill rules (project-kickoff spec): at most 5 questions per round, numbered, in French, each with
+2 to 4 lettered choices A–D and one recommended letter; keep asking until the fixed points are
+clear. The plugin stores and reports the Cadrage state; the clarity judgement (vague answers,
+contradictions) stays with the agent.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import time
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, Body, Query
+from fastapi.responses import JSONResponse
+
+router = APIRouter()
+
+# Grill limits (project-kickoff spec): ≤ 5 questions per round, lettered choices A–D.
+MAX_QUESTIONS_PER_ROUND = 5
+LETTERS = ("A", "B", "C", "D")
+MIN_CHOICES = 2
+MAX_CHOICES = 4
+ANSWER_CHAR_LIMIT = 2000
+
+# Fixed Cadrage points (project-kickoff A0.2): each needs a clear answer from the user.
+CADRAGE_POINTS = (
+    "Type de projet",
+    "Objectif",
+    "Portée (dans)",
+    "Portée (hors)",
+    "Audience",
+    "Contraintes",
+    "Échéance",
+    "Livrable attendu",
+    "Sources déjà disponibles",
+)
+
+# Questions files: *CadrageQuestions*V<n>.md (latest version of each wins).
+_Q_FILE_RE = re.compile(r"^(?P<base>.*CadrageQuestions.*?)V(?P<ver>\d+(?:\.\d+)*)\.md$", re.IGNORECASE)
+_Q_HEAD_RE = re.compile(r"^\*\*Q(?P<num>\d+)\.\s*(?P<text>.+?)\*\*\s*(?P<note>.*)$")
+_Q_CHOICE_RE = re.compile(r"^(?P<letter>[A-D])\.\s+(?P<label>.+)$")
+_Q_REC_RE = re.compile(r"Recommandation\s*:\s*(?P<letter>[A-D])")
+_Q_ROW_RE = re.compile(r"^\|\s*Q(?P<num>\d+)\s*\|")
+_Q_SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build", ".hermes-project"}
+
+
+def _hermes_home() -> Path:
+    try:
+        from hermes_constants import get_hermes_home
+        return Path(get_hermes_home())
+    except Exception:
+        env = os.environ.get("HERMES_HOME")
+        if env:
+            return Path(env)
+        return Path.home() / ".hermes"
+
+
+def _plugin_data_dir() -> Path:
+    d = _hermes_home() / "plugin-data" / "uqac-project-management"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _get_project(project_id: str) -> dict[str, Any] | None:
+    from hermes_cli import projects_db as pdb
+    with pdb.connect_closing() as conn:
+        proj = pdb.get_project(conn, project_id)
+        return proj.to_dict() if proj else None
+
+
+def _list_projects() -> list[dict[str, Any]]:
+    from hermes_cli import projects_db as pdb
+    with pdb.connect_closing() as conn:
+        return [p.to_dict() for p in pdb.list_projects(conn, include_archived=True)]
+
+
+def _project_root(proj: dict[str, Any]) -> Path | None:
+    raw = proj.get("primary_path")
+    if not raw:
+        folders = proj.get("folders") or []
+        if folders:
+            raw = folders[0].get("path")
+    if not raw:
+        return None
+    p = Path(raw)
+    return p if p.exists() and p.is_dir() else None
+
+
+def _safe_rel_path(root: Path, rel: str) -> Path | None:
+    try:
+        target = (root / rel).resolve()
+        root_res = root.resolve()
+        target.relative_to(root_res)
+        return target
+    except Exception:
+        return None
+
+
+def _is_uqac(proj: dict[str, Any]) -> bool:
+    """True when the project's AGENTS.md header carries « Type : UQAC »."""
+    root = _project_root(proj)
+    if root is None:
+        return False
+    fp = root / "AGENTS.md"
+    if not fp.is_file():
+        return False
+    try:
+        txt = fp.read_text(encoding="utf-8", errors="replace")
+    except Exception:
+        return False
+    return bool(re.search(r"Type\s*:\s*UQAC", txt))
+
+
+def _cq_find_files(root: Path) -> list[Path]:
+    """Latest version of each Cadrage questions file under root (depth <= 6, at most 5000 entries)."""
+    best: dict[tuple[str, str], tuple[tuple[int, ...], Path]] = {}
+    seen = 0
+    stack = [(root, 0)]
+    while stack and seen < 5000:
+        d, depth = stack.pop()
+        try:
+            entries = list(d.iterdir())
+        except Exception:
+            continue
+        for p in entries:
+            seen += 1
+            if p.is_dir():
+                if p.name not in _Q_SKIP_DIRS and not p.name.startswith(".") and depth < 6:
+                    stack.append((p, depth + 1))
+                continue
+            m = _Q_FILE_RE.match(p.name)
+            if not m:
+                continue
+            ver = tuple(int(x) for x in m.group("ver").split("."))
+            key = (str(p.parent), m.group("base"))
+            if key not in best or ver > best[key][0]:
+                best[key] = (ver, p)
+    return sorted((v[1] for v in best.values()), key=lambda p: str(p).lower())
+
+
+def _cq_parse(text: str) -> dict[str, Any]:
+    """Parse a Cadrage questions file: questions **Qn. …** with lettered choices (A–D),
+    the recommended letter (« ➡️ Recommandation : B »), and the section (fixed point)."""
+    title = ""
+    section = ""
+    questions: list[dict[str, Any]] = []
+    cur: dict[str, Any] | None = None
+    for raw in text.splitlines():
+        line = raw.strip()
+        if line.startswith("# ") and not title:
+            title = line[2:].strip()
+            continue
+        if line.startswith("## "):
+            section = line[3:].strip()
+            cur = None
+            continue
+        m = _Q_HEAD_RE.match(line)
+        if m:
+            cur = {
+                "id": f"Q{m.group('num')}",
+                "section": section,
+                "text": m.group("text").strip(),
+                "note": m.group("note").strip(),
+                "choices": [],
+                "recommended": None,
+            }
+            questions.append(cur)
+            continue
+        if cur is None:
+            continue
+        m = _Q_CHOICE_RE.match(line)
+        if m:
+            cur["choices"].append({"letter": m.group("letter"), "label": m.group("label").strip()})
+            continue
+        m = _Q_REC_RE.search(line)
+        if m:
+            cur["recommended"] = m.group("letter")
+    return {"title": title, "questions": questions}
+
+
+def _cq_answers_target(root: Path, qfile: Path) -> tuple[Path, str]:
+    """(answers folder, file name pattern without the date) for a Cadrage questions file."""
+    base = _Q_FILE_RE.match(qfile.name).group("base")
+    anc = qfile.parent
+    root_res = root.resolve()
+    while True:
+        if (anc / "0Commun").is_dir():
+            return anc / "0Commun" / "correspondance", "ReponsesCadrage.md"
+        if anc.resolve() == root_res or anc.parent == anc:
+            break
+        anc = anc.parent
+    return qfile.parent, f"{base}Reponses.md"
+
+
+def _cq_cell(s: str) -> str:
+    return " ".join(str(s).split()).replace("|", "\\|")
+
+
+def _cq_read_answers(folder: Path, suffix: str, base: str) -> dict[str, dict[str, str]]:
+    """Latest saved answer per question number, for one questions file."""
+    out: dict[str, dict[str, str]] = {}
+    if not folder.is_dir():
+        return out
+    for p in sorted(folder.glob(f"*{suffix}")):
+        try:
+            lines = p.read_text(encoding="utf-8").splitlines()
+        except Exception:
+            continue
+        for line in lines:
+            if not _Q_ROW_RE.match(line):
+                continue
+            cells = [c.strip() for c in re.split(r"(?<!\\)\|", line.strip().strip("|"))]
+            if len(cells) < 6 or cells[5] != base:
+                continue
+            out[cells[0]] = {"answer": cells[3].replace("\\|", "|"), "date": cells[4], "file": p.name}
+    return out
+
+
+def _cq_clarity(parsed: dict[str, Any], answers: dict[str, dict[str, str]]) -> dict[str, Any]:
+    """Clarity report over the fixed points: a point is clear when every question of its
+    section has an answer; open otherwise. The judgement stays with the agent."""
+    by_section: dict[str, list[str]] = {}
+    for q in parsed["questions"]:
+        by_section.setdefault(q["section"] or "Sans section", []).append(q["id"])
+    report: dict[str, Any] = {}
+    for sec, ids in by_section.items():
+        answered = [i for i in ids if i in answers]
+        report[sec] = {
+            "questions": ids,
+            "answered": answered,
+            "open": [i for i in ids if i not in answers],
+            "status": "clair" if ids and len(answered) == len(ids) else "ouvert",
+        }
+    return {"points": report, "total_questions": len(parsed["questions"]),
+            "answered": sum(1 for q in parsed["questions"] if q["id"] in answers)}
+
+
+@router.get("/projects")
+def list_uqac_projects():
+    projects = _list_projects()
+    out: list[dict[str, Any]] = []
+    for proj in projects:
+        if not _is_uqac(proj):
+            continue
+        root = _project_root(proj)
+        summary: dict[str, Any] = {"id": proj.get("id"), "slug": proj.get("slug"),
+                                   "folder": str(root) if root else None}
+        if root:
+            files = _cq_find_files(root)
+            summary["questions_files"] = [
+                {"path": str(f.relative_to(root.resolve())).replace("\\", "/"),
+                 "version": _Q_FILE_RE.match(f.name).group("ver")}
+                for f in files
+            ]
+            if files:
+                latest = files[-1]
+                parsed = _cq_parse(latest.read_text(encoding="utf-8", errors="replace"))
+                folder, suffix = _cq_answers_target(root, latest)
+                base = _Q_FILE_RE.match(latest.name).group("base")
+                answers = _cq_read_answers(folder, suffix, base)
+                summary["questions"] = len(parsed["questions"])
+                summary["answered"] = _cq_clarity(parsed, answers)["answered"]
+        out.append(summary)
+    return {"projects": out}
+
+
+@router.get("/workspace/{project_id}/cadrage")
+def get_cadrage(project_id: str):
+    proj = _get_project(project_id)
+    if not proj:
+        return JSONResponse({"error": {"code": "not_found", "message": "Project not found"}}, status_code=404)
+    root = _project_root(proj)
+    if not root:
+        return {"files": []}
+    files = _cq_find_files(root)
+    result: list[dict[str, Any]] = []
+    for qf in files:
+        try:
+            parsed = _cq_parse(qf.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+        if not parsed["questions"]:
+            continue
+        folder, suffix = _cq_answers_target(root, qf)
+        base = _Q_FILE_RE.match(qf.name).group("base")
+        answers = _cq_read_answers(folder, suffix, base)
+        result.append({
+            "path": str(qf.relative_to(root.resolve())).replace("\\", "/"),
+            "title": parsed["title"] or qf.name,
+            "questions": parsed["questions"],
+            "answers": answers,
+            "clarity": _cq_clarity(parsed, answers),
+            "answers_folder": str(folder.relative_to(root.resolve())).replace("\\", "/")
+            if folder.resolve().is_relative_to(root.resolve()) else str(folder),
+        })
+    return {"files": result}
+
+
+@router.post("/workspace/{project_id}/cadrage/answer")
+def save_cadrage_answer(project_id: str, body: dict = Body(...)):
+    proj = _get_project(project_id)
+    if not proj:
+        return JSONResponse({"error": {"code": "not_found", "message": "Project not found"}}, status_code=404)
+    root = _project_root(proj)
+    if not root:
+        return JSONResponse({"error": {"code": "no_folder", "message": "Project has no folder"}}, status_code=400)
+    rel = str(body.get("path") or "")
+    qfile = _safe_rel_path(root, rel) if rel else None
+    if not qfile or not qfile.is_file() or not _Q_FILE_RE.match(qfile.name):
+        return JSONResponse({"error": {"code": "bad_path", "message": "Not a Cadrage questions file of this project"}}, status_code=400)
+    parsed = _cq_parse(qfile.read_text(encoding="utf-8"))
+    qid = str(body.get("qid") or "")
+    q = next((x for x in parsed["questions"] if x["id"] == qid), None)
+    if not q:
+        return JSONResponse({"error": {"code": "bad_question", "message": f"Unknown question {qid}"}}, status_code=400)
+    letter = str(body.get("letter") or "").strip().upper()
+    by_letter = {c["letter"]: c["label"] for c in q["choices"]}
+    if letter and letter not in by_letter:
+        return JSONResponse({"error": {"code": "bad_choice", "message": f"Letter {letter} not offered for {qid}"}}, status_code=400)
+    other = str(body.get("other") or "").strip()
+    if len(other) > ANSWER_CHAR_LIMIT:
+        return JSONResponse({"error": {"code": "too_long", "message": f"Autre: {ANSWER_CHAR_LIMIT} characters at most"}}, status_code=400)
+    if not letter and not other:
+        return JSONResponse({"error": {"code": "empty", "message": "Pick a letter or fill Autre"}}, status_code=400)
+    parts = [f"{letter}. {by_letter[letter]}" if letter else ""]
+    if other:
+        parts.append(f"Autre : {other}")
+    answer = " ; ".join(p for p in parts if p)
+
+    folder, suffix = _cq_answers_target(root, qfile)
+    base = _Q_FILE_RE.match(qfile.name).group("base")
+    today = time.strftime("%Y-%m-%d")
+    target = folder / f"{time.strftime('%Y%m%d')}{suffix}"
+    folder.mkdir(parents=True, exist_ok=True)
+    header = (
+        f"# Réponses aux questions Cadrage — {today}\n\n"
+        "Saisies pour les projets UQAC (plugin uqac-project-management). Une ligne par question ; "
+        "la réponse la plus récente compte.\n\n"
+        "| N° | Point | Question | Réponse | Date | Questions |\n"
+        "|---|---|---|---|---|---|\n"
+    )
+    lines = target.read_text(encoding="utf-8").splitlines() if target.exists() else header.rstrip("\n").splitlines()
+    row = "| " + " | ".join([qid, _cq_cell(q["section"]), _cq_cell(q["text"]), _cq_cell(answer), today, _cq_cell(base)]) + " |"
+    kept = []
+    for line in lines:
+        m = _Q_ROW_RE.match(line)
+        if m and f"Q{m.group('num')}" == qid and line.rstrip().endswith(f"| {_cq_cell(base)} |"):
+            continue
+        kept.append(line)
+    kept.append(row)
+    tmp = target.with_suffix(".tmp")
+    tmp.write_text("\n".join(kept) + "\n", encoding="utf-8")
+    tmp.replace(target)
+    return {"ok": True, "qid": qid, "letter": letter, "answer": answer, "date": today,
+            "file": str(target.relative_to(root.resolve())).replace("\\", "/")
+            if target.resolve().is_relative_to(root.resolve()) else str(target)}
+
+
+@router.post("/workspace/{project_id}/cadrage/round")
+def save_cadrage_round(project_id: str, body: dict = Body(...)):
+    """Record a grill round: ≤ 5 questions, each 2–4 lettered choices (A–D), one recommended
+    letter among them. Writes the round into the project's next version questions file."""
+    proj = _get_project(project_id)
+    if not proj:
+        return JSONResponse({"error": {"code": "not_found", "message": "Project not found"}}, status_code=404)
+    root = _project_root(proj)
+    if not root:
+        return JSONResponse({"error": {"code": "no_folder", "message": "Project has no folder"}}, status_code=400)
+    raw = body.get("questions") or []
+    if not isinstance(raw, list):
+        return JSONResponse({"error": {"code": "bad_round", "message": "Questions must be a list"}}, status_code=400)
+    if len(raw) > MAX_QUESTIONS_PER_ROUND:
+        return JSONResponse({"error": {"code": "too_many", "message": f"Round over {MAX_QUESTIONS_PER_ROUND} questions"}}, status_code=400)
+    cleaned: list[dict[str, Any]] = []
+    for item in raw:
+        if not isinstance(item, dict):
+            return JSONResponse({"error": {"code": "bad_round", "message": "Each question must be an object"}}, status_code=400)
+        text = str(item.get("text") or "").strip()
+        if not text:
+            return JSONResponse({"error": {"code": "bad_round", "message": "Question text is required"}}, status_code=400)
+        choices = item.get("choices") or []
+        if not isinstance(choices, list):
+            choices = [choices]
+        letters: list[str] = []
+        for c in choices:
+            if not isinstance(c, dict):
+                return JSONResponse({"error": {"code": "bad_choice", "message": "Each choice must be an object"}}, status_code=400)
+            letter = str(c.get("letter") or "").strip().upper()
+            label = str(c.get("label") or "").strip()
+            if not letter or letter not in LETTERS or not label:
+                return JSONResponse({"error": {"code": "bad_choice", "message": "Choice needs a letter A–D and a label"}}, status_code=400)
+            letters.append(letter)
+        if len(set(letters)) != len(letters):
+            return JSONResponse({"error": {"code": "bad_choice", "message": "Duplicate letter in choices"}}, status_code=400)
+        if len(letters) < MIN_CHOICES or len(letters) > MAX_CHOICES:
+            return JSONResponse({"error": {"code": "bad_choice", "message": f"Question needs {MIN_CHOICES}–{MAX_CHOICES} lettered choices"}}, status_code=400)
+        rec = str(item.get("recommended") or "").strip().upper()
+        if not rec or rec not in letters:
+            return JSONResponse({"error": {"code": "bad_rec", "message": "Recommended letter must be among the choices"}}, status_code=400)
+        cleaned.append({"num": len(cleaned) + 1, "text": text, "choices": choices, "recommended": rec,
+                        "section": str(item.get("section") or "").strip()})
+    # Next version file: increment the version of the latest questions file (or start V0.1).
+    files = _cq_find_files(root)
+    if files:
+        latest = files[-1]
+        ver = tuple(int(x) for x in _Q_FILE_RE.match(latest.name).group("ver").split("."))
+        base = _Q_FILE_RE.match(latest.name).group("base")
+        new_ver = ver + (0, 1) if len(ver) >= 2 else (ver[0] + 1, 0)
+        ver_str = ".".join(str(x) for x in new_ver)
+        target_name = f"{base}CadrageQuestionsV{ver_str}.md"
+    else:
+        target_name = "cadrageQuestionsV0.1.md"
+    target = root / target_name
+    lines: list[str] = [f"# Cadrage — round {len(cleaned)} questions", ""]
+    for q in cleaned:
+        lines.append(f"**Q{q['num']}. {q['text']}**")
+        for c in q["choices"]:
+            lines.append(f"{c['letter']}. {c['label']}")
+        lines.append(f"➡️ Recommandation : {q['recommended']}")
+        lines.append("")
+    tmp = target.with_suffix(".tmp")
+    tmp.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    tmp.replace(target)
+    return {"ok": True, "file": str(target.relative_to(root.resolve())).replace("\\", "/"),
+            "questions": len(cleaned)}
