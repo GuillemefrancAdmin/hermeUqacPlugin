@@ -4,7 +4,7 @@ Read this first if you are a coding agent working in this repository.
 
 ## What this project is
 
-The owner's customisations of **Hermes Agent** (Nous Research's desktop AI agent, Windows Store build), kept under version control and installable on other PCs. The installed Hermes is under `C:\Program Files\WindowsApps\...` (read-only, replaced by every app update). A copy of the Hermes source, with its history, is in `hermes-agent/` (git subtree of NousResearch/hermes-agent at the installed release tag): read it to learn APIs, and edit or build it only for changes a plugin, skill, profile or setting cannot make. Hermes runs the skills and plugins of this repository directly, through folder links from its home (`%LOCALAPPDATA%\hermes`).
+The owner's customisations of **Hermes Agent** (Nous Research's desktop AI agent, Windows Store build), kept under version control and installable on other PCs. The installed Hermes is under `C:\Program Files\WindowsApps\...` (read-only, replaced by every app update). Hermes runs the skills and plugins of this repository directly, through folder links from its home (`%LOCALAPPDATA%\hermes`).
 
 What the customisations do, in one line each:
 
@@ -41,7 +41,7 @@ Project-wide constraints are also in `openspec/config.yaml` (`context:`).
 ## How to make a change
 
 1. Behaviour change → start an OpenSpec change (`/openspec-propose "<idea>"` or `openspec new change <name>`); fix-only edits may skip it.
-2. Edit files **in this repository only**. Never edit Hermes's installed code or the copies under `%LOCALAPPDATA%\hermes` (except through the scripts). Edits to `hermes-agent/` carry a `local patch <yyyy-MM-dd>` comment.
+2. Edit files **in this repository only**. Never edit Hermes's installed code or the copies under `%LOCALAPPDATA%\hermes` (except through the scripts).
 3. Check syntax: `node --check` (copy `.js` to `.mjs` first), Python `ast.parse`, PowerShell parser.
 4. Deploy and verify as `hermes-deployment` says (gateway restart only when no Kanban card is running, unless the user says otherwise).
 5. Commit only your files, scan for secrets, push to `origin main`. Archive the OpenSpec change.
@@ -65,7 +65,6 @@ hermes -p default gateway restart                        # refuses while session
 .\scripts\Deploy-HermesCustom.ps1                        # copy both SOUL.md files and the Projects Hub page
 openspec list --specs; openspec validate --specs --strict
 git subtree pull --prefix=plugins/projects-hub https://github.com/Efendiminati/hermes-projects-hub main
-git subtree pull --prefix=hermes-agent https://github.com/NousResearch/hermes-agent.git <tag>   # new Hermes release
 ```
 
-Logs: `%LOCALAPPDATA%\hermes\logs\agent.log`, `errors.log`. Hermes source: `hermes-agent/` in this repository (the installed copy, read-only, is the second folder of `hermeUqacPlugin.code-workspace`).
+Logs: `%LOCALAPPDATA%\hermes\logs\agent.log`, `errors.log`. The installed Hermes copy is read-only and lives under `C:\Program Files\WindowsApps\...`.
