@@ -1,7 +1,7 @@
 # uqac-project-management Specification
 
 ## Purpose
-TBD - created by archiving change add-uqac-management-plugin. Update Purpose after archive.
+Defines the Cadrage (grill interview) management for UQAC projects: the uqac-project-management plugin stores and reports Cadrage state  14 questions with lettered choices (A 13D), saved answers, and a clarity report over the fixed points  14 under the kickoff grill rules (rounds of at most 5 numbered French questions, 2 to 4 lettered choices each, one recommended letter). The clarity judgement (vague answers, contradictions) stays with the agent; the plugin stores and reports state, it does not decide clarity. Any coding agent in this repository must keep the plugin's routes and input checks aligned with this spec.
 
 ## Requirements
 
