@@ -33,7 +33,8 @@ SECTION_ID = "sec-uqac"  # stable, so every run and every machine files the agen
 
 USAGE = (
     "Usage: /uqac <init|cadrage|status|help>\n"
-    "  init                 The UQAC setup menu: the agents and plugins, numbered. Installs nothing.\n"
+    "  init                 Asks Yes / No for each missing agent and plugin. Where no buttons can be\n"
+    "                       shown, prints the numbered menu instead (it installs nothing).\n"
     "  init <n> [<n> ...]   Approve those items of the menu (numbers or names).\n"
     "  init all             Approve every item marked ☐.\n"
     "                       An agent is installed or updated (a fresh install copies this agent's model,\n"
@@ -478,17 +479,45 @@ def _finish(done: list[str]) -> str:
     tail = (_menu_text(items) if any(todo for _k, _n, todo in items) else
             "Everything is installed and on. Restart Hermes Desktop so the agents load their plugins, "
             "then open Agents → uqac, start a chat and type /uqac cadrage.")
-    return "\n\n".join([*done, tail])
+    return "\n".join(done) + ("\n\n" if done else "") + tail
 
 
-def init(args: str = "") -> str:
-    """``/uqac init``: the numbered menu; installs nothing.
+def _ask_each(ask) -> str | None:
+    """Ask Yes / No for each item marked ☐, with Hermes's choice buttons (``ctx.ask_choice``):
+    agents first, then plugins (so a new agent gets them too). None when no button could be shown."""
+    done: list[str] = []
+    asked = False
+    for phase in ("agent", "plugin"):
+        for number, (kind, name, todo) in enumerate(_menu_items(), 1):
+            if kind != phase or not todo:
+                continue
+            answer = ask(f"UQAC setup, item {number}: {kind} « {name} » — {todo}. Approve?",
+                         [{"value": "yes", "label": "Yes"}, {"value": "no", "label": "No"}])
+            if answer is None:
+                if not asked:
+                    return None  # nothing can show buttons here: the caller shows the text menu
+                done.append("Stopped: the remaining items were not asked.")
+                return _finish(done)
+            asked = True
+            done.append(_approve(kind, name) if answer == "yes" else f"– {number}. {kind} {name}: skipped.")
+    if not asked:
+        return None
+    return _finish(done)
+
+
+def init(args: str = "", ask=None) -> str:
+    """``/uqac init``: Yes / No buttons for each pending item when the chat can show them, else the
+    numbered menu (installs nothing).
     ``/uqac init <number or name> ...`` or ``/uqac init all``: the user's approval of those items."""
     words = [w.strip(",") for w in args.split() if w.strip(",")]
     if words and words[0].lower() == "confirm":  # the older form, /uqac init confirm <name>
         words = words[1:]
     items = _menu_items()
     if not words:
+        if ask is not None and any(todo for _k, _n, todo in items):
+            result = _ask_each(ask)
+            if result is not None:
+                return result
         return _menu_text(items)
     if [w.lower() for w in words] == ["all"]:
         return _finish(_approve_all())
@@ -561,11 +590,11 @@ def cadrage(project: str, inject, session_key: str) -> str:
     return "Cadrage started."
 
 
-def run(raw_args: str, *, inject=None, session_key: str = "") -> str:
+def run(raw_args: str, *, inject=None, session_key: str = "", ask=None) -> str:
     action, _, rest = (raw_args or "").strip().partition(" ")
     action, rest = action.lower(), rest.strip()
     if action == "init":
-        return init(rest)
+        return init(rest, ask=ask)
     if action == "status":
         return status()
     if action == "cadrage":
@@ -582,7 +611,8 @@ def make_chat_command(ctx):
     def chat_command(raw_args: str, *, platform: str = "", session_key: str = "", **_: Any) -> str:
         if (platform or "").lower() not in LOCAL_PLATFORMS:
             return "/uqac only works in a chat on this computer (Hermes Desktop, CLI or TUI)."
-        return run(raw_args, inject=getattr(ctx, "inject_message", None), session_key=session_key)
+        return run(raw_args, inject=getattr(ctx, "inject_message", None), session_key=session_key,
+                   ask=getattr(ctx, "ask_choice", None))
     return chat_command
 
 

@@ -6,8 +6,9 @@ The dashboard API is served from ``dashboard/manifest.json`` and ``dashboard/plu
 - ``/uqac init|cadrage|status|help`` in a chat on this computer;
 - ``hermes uqac init|status`` in a terminal.
 
-``init`` shows a numbered menu and installs nothing: each item needs the user's approval
-(``/uqac init <numbers>`` or ``/uqac init all``; in a terminal, a yes/no prompt per item).
+``init`` asks Yes / No for each missing agent and plugin (``ctx.ask_choice`` buttons; a yes/no prompt
+in a terminal). Where no buttons can be shown it prints a numbered menu, approved with
+``/uqac init <numbers>`` or ``/uqac init all``. Nothing is installed without the user's yes.
 """
 
 from . import uqac_agent
