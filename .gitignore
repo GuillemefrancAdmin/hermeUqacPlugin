@@ -1,0 +1,42 @@
+# Credentials & secrets — NEVER commit
+auth.json
+.env
+.env.*
+*.lock
+
+# Runtime databases & state
+*.db
+*.db-shm
+*.db-wal
+gateway.pid
+gateway_state.json
+processes.json
+active_profile
+.update_check
+
+# User data
+memories/
+sessions/
+logs/
+plans/
+workspace/
+home/
+plugins/
+plugin-data/
+
+# Caches & generated artifacts
+*_cache/
+cache/
+checkpoints/
+sandboxes/
+backups/
+errors.log
+.hermes_history
+
+# Local overrides
+local/
+
+# Scheduler and skills runtime state
+cron/*
+!cron/jobs.json
+skills/.*
