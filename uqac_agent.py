@@ -43,6 +43,7 @@ USAGE = (
     "                       installs what you approve.\n"
     "  init text            The same questions typed in the chat; answer /uqac init yes or /uqac init no.\n"
     "  init <n> … | init all  Approve items by number, or every missing item, without questions.\n"
+    "  init restart         Restart Hermes Desktop and turn on the UQAC plugins' panes (left pane).\n"
     "                       An agent is installed with this agent's model, provider and key; a plugin is\n"
     "                       installed, or turned on, in every agent that lacks it.\n"
     "  cadrage [projet]     Start the Cadrage of a UQAC project, in a chat with a UQAC agent.\n"
@@ -503,19 +504,107 @@ def _install_plugin(plugin: str, sources: dict[str, str]) -> str:
 
 
 def _desktop_halves() -> list[str]:
-    """The required plugins that ship a Desktop pane (a ``desktop/`` folder). Hermes Desktop keeps each pane's
-    on/off in the app itself, off by default, and lets no plugin change it: the user turns it on in Hermes
-    Market (the plugin's switch)."""
-    root = _root_home() / "plugins"
-    return [n for n in all_required_plugins() if n != PLUGIN_NAME and (root / n / "desktop").is_dir()]
+    """The required plugins whose Desktop pane is on disk (``desktop-plugins/<name>``, a package's desktop half).
+    Hermes Desktop keeps each pane's on/off in the app's own storage, off by default, and lets no plugin
+    change it while the app runs: `/uqac init restart` closes the app, turns them on, and starts it again."""
+    root = _root_home() / "desktop-plugins"
+    return [n for n in all_required_plugins() if n != PLUGIN_NAME and (root / n / "plugin.js").is_file()]
 
 
-def _desktop_hint() -> str:
-    names = _desktop_halves()
-    if not names:
-        return ""
-    return (f" Then, in Hermes Market (Installed), turn on the switch of {', '.join(names)}: their Desktop "
-            "pane is off until you do, and Hermes lets no plugin turn it on for you.")
+PANES_DIR = Path(__file__).resolve().parent / "desktop_panes"
+_DECISIONS_KEY = b"hermes.desktop.pluginDecisions.v2"
+
+
+def _desktop_app() -> dict[str, Path | str] | None:
+    """Hermes Desktop on this computer (Windows): its executable, its app id and its storage; None elsewhere."""
+    if os.name != "nt":
+        return None
+    script = ("$p = Get-AppxPackage NousResearchInc.HermesAgent | Select-Object -First 1; if ($p) { "
+              "$m = [xml](Get-Content (Join-Path $p.InstallLocation 'AppxManifest.xml')); "
+              "$p.InstallLocation; $p.PackageFamilyName; @($m.Package.Applications.Application)[0].Id }")
+    try:
+        out = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script],
+                             capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL).stdout
+    except Exception:
+        return None
+    lines = [ln.strip() for ln in out.splitlines() if ln.strip()]
+    if len(lines) < 3:
+        return None
+    exe = Path(lines[0]) / "app" / "Hermes Agent.exe"
+    storages = [Path(os.environ.get("APPDATA", "")) / "Hermes" / "Local Storage" / "leveldb",
+                Path(os.environ.get("LOCALAPPDATA", "")) / "Packages" / lines[1] / "LocalCache" / "Roaming"
+                / "Hermes" / "Local Storage" / "leveldb"]
+    storage = next((d for d in storages if (d / "CURRENT").is_file()), None)
+    if not exe.is_file() or storage is None:
+        return None
+    return {"exe": exe, "app_id": f"{lines[1]}!{lines[2]}", "storage": storage}
+
+
+def _panes_on(storage: Path) -> set[str]:
+    """The panes the app's storage last saved as on: a read-only look at its files (the app keeps them
+    locked). A miss only means /uqac init offers the restart again."""
+    import json
+    import re
+    found: dict[str, bool] = {}
+    files = sorted([*storage.glob("*.ldb"), *storage.glob("*.log")], key=lambda f: f.stat().st_mtime)
+    for f in files:
+        try:
+            data = f.read_bytes()
+        except OSError:
+            continue
+        for m in re.finditer(re.escape(_DECISIONS_KEY) + rb"[\x00-\x7f]{0,4}?\x01(\{[^\x00-\x1f]*?\})", data):
+            try:
+                found = json.loads(m.group(1).decode("latin-1"))
+            except ValueError:
+                continue
+    return {k for k, v in found.items() if v is True}
+
+
+def _panes_off() -> list[str]:
+    halves = _desktop_halves()
+    if not halves:
+        return []
+    app = _desktop_app()
+    if app is None:
+        return []
+    on = _panes_on(app["storage"])
+    return [n for n in halves if n not in on]
+
+
+def _restart_desktop() -> str:
+    """Start the helper that closes Hermes Desktop, turns on the UQAC plugins' panes, and starts the app again.
+    It runs outside the app (a WMI-created process), with the app's own executable as Node."""
+    app = _desktop_app()
+    if app is None:
+        return "✗ Hermes Desktop was not found on this computer: restart it yourself."
+    panes = _desktop_halves()
+    log_file = _root_home() / "logs" / "uqac-restart.log"
+    quote = lambda v: '"' + str(v) + '"'
+    inner = " ".join([quote(app["exe"]), quote(PANES_DIR / "restart.cjs"), "--storage", quote(app["storage"]),
+                      "--app", quote(app["app_id"]), "--log", quote(log_file), *panes])
+    command = f'cmd.exe /d /s /c "set ELECTRON_RUN_AS_NODE=1&& {inner}"'
+    script = ("$si = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ShowWindow=[uint16]0}; "
+              "$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create "
+              "-Arguments @{CommandLine=$env:UQAC_RESTART; ProcessStartupInformation=$si}; $r.ReturnValue")
+    env = {**os.environ, "UQAC_RESTART": command}
+    try:
+        out = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script], env=env,
+                             capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
+    except Exception as exc:
+        return f"✗ Could not restart Hermes Desktop: {exc}"
+    if out.stdout.strip() != "0":
+        log.warning("uqac restart: %s %s", out.stdout.strip(), _tail(out.stderr, 4))
+        return "✗ Could not restart Hermes Desktop: restart it yourself."
+    names = ", ".join(panes)
+    return ("✓ Hermes Desktop closes in about 5 seconds and opens again"
+            + (f", with {names} in the left pane." if panes else "."))
+
+
+def _restart_question() -> str:
+    panes = _desktop_halves()
+    return ("Restart Hermes Desktop now? It loads the new plugins"
+            + (f" and shows {', '.join(panes)} in the left pane" if panes else "")
+            + ". The app closes and opens again in a few seconds.")
 
 
 def _uqac_plugin_gaps() -> list[HermesAgent]:
@@ -603,8 +692,9 @@ def _next_question(session_key: str) -> str:
     if any(todo for _k, _n, todo in items):
         left = ", ".join(n for _k, n, todo in items if todo)
         return f"No more questions. Not installed (you answered no): {left}. Type /uqac init to be asked again."
-    return ("✓ Everything is installed and on. Restart Hermes Desktop so the agents load their plugins."
-            + _desktop_hint() + " Then open Agents → uqac, start a chat and type /uqac cadrage.")
+    return ("✓ Everything is installed and on. Type /uqac init restart to restart Hermes Desktop: it loads the "
+            "plugins and shows their panes in the left pane. Then open Agents → uqac, start a chat and type "
+            "/uqac cadrage.")
 
 
 def _current_item(session_key: str) -> tuple[str, str, str] | None:
@@ -683,6 +773,8 @@ def setup_tool(args: dict | None = None, **_: Any) -> str:
         head = (f"Done without asking (the UQAC plugin is on by default in every agent):\n{done}\n\n"
                 if done else "")
         if not pending:
+            if _panes_off():
+                return head + "Everything is installed and on." + _restart_step()
             return head + "Everything is installed and on. Tell the user; there is nothing to ask."
         batches = [pending[i:i + CLARIFY_MAX] for i in range(0, len(pending), CLARIFY_MAX)]
         forms = []
@@ -697,8 +789,10 @@ def setup_tool(args: dict | None = None, **_: Any) -> str:
                 "names answered Yes]}. Never include an item the user did not answer Yes to. If every answer is "
                 "No, or the user cancels, install nothing. Finally show the user the install results as they are"
                 + (", after the lines done without asking." if done else "."))
+    if action == "restart":
+        return _restart_desktop()
     if action != "install":
-        return "Unknown action. Use « list » or « install »."
+        return "Unknown action. Use « list », « install » or « restart »."
     wanted = [str(n) for n in (args.get("items") or [])]
     names = {n for _k, n, _t in pending}
     refused = [n for n in wanted if n not in names]
@@ -714,21 +808,33 @@ def setup_tool(args: dict | None = None, **_: Any) -> str:
                 current = next((t for k, n, t in _menu_items() if n == name), None)
                 results.append(_approve(kind, name) if current else f"✓ {kind} {name} — already done")
     left = [n for _k, n, t in _menu_items() if t]
-    tail = ("Everything is installed and on. Tell the user to restart Hermes Desktop so the agents load "
-            "their plugins." + _desktop_hint().replace(" Then, in", " Tell the user too: then, in")
+    tail = ("Everything is installed and on." + (_restart_step() if _desktop_app() else
+            " Tell the user to restart Hermes Desktop so the agents load their plugins.")
             if not left else f"Still missing: {', '.join(left)}.")
     return "\n".join(results) + "\n\n" + tail
+
+
+_RESTART_STEP_TEXT = (
+    " Next, after showing the results, ask the user with ONE `clarify` call, one question: « {question} » "
+    "with exactly the choices [\"Yes\", \"No\"]. If Yes, call `uqac_setup` with {{\"action\": \"restart\"}} "
+    "and show its answer; if No, tell the user to type /uqac init restart later."
+)
+
+
+def _restart_step() -> str:
+    return _RESTART_STEP_TEXT.format(question=_restart_question())
 
 
 SETUP_TOOL_SCHEMA = {
     "name": SETUP_TOOL,
     "description": ("UQAC setup, started by /uqac init. action « list »: the missing UQAC agents and plugins, "
                     "with how to ask the user about them. action « install »: install the items the user "
-                    "answered Yes to (only missing UQAC items are accepted)."),
+                    "answered Yes to (only missing UQAC items are accepted). action « restart »: only after the user "
+                    "answered Yes to restarting Hermes Desktop."),
     "parameters": {
         "type": "object",
         "properties": {
-            "action": {"type": "string", "enum": ["list", "install"]},
+            "action": {"type": "string", "enum": ["list", "install", "restart"]},
             "items": {"type": "array", "items": {"type": "string"},
                       "description": "For install: the item names the user answered Yes to."},
         },
@@ -747,12 +853,14 @@ def init(args: str = "", session_key: str = "", ctx=None) -> str:
     items = _menu_items()
     if words and words[0].lower() == "allow":  # the older form: the permission is now given by /uqac init
         words = []
+    if [w.lower() for w in words] == ["restart"]:
+        return _restart_desktop()
     if words and words[0].lower() == "text":
         words = []
         ctx = None  # typed questions instead of the agent's buttons
     if not words:
         _SKIPPED[session_key] = set()  # a new round: ask about everything again
-        if ctx is not None and (any(todo for _k, _n, todo in items) or _uqac_plugin_gaps()):
+        if ctx is not None and (any(todo for _k, _n, todo in items) or _uqac_plugin_gaps() or _panes_off()):
             if not _agent_may_start_replies(_current_home()):
                 # Typing /uqac init is the user's request for this reply: record the permission Hermes needs
                 # for it (plugins.entries.<plugin>.allow_gateway_injection) in this agent's config.
@@ -814,6 +922,14 @@ def _interactive_init() -> None:
             except EOFError:
                 answer = ""
             print(_approve(kind, name) if answer in ("y", "yes", "o", "oui") else "Skipped.")
+    if not any(t for _k, _n, t in _menu_items()) and _panes_off():
+        try:
+            answer = input("\n" + _restart_question() + " [y/N] ").strip().lower()
+        except EOFError:
+            answer = ""
+        if answer in ("y", "yes", "o", "oui"):
+            print(_restart_desktop())
+            return
     print("\n" + _next_question("terminal"))
 
 

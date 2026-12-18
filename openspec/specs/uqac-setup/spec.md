@@ -99,9 +99,28 @@ When every item is done, the setup SHALL tell the user to restart Hermes Desktop
 - **WHEN** the last pending item is installed
 - **THEN** the result ends with the restart reminder
 
-### Requirement: Desktop panes are turned on by the user
-A required plugin that ships a Desktop pane (a `desktop/` folder) has two halves. `/uqac init` turns on the agent half (`plugins.enabled`). Hermes Desktop keeps the pane's on/off in the app itself, off by default, and lets no plugin change it. When every item is done, the setup SHALL therefore name these plugins and tell the user to turn on their switch in Hermes Market. Until then, the Market shows them as Off.
+### Requirement: Restart with the plugin panes on
+A required plugin that ships a Desktop pane (`desktop-plugins/<name>`) has an agent half, which `/uqac init` turns on, and a pane. Hermes Desktop keeps the pane's on/off in its own storage, off by default and locked while the app runs, and no plugin API changes it. When the setup is done and a pane is off, `/uqac init` SHALL offer to restart Hermes Desktop with the panes turned on.
 
-#### Scenario: Plugins with a Desktop pane
-- **WHEN** the setup finishes and `kanban-empowered`, `memory-wiki`, `projects-hub` and `sourcebook` ship a Desktop pane
-- **THEN** the final message asks the user to turn on those four switches in Hermes Market (Installed)
+#### Scenario: Setup finished in the agent flow
+- **WHEN** the last pending item is installed and a pane is still off
+- **THEN** the agent asks one more Yes / No question, « Restart Hermes Desktop now? », and on Yes calls `uqac_setup` with `{"action": "restart"}`; the app reopens with the panes in the left pane
+
+#### Scenario: Only the panes are off
+- **WHEN** everything is installed but a required plugin's pane is off, and the user types `/uqac init`
+- **THEN** the setup turn starts and asks only the restart question
+
+#### Scenario: Typed or terminal flow
+- **WHEN** the user types `/uqac init restart`, or answers y to the restart question of `hermes uqac init`
+- **THEN** the same helper runs
+
+#### Scenario: Not Windows, or Hermes Desktop not found
+- **WHEN** the app cannot be found
+- **THEN** no restart is offered, and the user is told to restart Hermes Desktop themselves
+
+### Requirement: Restart helper
+On Yes, the plugin SHALL start a helper outside the app's process tree (a WMI-created process), run by the app's own executable as Node (`ELECTRON_RUN_AS_NODE=1`), so no Node install is needed. The helper SHALL wait about 5 seconds, close Hermes Desktop, set the required plugins' panes to on in the app storage (`hermes.desktop.pluginDecisions.v2`, other choices kept), start the app again, and log each step to `logs/uqac-restart.log`.
+
+#### Scenario: Pane turned off by the user earlier
+- **WHEN** the user had turned `sourcebook`'s pane off and approves the restart
+- **THEN** the helper sets it on again and keeps every other saved choice
