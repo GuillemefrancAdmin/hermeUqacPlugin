@@ -11,9 +11,8 @@ Install the plugin in your default agent:
 hermes plugins install GuillemefrancAdmin/hermeUqacPlugin --enable
 ```
 
-Then, in a Hermes chat: `/uqac init`. It asks about this agent, then about each plugin it needs, with Yes / No buttons;
-its reply keeps every question, answer and result in the chat. Where buttons cannot be shown, answer the question in
-the chat with `/uqac init yes` or `/uqac init no`. Approving the agent installs it from
+Then, in a Hermes chat: `/uqac init`. It asks in the chat about this agent, then about each plugin it needs; answer
+each question with `/uqac init yes` or `/uqac init no`. Each answer's reply shows the result and the next question. Approving the agent installs it from
 the plugin's `agents/uqac/` folder, copies your model and provider to it and files it into a **uqac** section of the
 Agents list. In a terminal, `hermes uqac init` asks yes/no for each item.
 
@@ -26,7 +25,7 @@ All commands are under `/uqac`:
 
 | Command | What it does |
 |---|---|
-| `/uqac init` | Asks Yes / No about this agent and each plugin it needs; nothing installs without a yes. |
+| `/uqac init` | Asks in the chat about this agent and each plugin it needs. Installs nothing. |
 | `/uqac init yes` / `no` | Answer the question: yes installs it, no skips it. |
 | `/uqac init <n> …` / `/uqac init all` | Approve those items, or every item marked ☐. |
 | `/uqac cadrage [projet]` | Start a project's Cadrage, in a chat with this agent. |
