@@ -4,6 +4,20 @@ A Hermes plugin that manages the **Cadrage** (grill interview) of UQAC projects,
 kickoff grill rules: rounds of at most 5 numbered French questions, each with 2 to 4 lettered
 choices (A–D) and one recommended letter, asking until the fixed points are all clear.
 
+## Required plugins
+
+Install and enable these plugins before this one (Hermes Market, or `hermes plugins install <name>`):
+
+| Plugin | Minimum version |
+|---|---|
+| `kanban-empowered` | 0.5.0 |
+| `projects-hub` | 1.1.1 |
+| `memory-wiki` | 1.1.4 |
+| `sourcebook` | 0.1.2 |
+
+They are declared in `plugin.yaml` under `requires_plugins`. Hermes does not install them for you: when one
+is missing it logs a warning and still loads this plugin, after the required ones.
+
 ## Routes (mounted at `/api/plugins/uqac-project-management/`)
 
 | Route | What it does |

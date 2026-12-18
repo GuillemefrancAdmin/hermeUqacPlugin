@@ -6,4 +6,14 @@ description: Cadrage management for UQAC projects under the grill rules — roun
 author: hermeUqacPlugin
 license: MIT
 kind: standalone
-manifest_version: 1
+manifest_version: 2
+api_version: 1
+requires_plugins:
+  - id: kanban-empowered
+    version_range: ">=0.5.0"
+  - id: projects-hub
+    version_range: ">=1.1.1"
+  - id: memory-wiki
+    version_range: ">=1.1.4"
+  - id: sourcebook
+    version_range: ">=0.1.2"
