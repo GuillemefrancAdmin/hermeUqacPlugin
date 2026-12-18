@@ -11,8 +11,10 @@ Each agent is a Hermes agent distribution in ``agents/<folder>/`` (``distributio
 from __future__ import annotations
 
 import os
+import contextvars
 import subprocess
 import sys
+import threading
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
@@ -110,8 +112,9 @@ def _tail(text: str, lines: int = 12) -> str:
 # --- Progress shown while /uqac init works -------------------------------------------------------
 
 class _Progress:
-    """Progress lines in a terminal (``hermes uqac init``). In a chat, results go in the command's reply
-    instead. Display only: a failure to show it never stops an install."""
+    """Progress of /uqac init: one notification edited in place (``ctx.post_message``) while the Yes / No
+    buttons run in the background, or plain lines in a terminal. Display only: a failure to show it never
+    stops an install."""
 
     def __init__(self, post: Callable[[str], Any] | None = None, echo: bool = False):
         self._post, self._echo = post, echo
@@ -143,9 +146,11 @@ class _Progress:
         self._done.extend(ln for ln in result.splitlines() if ln[:1] in ("✓", "✗", "–"))
         self._render(None)
 
-    def close(self) -> None:
-        if self._handle is not None and not self._echo:
-            self._render(None, head=f"UQAC setup — finished ({len(self._done)} step(s)). Summary below.")
+    def close(self, head: str | None = None) -> None:
+        if self._echo:
+            return
+        if head is not None or self._handle is not None:
+            self._render(None, head=head or f"UQAC setup — finished ({len(self._done)} step(s)).")
 
 
 _PROGRESS: ContextVar[_Progress | None] = ContextVar("uqac_progress", default=None)
@@ -579,7 +584,79 @@ def _finish(done: list[str], session_key: str = "") -> str:
     return "\n".join(done) + ("\n\n" if done else "") + _next_question(session_key)
 
 
-def init(args: str = "", session_key: str = "") -> str:
+# Chats where Yes / No buttons are being asked right now (the questions run in the background).
+_BUTTON_ROUNDS: set[str] = set()
+_BUTTON_LOCK = threading.Lock()
+
+
+def _button_round(ask, session_key: str) -> str:
+    """Ask Yes / No (``ctx.ask_choice``) for each missing item, agents first, installing after each Yes.
+    Runs on a background thread, so the chat command has already returned: Hermes Desktop closes its
+    connection when a command blocks for more than 60 s. Returns the closing line of the notification."""
+    asked: set[str] = set()
+    while True:
+        item = next(((k, n, t) for k, n, t in _menu_items() if t and n not in asked), None)
+        if item is None:
+            break
+        kind, name, todo = item
+        answer = ask(f"UQAC setup: {kind} « {name} » — {todo}. Approve?",
+                     [{"value": "yes", "label": "Yes"}, {"value": "no", "label": "No"}])
+        if answer is None:
+            if not asked:
+                return ("UQAC setup — no Yes / No buttons could be shown here. "
+                        "Answer in the chat instead: /uqac init yes   or   /uqac init no")
+            _report(f"– {kind} « {name} »: no answer, the questions stopped here.")
+            break
+        asked.add(name)
+        if answer == "yes":
+            _approve(kind, name)
+        else:
+            _SKIPPED.setdefault(session_key, set()).add(name)
+            _report(f"– {kind} « {name} »: not installed (you answered No).")
+    if any(todo for _k, _n, todo in _menu_items()):
+        return "UQAC setup — finished. Some items are still missing: type /uqac init to see them."
+    return ("UQAC setup — finished: everything is installed and on. Restart Hermes Desktop, then open "
+            "Agents → uqac and type /uqac cadrage.")
+
+
+def _start_button_round(ctx, session_key: str) -> str | None:
+    """Start the Yes / No buttons in the background and return the chat reply at once; None when this
+    chat cannot ask with buttons (the caller asks in text)."""
+    ask = getattr(ctx, "ask_choice", None)
+    if ask is None:
+        return None
+    with _BUTTON_LOCK:
+        if session_key in _BUTTON_ROUNDS:
+            return "UQAC setup is already asking its questions in this chat: answer the Yes / No buttons."
+        _BUTTON_ROUNDS.add(session_key)
+    snapshot = contextvars.copy_context()  # keeps this chat's session and its button asker
+    progress = _Progress(getattr(ctx, "post_message", None))
+
+    def worker() -> None:
+        closing = None
+        try:
+            _PROGRESS.set(progress)
+            closing = _button_round(ask, session_key)
+        except Exception as exc:  # never die silently: say so in the notification
+            closing = f"UQAC setup — stopped by an error: {exc}"
+        finally:
+            with _BUTTON_LOCK:
+                _BUTTON_ROUNDS.discard(session_key)
+            progress.close(head=closing)
+
+    try:
+        threading.Thread(target=snapshot.run, args=(worker,), daemon=True, name="uqac-init").start()
+    except Exception:
+        with _BUTTON_LOCK:
+            _BUTTON_ROUNDS.discard(session_key)
+        return None
+    return ("UQAC setup — nothing is installed until you answer Yes.\n"
+            + "\n".join(_status_lines(_menu_items())) + "\n\n"
+            "The questions open now as Yes / No buttons, one at a time. Each install's progress and result "
+            "show in a notification, updated in place.")
+
+
+def init(args: str = "", session_key: str = "", ctx=None) -> str:
     """``/uqac init``: the status list and the first question; installs nothing.
     ``/uqac init yes`` / ``/uqac init no``: the answer to the question just asked in this chat.
     ``/uqac init <number or name> ...`` or ``/uqac init all``: approve those items directly."""
@@ -587,8 +664,14 @@ def init(args: str = "", session_key: str = "") -> str:
     if words and words[0].lower() == "confirm":  # the older form, /uqac init confirm <name>
         words = words[1:]
     items = _menu_items()
+    if session_key in _BUTTON_ROUNDS:
+        return "UQAC setup is asking its questions with Yes / No buttons in this chat: answer them there."
     if not words:
         _SKIPPED[session_key] = set()  # a new round: ask about everything again
+        if ctx is not None and any(todo for _k, _n, todo in items):
+            reply = _start_button_round(ctx, session_key)
+            if reply is not None:
+                return reply
         return ("UQAC setup — nothing is installed until you answer yes.\n"
                 + "\n".join(_status_lines(items)) + "\n\n" + _next_question(session_key))
     answer = words[0].lower()
@@ -672,11 +755,11 @@ def cadrage(project: str, inject, session_key: str) -> str:
     return "Cadrage started."
 
 
-def run(raw_args: str, *, inject=None, session_key: str = "") -> str:
+def run(raw_args: str, *, inject=None, session_key: str = "", ctx=None) -> str:
     action, _, rest = (raw_args or "").strip().partition(" ")
     action, rest = action.lower(), rest.strip()
     if action == "init":
-        return init(rest, session_key=session_key)
+        return init(rest, session_key=session_key, ctx=ctx)
     if action == "status":
         return status()
     if action == "cadrage":
@@ -693,10 +776,9 @@ def make_chat_command(ctx):
     def chat_command(raw_args: str, *, platform: str = "", session_key: str = "", **_: Any) -> str:
         if (platform or "").lower() not in LOCAL_PLATFORMS:
             return "/uqac only works in a chat on this computer (Hermes Desktop, CLI or TUI)."
-        # Questions are asked in the chat and answered with /uqac init yes|no, one short command each.
-        # Not ctx.ask_choice: Hermes Desktop closes its connection when a command blocks for more than
-        # 60 s (ws "dispatch lane stalled"), and a command waiting for a click does exactly that.
-        return run(raw_args, inject=getattr(ctx, "inject_message", None), session_key=session_key)
+        # /uqac init asks with Yes / No buttons on a background thread, so this command returns at once:
+        # Hermes Desktop closes its connection when a command blocks for more than 60 s.
+        return run(raw_args, inject=getattr(ctx, "inject_message", None), session_key=session_key, ctx=ctx)
     return chat_command
 
 

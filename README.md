@@ -24,8 +24,8 @@ Every UQAC command is under `/uqac`. Each runs only when you type it.
 
 | Command | Where | What it does |
 |---|---|---|
-| `/uqac init` | any chat on this computer | **Installs nothing.** Replies in the chat with the state of each bundled agent ([`agents/`](agents/)) and each UQAC plugin in every agent of this Hermes (the default agent included), then asks about the first missing item: what approving it would do, and how to answer. |
-| `/uqac init yes` / `/uqac init no` | the same chat | Your answer, which stays in the chat under the question. **Yes** installs it: an agent is installed or updated from `agents/` (a fresh install copies the current agent's model, provider and provider key, `key_env`, copied file to file, never shown; files the agent into a **uqac** section of Hermes Desktop's Agents list; lets `/uqac cadrage` start a turn there); a plugin is installed with its Python packages, or turned on, in every agent that lacks it. **No** skips it until the next `/uqac init`. The reply shows the result, then the next question. Questions, answers and results all stay in the chat: no pop-up. |
+| `/uqac init` | any chat on this computer | Replies at once with the state of each bundled agent ([`agents/`](agents/)) and each UQAC plugin in every agent of this Hermes (the default agent included), then asks about each missing item, agents first, with **Yes / No buttons** (`ctx.ask_choice`). The buttons run in the background, so the chat stays usable. Each Yes installs that item; progress and results show in one notification, updated in place (`ctx.post_message`). Where no buttons can be shown, the question is asked in the chat as text instead. |
+| `/uqac init yes` / `/uqac init no` | the same chat | The text answer, where no buttons can be shown, which stays in the chat under the question. **Yes** installs it: an agent is installed or updated from `agents/` (a fresh install copies the current agent's model, provider and provider key, `key_env`, copied file to file, never shown; files the agent into a **uqac** section of Hermes Desktop's Agents list; lets `/uqac cadrage` start a turn there); a plugin is installed with its Python packages, or turned on, in every agent that lacks it. **No** skips it until the next `/uqac init`. The reply shows the result, then the next question. Questions, answers and results all stay in the chat: no pop-up. |
 | `/uqac init <n> [<n> …]`, `/uqac init all` | any chat | Approve items by their number in the list, or every missing item, without questions. Only the list's items can be approved. |
 | `hermes uqac init` | a terminal | The same menu, asking `Approve? [y/N]` for each ☐ item. `hermes uqac init 2 5` or `hermes uqac init all` approve without asking. |
 | `/uqac cadrage [projet]` | a chat with a bundled agent | Starts the project's Cadrage in that chat. |
@@ -60,11 +60,12 @@ Every UQAC command is under `/uqac`. Each runs only when you type it.
 2. If one of those plugins installs under another name, add it to `agents/plugins.yaml`.
 3. Push, update the plugin, then run `/uqac init`.
 
-## Why no Yes / No buttons
+## Why the buttons run in the background
 
-Hermes offers plugin commands buttons (`ctx.ask_choice`), but a command that waits for a click keeps Hermes Desktop's
-connection busy, and Desktop closes the connection after 60 seconds (`ws dispatch lane stalled`): the chat goes blank.
-So each question is answered with its own short command, `/uqac init yes` or `/uqac init no`.
+Hermes Desktop closes its connection when a chat command blocks for more than 60 seconds (`ws dispatch lane
+stalled`), and the chat goes blank. A command waiting for a button click would do exactly that, so `/uqac init`
+returns at once and asks its Yes / No questions from a background thread. A finished command cannot add to the chat,
+so the install progress and results show in a notification.
 
 ## Grill rules enforced
 
