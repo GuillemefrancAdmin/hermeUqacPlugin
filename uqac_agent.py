@@ -35,11 +35,11 @@ USAGE = (
     "Usage: /uqac <init|setup|cadrage|status|help> [agent]\n"
     "  init [agent]       Install the bundled agents (or update them), then run setup.\n"
     "                     A fresh install copies this agent's model and provider (with its key).\n"
-    "  setup [agent]      Install and turn on the plugins each agent needs.\n"
+    "  setup [agent]      Install and turn on the UQAC plugins in every agent of this Hermes.\n"
     "  cadrage [projet]   Start the Cadrage of a UQAC project, in a chat with a bundled agent.\n"
-    "  status             Each bundled agent's version and the state of its plugins.\n"
+    "  status             The state of the UQAC plugins in every agent.\n"
     "  help               Show this message.\n"
-    "Without [agent], init and setup act on every bundled agent."
+    "Without [agent], init installs every bundled agent and setup covers every agent."
 )
 
 
@@ -274,15 +274,46 @@ def _copy_model_setup(agent: Agent) -> list[str]:
     return report
 
 
-# --- Plugins of an agent --------------------------------------------------------------------------
+# --- Plugins of every Hermes agent ---------------------------------------------------------------
 
-def _plugin_states(agent: Agent) -> list[tuple[str, str, str]]:
-    """(plugin, version or "", "enabled" | "disabled" | "missing") for each plugin the agent needs."""
-    plugins_cfg = _read_yaml(agent.home / "config.yaml").get("plugins") or {}
+@dataclass(frozen=True)
+class HermesAgent:
+    """An agent that exists in this Hermes (the default agent or any profile), bundled or not."""
+    name: str
+    home: Path
+
+    @property
+    def label(self) -> str:
+        return f"« {self.name} »"
+
+
+def existing_agents() -> list[HermesAgent]:
+    """The default agent, then every agent in profiles/ (deleted ones, kept in .deleted, are skipped)."""
+    root = _root_home()
+    agents = [HermesAgent("default", root)]
+    profiles = root / "profiles"
+    if profiles.is_dir():
+        for home in sorted(profiles.iterdir()):
+            if home.is_dir() and not home.name.startswith(".") and (home / "config.yaml").is_file():
+                agents.append(HermesAgent(home.name, home))
+    return agents
+
+
+def all_required_plugins() -> list[str]:
+    """Every plugin any bundled agent needs, this plugin first, without duplicates."""
+    names: list[str] = [PLUGIN_NAME]
+    for agent in bundled_agents():
+        names.extend(n for n in agent.required_plugins() if n not in names)
+    return names
+
+
+def _plugin_states(home: Path, plugins: list[str]) -> list[tuple[str, str, str]]:
+    """(plugin, version or "", "enabled" | "disabled" | "missing") for each plugin, in the agent at *home*."""
+    plugins_cfg = _read_yaml(home / "config.yaml").get("plugins") or {}
     enabled = set(plugins_cfg.get("enabled") or []) if isinstance(plugins_cfg, dict) else set()
     states = []
-    for name in agent.required_plugins():
-        manifest = agent.home / "plugins" / name / "plugin.yaml"
+    for name in plugins:
+        manifest = home / "plugins" / name / "plugin.yaml"
         if not manifest.is_file():
             states.append((name, "", "missing"))
             continue
@@ -291,13 +322,10 @@ def _plugin_states(agent: Agent) -> list[tuple[str, str, str]]:
     return states
 
 
-def _setup_one(agent: Agent) -> str:
-    """Install and turn on the agent's plugins, then allow /uqac cadrage to start a turn there."""
-    if not agent.installed:
-        return f"{agent.label} is not installed. Run /uqac init {agent.name}."
-    sources = _plugin_sources()
+def _setup_one(agent: HermesAgent, plugins: list[str], sources: dict[str, str]) -> str:
+    """Install and turn on *plugins* in *agent*; in a bundled agent, also allow /uqac cadrage."""
     lines = []
-    for name, version, state in _plugin_states(agent):
+    for name, version, state in _plugin_states(agent.home, plugins):
         if state == "enabled":
             lines.append(f"✓ {name} {version} — already on")
             continue
@@ -309,12 +337,13 @@ def _setup_one(agent: Agent) -> str:
             verb = "turned on"
         code, out = _run_hermes(args, INSTALL_TIMEOUT_S)
         lines.append(f"✓ {name} — {verb}" if code == 0 else f"✗ {name} — failed (exit {code}):\n{_tail(out, 6)}")
-    # /uqac cadrage starts a turn in the chat it is typed in, which Hermes allows only with this.
-    path = f"plugins.entries.{PLUGIN_NAME}.allow_gateway_injection"
-    code, out = _run_hermes(["-p", agent.name, "config", "set", path, "true"], CONFIG_TIMEOUT_S)
-    lines.append("✓ /uqac cadrage allowed to start a turn" if code == 0
-                 else f"✗ could not allow /uqac cadrage to start a turn:\n{_tail(out, 4)}")
-    missing = [n for n, _v, s in _plugin_states(agent) if s != "enabled"]
+    if agent.name in {a.name for a in bundled_agents()}:
+        # /uqac cadrage starts a turn in the chat it is typed in, which Hermes allows only with this.
+        path = f"plugins.entries.{PLUGIN_NAME}.allow_gateway_injection"
+        code, out = _run_hermes(["-p", agent.name, "config", "set", path, "true"], CONFIG_TIMEOUT_S)
+        lines.append("✓ /uqac cadrage allowed to start a turn" if code == 0
+                     else f"✗ could not allow /uqac cadrage to start a turn:\n{_tail(out, 4)}")
+    missing = [n for n, _v, s in _plugin_states(agent.home, plugins) if s != "enabled"]
     lines.append("Setup complete." if not missing
                  else f"Still not on: {', '.join(missing)}. Run /uqac setup {agent.name} again or check the errors above.")
     return f"Plugins of {agent.label}:\n" + "\n".join(lines)
@@ -356,38 +385,54 @@ def _init_one(agent: Agent) -> str:
             return f"Install of {agent.label} failed (exit {code}):\n{_tail(out)}"
         head = [f"{agent.label} is installed at version {agent.version}.",
                 *_copy_model_setup(agent), _file_into_section(agent)]
-    return "\n".join([*head, _setup_one(agent)])
+    return "\n".join(head)
 
 
 # --- Commands -------------------------------------------------------------------------------------
 
 def init(agent_name: str = "") -> str:
+    """Install or update the bundled agents (or the one named), then set up the plugins.
+
+    Without a name, setup covers every agent of this Hermes; with one, only that agent.
+    """
     agents, error = _pick(agent_name)
     if error:
         return error
     parts = [_init_one(a) for a in agents]
+    parts.append(setup(agent_name, restart_note=False))
     return "\n\n".join([*parts, "Restart Hermes Desktop so the agents load their plugins. "
                                 "Then open Agents → uqac, start a chat and type /uqac cadrage."])
 
 
-def setup(agent_name: str = "") -> str:
-    agents, error = _pick(agent_name)
-    if error:
-        return error
-    return "\n\n".join([*(_setup_one(a) for a in agents), "Restart Hermes Desktop so the agents load their plugins."])
+def setup(agent_name: str = "", restart_note: bool = True) -> str:
+    """Install and turn on every plugin the bundled agents need, in every agent of this Hermes
+    (the default agent included), or only in the agent named."""
+    targets = existing_agents()
+    if agent_name:
+        targets = [a for a in targets if a.name == agent_name]
+        if not targets:
+            return (f"No agent named « {agent_name} » in this Hermes. "
+                    f"Agents: {', '.join(a.name for a in existing_agents())}.")
+    plugins, sources = all_required_plugins(), _plugin_sources()
+    parts = [_setup_one(a, plugins, sources) for a in targets]
+    if restart_note:
+        parts.append("Restart Hermes Desktop so the agents load their plugins.")
+    return "\n\n".join(parts)
 
 
 def status() -> str:
-    agents, error = _pick("")
-    if error:
-        return error
+    """Every agent of this Hermes: version for bundled ones, and the state of each UQAC plugin."""
+    bundled = {a.name: a for a in bundled_agents()}
+    plugins = all_required_plugins()
     blocks = []
-    for agent in agents:
-        if not agent.installed:
-            blocks.append(f"{agent.label}: not installed. Run /uqac init {agent.name}.")
-            continue
-        rows = [f"  {name:<24} {state:<9} {ver}" for name, ver, state in _plugin_states(agent)]
-        blocks.append("\n".join([f"{agent.label}, version {agent.version}", "Plugins:", *rows]))
+    for name in bundled:
+        if not bundled[name].installed:
+            blocks.append(f"« {name} »: not installed. Run /uqac init {name}.")
+    for agent in existing_agents():
+        head = (f"{agent.label}, version {bundled[agent.name].version}" if agent.name in bundled
+                else agent.label)
+        rows = [f"  {n:<24} {state:<9} {ver}" for n, ver, state in _plugin_states(agent.home, plugins)]
+        blocks.append("\n".join([head, *rows]))
     return "\n\n".join(blocks)
 
 
@@ -441,9 +486,9 @@ def setup_cli(subparser) -> None:
     subs = subparser.add_subparsers(dest="uqac_action")
     p = subs.add_parser("init", help="Install the bundled agents (or update them), then run setup")
     p.add_argument("agent", nargs="?", default="", help="Only this agent (default: all)")
-    p = subs.add_parser("setup", help="Install and turn on the plugins each agent needs")
+    p = subs.add_parser("setup", help="Install and turn on the UQAC plugins in every agent")
     p.add_argument("agent", nargs="?", default="", help="Only this agent (default: all)")
-    subs.add_parser("status", help="Each bundled agent's version and the state of its plugins")
+    subs.add_parser("status", help="The state of the UQAC plugins in every agent")
     subparser.set_defaults(func=cli_command)
 
 

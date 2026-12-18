@@ -24,10 +24,10 @@ Every UQAC command is under `/uqac`. Each runs only when you type it.
 
 | Command | Where | What it does |
 |---|---|---|
-| `/uqac init [agent]` | any chat on this computer, or `hermes uqac init [agent]` | Installs every agent bundled in [`agents/`](agents/) (or only the one named), or updates it from there, then runs setup. A fresh install copies the current agent's model, provider and provider key (`key_env`, copied file to file, never shown) and files the agent into a **uqac** section of Hermes Desktop's Agents list. |
-| `/uqac setup [agent]` | any chat, or `hermes uqac setup [agent]` | Installs and turns on the plugins each agent lists in its `config.yaml`, plus this one. Also lets `/uqac cadrage` start a turn (`allow_gateway_injection`). |
+| `/uqac init [agent]` | any chat on this computer, or `hermes uqac init [agent]` | Installs every agent bundled in [`agents/`](agents/) (or only the one named), or updates it from there, then runs setup (on every agent, or only on the agent named). A fresh install copies the current agent's model, provider and provider key (`key_env`, copied file to file, never shown) and files the agent into a **uqac** section of Hermes Desktop's Agents list. |
+| `/uqac setup [agent]` | any chat, or `hermes uqac setup [agent]` | Installs and turns on, in **every agent of this Hermes** (the default agent included), or only in the agent named, every plugin the bundled agents list in their `config.yaml`, plus this one. In a bundled agent it also lets `/uqac cadrage` start a turn (`allow_gateway_injection`). |
 | `/uqac cadrage [projet]` | a chat with a bundled agent | Starts the project's Cadrage in that chat. |
-| `/uqac status` | any chat, or `hermes uqac status` | Each bundled agent's version and the state of its plugins. |
+| `/uqac status` | any chat, or `hermes uqac status` | For every agent of this Hermes, the state of each UQAC plugin (and the version of bundled agents). |
 | `/uqac help` | any chat | The list above. |
 
 `/uqac` is refused in messaging chats (Telegram, Discord, …), so nobody there can install software on this computer.

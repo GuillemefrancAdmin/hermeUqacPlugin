@@ -23,9 +23,9 @@ All commands are under `/uqac`:
 | Command | What it does |
 |---|---|
 | `/uqac init [agent]` | Install the plugin's agents, or only the one named (or update them), then run setup. |
-| `/uqac setup [agent]` | Install and turn on the plugins the agents need. |
+| `/uqac setup [agent]` | Install and turn on the UQAC plugins in every agent of this Hermes (or only the one named). |
 | `/uqac cadrage [projet]` | Start a project's Cadrage, in a chat with this agent. |
-| `/uqac status` | Each agent's version and the state of its plugins. |
+| `/uqac status` | The state of the UQAC plugins in every agent. |
 | `/uqac help` | The list above. |
 
 ## Contents
