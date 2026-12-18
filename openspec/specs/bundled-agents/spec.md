@@ -30,7 +30,7 @@ An approved agent SHALL be installed with `hermes profile install <dir> -y` when
 A freshly installed agent SHALL be set up as follows:
 - it gets the current agent's model, provider and key, copied from file to file and never printed;
 - it is filed in the Desktop section « uqac » (id `sec-uqac`);
-- the UQAC plugin is installed and enabled in it;
+- the UQAC plugin is installed and enabled in it, as in every agent;
 - it is allowed to start the Cadrage turn (`allow_gateway_injection`).
 
 #### Scenario: Agent ready after install

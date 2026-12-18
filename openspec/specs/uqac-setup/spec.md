@@ -17,7 +17,7 @@ Installing or updating agents and plugins SHALL happen only through `/uqac init`
 1. Each bundled agent that is not installed, is out of date, or is linked to another source.
 2. Each required plugin that is missing or disabled in at least one existing Hermes agent, including the default agent.
 
-The required plugins are the union of every bundled agent's needs: the UQAC plugin plus the plugins enabled in the agent's bundled `config.yaml`.
+The required plugins are the plugins enabled in each bundled agent's `config.yaml`. The UQAC plugin is never a question: it is on by default (see below).
 
 #### Scenario: Fresh machine
 - **WHEN** no UQAC agent is installed and none of the required plugins is present
@@ -26,7 +26,18 @@ The required plugins are the union of every bundled agent's needs: the UQAC plug
 #### Scenario: Plugins of an agent not installed yet
 - **WHEN** a bundled agent is not installed yet
 - **THEN** each plugin it needs is listed as missing in that agent "(once installed)"
-- **AND** the UQAC plugin is not listed separately, because the agent item installs it
+- **AND** the UQAC plugin is not listed
+
+### Requirement: The UQAC plugin is on by default in every agent
+`/uqac init` SHALL install or turn on the UQAC plugin in every existing Hermes agent where it is missing or off, including the default agent, without a question: the user chose it by installing it. In the agent flow, this happens when the `uqac_setup` tool lists the items, and the results come before the questions. In the typed and terminal flows, it happens when the round starts. A freshly installed bundled agent gets the plugin too.
+
+#### Scenario: Agent created by the user
+- **WHEN** the user has created an agent `other` that lacks the UQAC plugin, and types `/uqac init`
+- **THEN** the plugin is installed and turned on in `other`, the chat shows it as done without asking, and the questions follow for the remaining items
+
+#### Scenario: Only the UQAC plugin is missing
+- **WHEN** nothing else is pending but the UQAC plugin is off in one agent
+- **THEN** `/uqac init` still starts the setup turn, turns the plugin on, and reports that there is nothing to ask
 
 ### Requirement: The setup runs in an agent turn
 In a local chat, `/uqac init` with no argument SHALL start an agent turn with `inject_message` and return at once. A plugin command that waits for an answer stalls Hermes Desktop: after 60 s the app closes the connection and the chat goes blank. A question asked from a background thread is never shown.

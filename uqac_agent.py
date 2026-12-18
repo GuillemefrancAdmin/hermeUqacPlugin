@@ -502,6 +502,22 @@ def _install_plugin(plugin: str, sources: dict[str, str]) -> str:
     return "\n".join(lines) or f"{plugin} is already on in every agent."
 
 
+def _uqac_plugin_gaps() -> list[HermesAgent]:
+    """The agents in which the UQAC plugin is missing or off."""
+    return [a for a in existing_agents()
+            if _plugin_states(a.home, [PLUGIN_NAME])[0][2] != "enabled"]
+
+
+def _ensure_uqac_plugin() -> str:
+    """The UQAC plugin is on by default in every agent: install or turn it on wherever it is not, without
+    asking (the user chose this plugin by installing it). Empty when it is already on everywhere."""
+    if not _uqac_plugin_gaps():
+        return ""
+    result = _install_plugin(PLUGIN_NAME, _plugin_sources())
+    _report(result)
+    return result
+
+
 # --- /uqac init -----------------------------------------------------------------------------------
 
 def _menu_items() -> list[tuple[str, str, str | None]]:
@@ -511,6 +527,8 @@ def _menu_items() -> list[tuple[str, str, str | None]]:
     sources, agents = _plugin_sources(), existing_agents()
     not_yet = [a for a in bundled_agents() if not a.installed]
     for plugin in all_required_plugins():
+        if plugin == PLUGIN_NAME:
+            continue  # on by default in every agent: _ensure_uqac_plugin turns it on, without a question
         missing, off = [], []
         for agent in agents:
             (_n, _v, state), = _plugin_states(agent.home, [plugin])
@@ -520,7 +538,7 @@ def _menu_items() -> list[tuple[str, str, str | None]]:
                 off.append(agent.name)
         # A bundled agent not installed yet will lack it too: ask now, so one round covers it.
         missing += [f"{a.name} (once installed)" for a in not_yet
-                    if plugin in a.required_plugins() and plugin != PLUGIN_NAME]  # the agent's item covers it
+                    if plugin in a.required_plugins()]
         parts = []
         if missing:
             parts.append(f"missing in {', '.join(missing)}: installs it from « {sources.get(plugin, plugin)} », "
@@ -642,8 +660,14 @@ def setup_tool(args: dict | None = None, **_: Any) -> str:
     items = _menu_items()
     pending = [(k, n, t) for k, n, t in items if t]
     if action == "list":
+        done = _ensure_uqac_plugin()
+        if done:
+            items = _menu_items()
+            pending = [(k, n, t) for k, n, t in items if t]
+        head = (f"Done without asking (the UQAC plugin is on by default in every agent):\n{done}\n\n"
+                if done else "")
         if not pending:
-            return "Everything is installed and on. Tell the user; there is nothing to ask."
+            return head + "Everything is installed and on. Tell the user; there is nothing to ask."
         batches = [pending[i:i + CLARIFY_MAX] for i in range(0, len(pending), CLARIFY_MAX)]
         forms = []
         for number, batch in enumerate(batches, 1):
@@ -651,11 +675,12 @@ def setup_tool(args: dict | None = None, **_: Any) -> str:
             forms.append((f"Form {number} of {len(batches)}:\n" if len(batches) > 1 else "") + rows)
         how = ("ONE `clarify` call" if len(batches) == 1 else
                f"{len(batches)} `clarify` calls, one per form below (clarify takes at most {CLARIFY_MAX} questions)")
-        return ("Missing UQAC items:\n" + "\n\n".join(forms) + "\n\nInstructions: ask the user with " + how +
+        return (head + "Missing UQAC items:\n" + "\n\n".join(forms) + "\n\nInstructions: ask the user with " + how +
                 ": one question per item, with the question text as given and exactly the choices "
                 "[\"Yes\", \"No\"]. Then call `uqac_setup` with {\"action\": \"install\", \"items\": [the item "
                 "names answered Yes]}. Never include an item the user did not answer Yes to. If every answer is "
-                "No, or the user cancels, install nothing. Finally show the user the install results as they are.")
+                "No, or the user cancels, install nothing. Finally show the user the install results as they are"
+                + (", after the lines done without asking." if done else "."))
     if action != "install":
         return "Unknown action. Use « list » or « install »."
     wanted = [str(n) for n in (args.get("items") or [])]
@@ -710,7 +735,7 @@ def init(args: str = "", session_key: str = "", ctx=None) -> str:
         ctx = None  # typed questions instead of the agent's buttons
     if not words:
         _SKIPPED[session_key] = set()  # a new round: ask about everything again
-        if ctx is not None and any(todo for _k, _n, todo in items):
+        if ctx is not None and (any(todo for _k, _n, todo in items) or _uqac_plugin_gaps()):
             if not _agent_may_start_replies(_current_home()):
                 # Typing /uqac init is the user's request for this reply: record the permission Hermes needs
                 # for it (plugins.entries.<plugin>.allow_gateway_injection) in this agent's config.
@@ -722,8 +747,9 @@ def init(args: str = "", session_key: str = "", ctx=None) -> str:
             reply = _start_agent_setup(ctx, session_key)
             if reply is not None:
                 return reply
-        return ("UQAC setup — nothing is installed until you answer yes.\n"
-                + "\n".join(_status_lines(items)) + "\n\n" + _next_question(session_key))
+        done = _ensure_uqac_plugin()
+        return ((f"{done}\n\n" if done else "") + "UQAC setup — nothing else is installed until you answer yes.\n"
+                + "\n".join(_status_lines(_menu_items())) + "\n\n" + _next_question(session_key))
     answer = words[0].lower()
     if len(words) == 1 and answer in ("yes", "y", "oui", "o", "no", "n", "non"):
         current = _current_item(session_key)
@@ -735,7 +761,8 @@ def init(args: str = "", session_key: str = "", ctx=None) -> str:
         _SKIPPED.setdefault(session_key, set()).add(name)
         return _finish([f"– {kind} « {name} »: not installed."], session_key)
     if [w.lower() for w in words] == ["all"]:
-        return _finish(_approve_all(), session_key)
+        done = _ensure_uqac_plugin()
+        return _finish(([done] if done else []) + _approve_all(), session_key)
     chosen: list[int] = []
     for word in words:
         if word.isdigit() and 1 <= int(word) <= len(items):
@@ -757,6 +784,9 @@ def init(args: str = "", session_key: str = "", ctx=None) -> str:
 
 def _interactive_init() -> None:
     """``hermes uqac init`` in a terminal: ask yes/no for each item."""
+    done = _ensure_uqac_plugin()
+    if done:
+        print(done + "\n")
     print(_menu_text(_menu_items()))
     for phase in ("agent", "plugin"):  # plugins are asked after the agents exist
         for number, (kind, name, todo) in enumerate(_menu_items(), 1):
