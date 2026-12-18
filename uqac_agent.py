@@ -59,6 +59,11 @@ def _is_installed() -> bool:
     return (_agent_home() / "distribution.yaml").is_file()
 
 
+def _version_suffix() -> str:
+    version = _read_yaml(_agent_home() / "distribution.yaml").get("version")
+    return f" to version {version}" if version else ""
+
+
 # --- Running hermes -------------------------------------------------------------------------------
 
 def _run_hermes(args: list[str], timeout: int) -> tuple[int, str]:
@@ -170,14 +175,14 @@ def _copy_model_setup() -> list[str]:
 
 def install_or_update() -> str:
     if _is_installed():
-        code, out = _run_hermes(["profile", "update", AGENT_NAME], INSTALL_TIMEOUT_S)
-        if code != 0:
+        code, out = _run_hermes(["profile", "update", AGENT_NAME, "-y"], INSTALL_TIMEOUT_S)
+        if code != 0 or "cancelled" in out.lower():
             return f"Update of the « uqac » agent failed (exit {code}):\n{_tail(out)}"
-        return ("The « uqac » agent is updated. Its model and settings were kept.\n"
+        return (f"The « uqac » agent is updated{_version_suffix()}. Its model and settings were kept.\n"
                 "Open it in Hermes Desktop (Agents → uqac).")
 
     code, out = _run_hermes(["profile", "install", AGENT_REPO, "-y"], INSTALL_TIMEOUT_S)
-    if code != 0:
+    if code != 0 or "cancelled" in out.lower() or not _is_installed():
         return f"Install of the « uqac » agent failed (exit {code}):\n{_tail(out)}"
     lines = ["The « uqac » agent is installed.", *_copy_model_setup(),
              "Next: open Agents → uqac in Hermes Desktop and say « configure-toi » to install its plugins."]
