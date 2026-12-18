@@ -11,7 +11,7 @@ Install the plugin in your default agent:
 hermes plugins install GuillemefrancAdmin/hermeUqacPlugin --enable
 ```
 
-Then, in a Hermes chat: `/uqac init`. It installs this agent from the plugin's `agent/` folder, copies your model
+Then, in a Hermes chat: `/uqac init`. It installs this agent from the plugin's `agents/uqac/` folder, copies your model
 and provider to it, files it into a **uqac** section of the Agents list, and installs and turns on its plugins.
 
 To update: update the plugin (Hermes Market, or `hermes plugins update uqac-project-management`), then `/uqac init`.
@@ -22,10 +22,10 @@ All commands are under `/uqac`:
 
 | Command | What it does |
 |---|---|
-| `/uqac init` | Install this agent (or update it), then run setup. |
-| `/uqac setup` | Install and turn on the plugins this agent needs. |
+| `/uqac init [agent]` | Install the plugin's agents, or only the one named (or update them), then run setup. |
+| `/uqac setup [agent]` | Install and turn on the plugins the agents need. |
 | `/uqac cadrage [projet]` | Start a project's Cadrage, in a chat with this agent. |
-| `/uqac status` | This agent's version and the state of its plugins. |
+| `/uqac status` | Each agent's version and the state of its plugins. |
 | `/uqac help` | The list above. |
 
 ## Contents

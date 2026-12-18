@@ -1,7 +1,11 @@
-"""Install or update the « uqac » Hermes agent from its distribution repository.
+"""Install, update and set up the Hermes agents bundled in this plugin (``agents/<name>/``).
 
-Used by the ``/uqac`` chat command and the ``hermes uqac`` terminal command. Nothing here
-runs on its own: every action starts from a command the user typed.
+Used by the ``/uqac`` chat command and the ``hermes uqac`` terminal command. Nothing here runs on its
+own: every action starts from a command the user typed.
+
+Each agent is a Hermes agent distribution in ``agents/<folder>/`` (``distribution.yaml``, ``SOUL.md``,
+``config.yaml``). Its name comes from ``distribution.yaml``; the plugins it needs come from its
+``config.yaml`` (``plugins.enabled``); how to install each plugin comes from ``agents/plugins.yaml``.
 """
 
 from __future__ import annotations
@@ -9,12 +13,13 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-AGENT_NAME = "uqac"
-# The agent distribution ships inside this plugin (agent/), so plugin and agent always update together.
-AGENT_SOURCE = Path(__file__).resolve().parent / "agent"
+PLUGIN_NAME = "uqac-project-management"
+AGENTS_DIR = Path(__file__).resolve().parent / "agents"
+PLUGIN_SOURCES_FILE = AGENTS_DIR / "plugins.yaml"
 
 # Chat surfaces on this computer. Messaging platforms (Telegram, Discord, ...) are refused: anyone in
 # such a chat could otherwise install software on this machine.
@@ -23,135 +28,22 @@ LOCAL_PLATFORMS = {"", "local", "cli", "tui", "desktop"}
 INSTALL_TIMEOUT_S = 600
 CONFIG_TIMEOUT_S = 120
 
-PLUGIN_NAME = "uqac-project-management"
-
-# (plugin name as `plugins list` shows it, name or source to give `plugins install`)
-REQUIRED_PLUGINS = [
-    (PLUGIN_NAME, "GuillemefrancAdmin/hermeUqacPlugin"),
-    ("projects-hub", "projects-hub"),
-    ("kanban-empowered", "kanban-empowered"),
-    ("memory-wiki", "hermes-memory-wiki"),
-    ("sourcebook", "sourcebook"),
-]
+SECTION_NAME = "uqac"
+SECTION_ID = "sec-uqac"  # stable, so every run and every machine files the agents into the same section
 
 USAGE = (
-    "Usage: /uqac <init|setup|cadrage|status|help>\n"
-    "  init     Install the « uqac » agent (or update it), then run setup.\n"
-    "           A fresh install also copies this agent's model and provider (with its key) to « uqac ».\n"
-    "  setup    Install and turn on the plugins the « uqac » agent needs.\n"
-    "  cadrage  Start the Cadrage of a UQAC project. Type it in a chat with the « uqac » agent;\n"
-    "           add the project name if you like: /uqac cadrage Mon projet\n"
-    "  status   Show the « uqac » agent's version and the state of its plugins.\n"
-    "  help     Show this message."
+    "Usage: /uqac <init|setup|cadrage|status|help> [agent]\n"
+    "  init [agent]       Install the bundled agents (or update them), then run setup.\n"
+    "                     A fresh install copies this agent's model and provider (with its key).\n"
+    "  setup [agent]      Install and turn on the plugins each agent needs.\n"
+    "  cadrage [projet]   Start the Cadrage of a UQAC project, in a chat with a bundled agent.\n"
+    "  status             Each bundled agent's version and the state of its plugins.\n"
+    "  help               Show this message.\n"
+    "Without [agent], init and setup act on every bundled agent."
 )
 
 
-# --- Hermes homes -------------------------------------------------------------------------------
-
-def _current_home() -> Path:
-    try:
-        from hermes_constants import get_hermes_home
-        return Path(get_hermes_home())
-    except Exception:
-        env = os.environ.get("HERMES_HOME")
-        return Path(env) if env else Path.home() / ".hermes"
-
-
-def _root_home() -> Path:
-    try:
-        from hermes_constants import get_default_hermes_root
-        return Path(get_default_hermes_root())
-    except Exception:
-        home = _current_home()
-        return home.parent.parent if home.parent.name == "profiles" else home
-
-
-def _agent_home() -> Path:
-    return _root_home() / "profiles" / AGENT_NAME
-
-
-def _is_installed() -> bool:
-    return (_agent_home() / "distribution.yaml").is_file()
-
-
-SECTION_NAME = "uqac"
-SECTION_ID = "sec-uqac"  # stable, so every run and every machine files « uqac » into the same section
-
-
-def _section_id_in_use() -> str:
-    """The id of an existing « uqac » section, read from the agents' profile.yaml; else SECTION_ID."""
-    root = _root_home()
-    for path in [root / "profile.yaml", *sorted((root / "profiles").glob("*/profile.yaml"))]:
-        bots = (_read_yaml(path).get("ui_meta") or {}).get("hermes-bots") or {}
-        if isinstance(bots, dict) and str(bots.get("sectionName") or "").strip() == SECTION_NAME:
-            if str(bots.get("sectionId") or "").strip():
-                return str(bots["sectionId"]).strip()
-    return SECTION_ID
-
-
-def _file_into_section() -> str:
-    """File the « uqac » agent into the « uqac » section of Hermes Desktop's Agents list.
-
-    Hermes Desktop keeps an agent's section in profile.yaml (ui_meta → hermes-bots: sectionId,
-    sectionName) and creates any section it finds there. An agent already filed somewhere is left
-    where the user put it.
-    """
-    path = _agent_home() / "profile.yaml"
-    data = _read_yaml(path) if path.is_file() else {}
-    ui_meta = data.get("ui_meta") if isinstance(data.get("ui_meta"), dict) else {}
-    bots = ui_meta.get("hermes-bots") if isinstance(ui_meta.get("hermes-bots"), dict) else {}
-    if str(bots.get("sectionId") or "").strip():
-        return f"Section: left in « {bots.get('sectionName') or bots['sectionId']} », where it already is."
-
-    bots = {**bots, "sectionId": _section_id_in_use(), "sectionName": SECTION_NAME}
-    ui_meta["hermes-bots"] = bots
-    data["ui_meta"] = ui_meta
-    revisions = data.get("_ui_meta_revisions") if isinstance(data.get("_ui_meta_revisions"), dict) else {}
-    current = revisions.get("hermes-bots", 0)
-    revisions["hermes-bots"] = (current if isinstance(current, int) and not isinstance(current, bool) else 0) + 1
-    data["_ui_meta_revisions"] = revisions
-    try:
-        import yaml
-        tmp = path.with_suffix(".yaml.tmp")
-        tmp.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")
-        os.replace(tmp, path)
-    except Exception as exc:  # the agent works without a section: report, never fail the install
-        return f"Section: could not file the agent into « {SECTION_NAME} » ({exc})."
-    return f"Section: filed into « {SECTION_NAME} » in Hermes Desktop's Agents list."
-
-
-def _version_suffix() -> str:
-    version = _read_yaml(_agent_home() / "distribution.yaml").get("version")
-    return f" to version {version}" if version else ""
-
-
-# --- Running hermes -------------------------------------------------------------------------------
-
-def _run_hermes(args: list[str], timeout: int) -> tuple[int, str]:
-    """Run ``hermes <args>`` with this Hermes's own Python; return (exit code, combined output)."""
-    cmd = [sys.executable, "-m", "hermes_cli.main", *args]
-    env = dict(os.environ)
-    env.pop("HERMES_HOME", None)  # let -p / the profile commands pick the home, not the calling agent
-    env["PYTHONIOENCODING"] = "utf-8"
-    try:
-        proc = subprocess.run(
-            cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
-            timeout=timeout, env=env, stdin=subprocess.DEVNULL,
-        )
-    except subprocess.TimeoutExpired:
-        return 124, f"timed out after {timeout} s"
-    except OSError as exc:
-        return 127, str(exc)
-    out = "\n".join(s for s in (proc.stdout.strip(), proc.stderr.strip()) if s)
-    return proc.returncode, out
-
-
-def _tail(text: str, lines: int = 12) -> str:
-    kept = [ln for ln in text.splitlines() if "out of sync" not in ln]
-    return "\n".join(kept[-lines:])
-
-
-# --- Copying the model setup ----------------------------------------------------------------------
+# --- Small helpers --------------------------------------------------------------------------------
 
 def _read_yaml(path: Path) -> dict[str, Any]:
     try:
@@ -160,6 +52,13 @@ def _read_yaml(path: Path) -> dict[str, Any]:
         return data if isinstance(data, dict) else {}
     except Exception:
         return {}
+
+
+def _write_yaml(path: Path, data: dict[str, Any]) -> None:
+    import yaml
+    tmp = path.with_suffix(".yaml.tmp")
+    tmp.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")
+    os.replace(tmp, path)
 
 
 def _read_env_value(path: Path, name: str) -> str | None:
@@ -181,17 +80,160 @@ def _set_env_value(path: Path, name: str, value: str) -> None:
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
-def _copy_model_setup() -> list[str]:
-    """Copy the calling agent's model, provider and provider key to the « uqac » agent."""
-    src_home, dst_home = _current_home(), _agent_home()
-    if src_home.resolve() == dst_home.resolve():
-        return ["Model: not copied (this command ran inside the « uqac » agent itself)."]
+def _run_hermes(args: list[str], timeout: int) -> tuple[int, str]:
+    """Run ``hermes <args>`` with this Hermes's own Python; return (exit code, combined output)."""
+    cmd = [sys.executable, "-m", "hermes_cli.main", *args]
+    env = dict(os.environ)
+    env.pop("HERMES_HOME", None)  # let -p / the profile commands pick the home, not the calling agent
+    env["PYTHONIOENCODING"] = "utf-8"
+    try:
+        proc = subprocess.run(
+            cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+            timeout=timeout, env=env, stdin=subprocess.DEVNULL,
+        )
+    except subprocess.TimeoutExpired:
+        return 124, f"timed out after {timeout} s"
+    except OSError as exc:
+        return 127, str(exc)
+    return proc.returncode, "\n".join(s for s in (proc.stdout.strip(), proc.stderr.strip()) if s)
+
+
+def _tail(text: str, lines: int = 12) -> str:
+    kept = [ln for ln in text.splitlines() if "out of sync" not in ln]
+    return "\n".join(kept[-lines:])
+
+
+# --- Hermes homes ---------------------------------------------------------------------------------
+
+def _current_home() -> Path:
+    try:
+        from hermes_constants import get_hermes_home
+        return Path(get_hermes_home())
+    except Exception:
+        env = os.environ.get("HERMES_HOME")
+        return Path(env) if env else Path.home() / ".hermes"
+
+
+def _root_home() -> Path:
+    try:
+        from hermes_constants import get_default_hermes_root
+        return Path(get_default_hermes_root())
+    except Exception:
+        home = _current_home()
+        return home.parent.parent if home.parent.name == "profiles" else home
+
+
+# --- Bundled agents -------------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Agent:
+    name: str     # Hermes agent name, from distribution.yaml
+    source: Path  # agents/<folder>/
+
+    @property
+    def home(self) -> Path:
+        return _root_home() / "profiles" / self.name
+
+    @property
+    def installed(self) -> bool:
+        return (self.home / "distribution.yaml").is_file()
+
+    @property
+    def version(self) -> str:
+        return str(_read_yaml(self.home / "distribution.yaml").get("version") or "")
+
+    @property
+    def label(self) -> str:
+        return f"« {self.name} »"
+
+    def required_plugins(self) -> list[str]:
+        """The plugins listed in the bundled config.yaml, with this plugin always first."""
+        cfg = _read_yaml(self.source / "config.yaml").get("plugins") or {}
+        names = [str(n) for n in (cfg.get("enabled") or []) if str(n).strip()] if isinstance(cfg, dict) else []
+        return [PLUGIN_NAME, *[n for n in names if n != PLUGIN_NAME]]
+
+
+def bundled_agents() -> list[Agent]:
+    agents = []
+    for manifest in sorted(AGENTS_DIR.glob("*/distribution.yaml")):
+        name = str(_read_yaml(manifest).get("name") or "").strip()
+        if name:
+            agents.append(Agent(name, manifest.parent.resolve()))
+    return agents
+
+
+def _pick(agent_name: str) -> tuple[list[Agent], str | None]:
+    """The agents a command acts on, or an error message."""
+    agents = bundled_agents()
+    if not agents:
+        return [], f"No agents are bundled in this plugin ({AGENTS_DIR}). Reinstall the plugin."
+    if not agent_name:
+        return agents, None
+    chosen = [a for a in agents if a.name == agent_name]
+    if not chosen:
+        return [], f"No bundled agent named « {agent_name} ». Bundled: {', '.join(a.name for a in agents)}."
+    return chosen, None
+
+
+def _plugin_sources() -> dict[str, str]:
+    """Plugin name → what to give `hermes plugins install` (agents/plugins.yaml); default: the name."""
+    data = _read_yaml(PLUGIN_SOURCES_FILE)
+    return {str(k): str(v) for k, v in data.items() if str(v).strip()}
+
+
+# --- Section in Hermes Desktop's Agents list ------------------------------------------------------
+
+def _section_id_in_use() -> str:
+    """The id of an existing « uqac » section, read from the agents' profile.yaml; else SECTION_ID."""
+    root = _root_home()
+    for path in [root / "profile.yaml", *sorted((root / "profiles").glob("*/profile.yaml"))]:
+        bots = (_read_yaml(path).get("ui_meta") or {}).get("hermes-bots") or {}
+        if isinstance(bots, dict) and str(bots.get("sectionName") or "").strip() == SECTION_NAME:
+            if str(bots.get("sectionId") or "").strip():
+                return str(bots["sectionId"]).strip()
+    return SECTION_ID
+
+
+def _file_into_section(agent: Agent) -> str:
+    """File the agent into the « uqac » section of Hermes Desktop's Agents list.
+
+    Hermes Desktop keeps an agent's section in profile.yaml (ui_meta → hermes-bots: sectionId,
+    sectionName) and creates any section it finds there. An agent already filed somewhere is left
+    where the user put it.
+    """
+    path = agent.home / "profile.yaml"
+    data = _read_yaml(path) if path.is_file() else {}
+    ui_meta = data.get("ui_meta") if isinstance(data.get("ui_meta"), dict) else {}
+    bots = ui_meta.get("hermes-bots") if isinstance(ui_meta.get("hermes-bots"), dict) else {}
+    if str(bots.get("sectionId") or "").strip():
+        return f"Section: left in « {bots.get('sectionName') or bots['sectionId']} », where it already is."
+
+    ui_meta["hermes-bots"] = {**bots, "sectionId": _section_id_in_use(), "sectionName": SECTION_NAME}
+    data["ui_meta"] = ui_meta
+    revisions = data.get("_ui_meta_revisions") if isinstance(data.get("_ui_meta_revisions"), dict) else {}
+    current = revisions.get("hermes-bots", 0)
+    revisions["hermes-bots"] = (current if isinstance(current, int) and not isinstance(current, bool) else 0) + 1
+    data["_ui_meta_revisions"] = revisions
+    try:
+        _write_yaml(path, data)
+    except Exception as exc:  # the agent works without a section: report, never fail the install
+        return f"Section: could not file the agent into « {SECTION_NAME} » ({exc})."
+    return f"Section: filed into « {SECTION_NAME} » in Hermes Desktop's Agents list."
+
+
+# --- Copying the model setup ----------------------------------------------------------------------
+
+def _copy_model_setup(agent: Agent) -> list[str]:
+    """Copy the calling agent's model, provider and provider key to *agent*."""
+    src_home = _current_home()
+    if src_home.resolve() == agent.home.resolve():
+        return [f"Model: not copied (this command ran inside {agent.label} itself)."]
 
     src = _read_yaml(src_home / "config.yaml")
     model = src.get("model") if isinstance(src.get("model"), dict) else {}
     provider = str(model.get("provider") or "").strip()
     if not provider:
-        return ["Model: not copied (this agent has no model set). Pick one for « uqac » in Hermes Desktop."]
+        return [f"Model: not copied (this agent has no model set). Pick one for {agent.label} in Hermes Desktop."]
 
     settings: list[tuple[str, str]] = []
     notes: list[str] = []
@@ -202,7 +244,7 @@ def _copy_model_setup() -> list[str]:
         entry = providers.get(name) if isinstance(providers.get(name), dict) else {}
         for field, value in entry.items():
             if field == "api_key":
-                notes.append("the provider's inline api_key was not copied; set it for « uqac » yourself")
+                notes.append(f"the provider's inline api_key was not copied; set it for {agent.label} yourself")
                 continue
             if isinstance(value, (str, int, float, bool)):
                 settings.append((f"providers.{name}.{field}", str(value)))
@@ -216,7 +258,7 @@ def _copy_model_setup() -> list[str]:
             settings.append((f"model.{field}", str(value)))
 
     for path, value in settings:
-        code, out = _run_hermes(["-p", AGENT_NAME, "config", "set", path, value], CONFIG_TIMEOUT_S)
+        code, out = _run_hermes(["-p", agent.name, "config", "set", path, value], CONFIG_TIMEOUT_S)
         if code != 0:
             return [f"Model: copy failed at {path}.", _tail(out)]
 
@@ -224,24 +266,23 @@ def _copy_model_setup() -> list[str]:
     if key_env:
         value = os.environ.get(key_env) or _read_env_value(src_home / ".env", key_env)
         if value:
-            _set_env_value(dst_home / ".env", key_env, value)
-            report.append(f"Key: copied {key_env} to the « uqac » agent's .env.")
+            _set_env_value(agent.home / ".env", key_env, value)
+            report.append(f"Key: copied {key_env} to {agent.label}'s .env.")
         else:
-            report.append(f"Key: {key_env} was not found in this agent; add it to the « uqac » agent's .env.")
+            report.append(f"Key: {key_env} was not found in this agent; add it to {agent.label}'s .env.")
     report.extend(f"Note: {n}." for n in notes)
     return report
 
 
-# --- Plugins of the « uqac » agent ---------------------------------------------------------------
+# --- Plugins of an agent --------------------------------------------------------------------------
 
-def _agent_plugin_states() -> list[tuple[str, str, str]]:
-    """(plugin, version or "", "enabled" | "disabled" | "missing") for each required plugin."""
-    home = _agent_home()
-    plugins_cfg = _read_yaml(home / "config.yaml").get("plugins") or {}
+def _plugin_states(agent: Agent) -> list[tuple[str, str, str]]:
+    """(plugin, version or "", "enabled" | "disabled" | "missing") for each plugin the agent needs."""
+    plugins_cfg = _read_yaml(agent.home / "config.yaml").get("plugins") or {}
     enabled = set(plugins_cfg.get("enabled") or []) if isinstance(plugins_cfg, dict) else set()
     states = []
-    for name, _source in REQUIRED_PLUGINS:
-        manifest = home / "plugins" / name / "plugin.yaml"
+    for name in agent.required_plugins():
+        manifest = agent.home / "plugins" / name / "plugin.yaml"
         if not manifest.is_file():
             states.append((name, "", "missing"))
             continue
@@ -250,95 +291,111 @@ def _agent_plugin_states() -> list[tuple[str, str, str]]:
     return states
 
 
-def setup() -> str:
-    """Install and turn on the « uqac » agent's plugins, then allow /uqac cadrage to start a turn."""
-    if not _is_installed():
-        return "The « uqac » agent is not installed. Run /uqac init."
-    sources = dict(REQUIRED_PLUGINS)
+def _setup_one(agent: Agent) -> str:
+    """Install and turn on the agent's plugins, then allow /uqac cadrage to start a turn there."""
+    if not agent.installed:
+        return f"{agent.label} is not installed. Run /uqac init {agent.name}."
+    sources = _plugin_sources()
     lines = []
-    for name, version, state in _agent_plugin_states():
+    for name, version, state in _plugin_states(agent):
         if state == "enabled":
             lines.append(f"✓ {name} {version} — already on")
             continue
         if state == "missing":
-            args = ["-p", AGENT_NAME, "plugins", "install", sources[name], "--enable", "--yes-deps"]
+            args = ["-p", agent.name, "plugins", "install", sources.get(name, name), "--enable", "--yes-deps"]
             verb = "installed"
         else:
-            args = ["-p", AGENT_NAME, "plugins", "enable", name]
+            args = ["-p", agent.name, "plugins", "enable", name]
             verb = "turned on"
         code, out = _run_hermes(args, INSTALL_TIMEOUT_S)
-        if code == 0:
-            lines.append(f"✓ {name} — {verb}")
-        else:
-            lines.append(f"✗ {name} — failed (exit {code}):\n{_tail(out, 6)}")
-    # /uqac cadrage starts a turn in the « uqac » chat it is typed in, which Hermes allows only with this.
+        lines.append(f"✓ {name} — {verb}" if code == 0 else f"✗ {name} — failed (exit {code}):\n{_tail(out, 6)}")
+    # /uqac cadrage starts a turn in the chat it is typed in, which Hermes allows only with this.
     path = f"plugins.entries.{PLUGIN_NAME}.allow_gateway_injection"
-    code, out = _run_hermes(["-p", AGENT_NAME, "config", "set", path, "true"], CONFIG_TIMEOUT_S)
+    code, out = _run_hermes(["-p", agent.name, "config", "set", path, "true"], CONFIG_TIMEOUT_S)
     lines.append("✓ /uqac cadrage allowed to start a turn" if code == 0
                  else f"✗ could not allow /uqac cadrage to start a turn:\n{_tail(out, 4)}")
-    missing = [n for n, _v, s in _agent_plugin_states() if s != "enabled"]
-    lines.append("Setup complete. Restart Hermes Desktop so the « uqac » agent loads its plugins."
-                 if not missing else f"Still not on: {', '.join(missing)}. Run /uqac setup again or check the errors above.")
-    return "Plugins of the « uqac » agent:\n" + "\n".join(lines)
+    missing = [n for n, _v, s in _plugin_states(agent) if s != "enabled"]
+    lines.append("Setup complete." if not missing
+                 else f"Still not on: {', '.join(missing)}. Run /uqac setup {agent.name} again or check the errors above.")
+    return f"Plugins of {agent.label}:\n" + "\n".join(lines)
+
+
+# --- Install / update -----------------------------------------------------------------------------
+
+def _point_at_bundled_source(agent: Agent) -> str | None:
+    """Record the agent's bundled folder as its source, so `profile update` reads it.
+
+    Only the `source:` line of the installed distribution.yaml changes; `profile update` then keeps the
+    agent's config.yaml, chats, memories and .env (a forced reinstall would overwrite config.yaml).
+    Returns a note when the source was switched, else None.
+    """
+    path = agent.home / "distribution.yaml"
+    data = _read_yaml(path)
+    recorded = str(data.get("source") or "").strip()
+    try:
+        if recorded and Path(recorded).expanduser().resolve() == agent.source:
+            return None
+    except (OSError, ValueError):
+        pass
+    data["source"] = str(agent.source)
+    _write_yaml(path, data)
+    return f"Source: now updated from this plugin (was {recorded or 'unknown'})."
+
+
+def _init_one(agent: Agent) -> str:
+    if agent.installed:
+        switched = _point_at_bundled_source(agent)
+        code, out = _run_hermes(["profile", "update", agent.name, "-y"], INSTALL_TIMEOUT_S)
+        if code != 0 or "cancelled" in out.lower():
+            return f"Update of {agent.label} failed (exit {code}):\n{_tail(out)}"
+        head = [f"{agent.label} is updated to version {agent.version}. Its model and settings were kept.",
+                *([switched] if switched else []), _file_into_section(agent)]
+    else:
+        code, out = _run_hermes(["profile", "install", str(agent.source), "-y"], INSTALL_TIMEOUT_S)
+        if code != 0 or "cancelled" in out.lower() or not agent.installed:
+            return f"Install of {agent.label} failed (exit {code}):\n{_tail(out)}"
+        head = [f"{agent.label} is installed at version {agent.version}.",
+                *_copy_model_setup(agent), _file_into_section(agent)]
+    return "\n".join([*head, _setup_one(agent)])
 
 
 # --- Commands -------------------------------------------------------------------------------------
 
-def _point_agent_at_bundled_source() -> str | None:
-    """Record this plugin's agent/ folder as the installed agent's source, so `profile update` reads it.
-
-    Only the `source:` line of the agent's distribution.yaml changes; `profile update` then keeps the
-    agent's config.yaml, chats, memories and .env (a forced reinstall would overwrite config.yaml).
-    Returns a note when the source was switched, else None.
-    """
-    path = _agent_home() / "distribution.yaml"
-    data = _read_yaml(path)
-    recorded = str(data.get("source") or "").strip()
-    try:
-        if recorded and Path(recorded).expanduser().resolve() == AGENT_SOURCE:
-            return None
-    except (OSError, ValueError):
-        pass
-    import yaml
-    data["source"] = str(AGENT_SOURCE)
-    tmp = path.with_suffix(".yaml.tmp")
-    tmp.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")
-    os.replace(tmp, path)
-    return f"Source: now updated from this plugin (was {recorded or 'unknown'})."
+def init(agent_name: str = "") -> str:
+    agents, error = _pick(agent_name)
+    if error:
+        return error
+    parts = [_init_one(a) for a in agents]
+    return "\n\n".join([*parts, "Restart Hermes Desktop so the agents load their plugins. "
+                                "Then open Agents → uqac, start a chat and type /uqac cadrage."])
 
 
-def install_or_update() -> str:
-    if not (AGENT_SOURCE / "distribution.yaml").is_file():
-        return f"The agent files are missing from this plugin ({AGENT_SOURCE}). Reinstall the plugin."
-    if _is_installed():
-        switched = _point_agent_at_bundled_source()
-        code, out = _run_hermes(["profile", "update", AGENT_NAME, "-y"], INSTALL_TIMEOUT_S)
-        if code != 0 or "cancelled" in out.lower():
-            return f"Update of the « uqac » agent failed (exit {code}):\n{_tail(out)}"
-        head = [f"The « uqac » agent is updated{_version_suffix()}. Its model and settings were kept.",
-                *([switched] if switched else []), _file_into_section()]
-    else:
-        code, out = _run_hermes(["profile", "install", str(AGENT_SOURCE), "-y"], INSTALL_TIMEOUT_S)
-        if code != 0 or "cancelled" in out.lower() or not _is_installed():
-            return f"Install of the « uqac » agent failed (exit {code}):\n{_tail(out)}"
-        head = [f"The « uqac » agent is installed{_version_suffix().replace(' to ', ' at ')}.",
-                *_copy_model_setup(), _file_into_section()]
-    return "\n".join([*head, "", setup(), "",
-                      "Next: open Agents → uqac in Hermes Desktop, start a chat and type /uqac cadrage."])
+def setup(agent_name: str = "") -> str:
+    agents, error = _pick(agent_name)
+    if error:
+        return error
+    return "\n\n".join([*(_setup_one(a) for a in agents), "Restart Hermes Desktop so the agents load their plugins."])
 
 
 def status() -> str:
-    if not _is_installed():
-        return "The « uqac » agent is not installed. Run /uqac init."
-    version = _read_yaml(_agent_home() / "distribution.yaml").get("version") or "?"
-    rows = [f"  {name:<24} {state:<9} {ver}" for name, ver, state in _agent_plugin_states()]
-    return "\n".join([f"« uqac » agent, version {version}", "Plugins:", *rows])
+    agents, error = _pick("")
+    if error:
+        return error
+    blocks = []
+    for agent in agents:
+        if not agent.installed:
+            blocks.append(f"{agent.label}: not installed. Run /uqac init {agent.name}.")
+            continue
+        rows = [f"  {name:<24} {state:<9} {ver}" for name, ver, state in _plugin_states(agent)]
+        blocks.append("\n".join([f"{agent.label}, version {agent.version}", "Plugins:", *rows]))
+    return "\n\n".join(blocks)
 
 
 def cadrage(project: str, inject, session_key: str) -> str:
-    """Start the Cadrage in the calling « uqac » chat by queuing a user turn there."""
-    if _current_home().resolve() != _agent_home().resolve():
-        return "Type /uqac cadrage in a chat with the « uqac » agent (Agents → uqac)."
+    """Start the Cadrage in the calling chat (a bundled agent's) by queuing a user turn there."""
+    here = _current_home().resolve()
+    if not any(a.installed and a.home.resolve() == here for a in bundled_agents()):
+        return "Type /uqac cadrage in a chat with a UQAC agent (Agents → uqac)."
     project = project.strip()
     text = ("Lance le cadrage (grill) du projet UQAC « " + project + " », selon la procédure de cadrage de tes instructions."
             if project else
@@ -355,16 +412,16 @@ def cadrage(project: str, inject, session_key: str) -> str:
 
 def run(raw_args: str, *, inject=None, session_key: str = "") -> str:
     action, _, rest = (raw_args or "").strip().partition(" ")
-    action = action.lower()
+    action, rest = action.lower(), rest.strip()
     if action == "init":
-        return install_or_update()
+        return init(rest)
     if action == "setup":
-        return setup()
+        return setup(rest)
     if action == "status":
         return status()
     if action == "cadrage":
         if inject is None:
-            return "/uqac cadrage works in a chat with the « uqac » agent, not in a terminal."
+            return "/uqac cadrage works in a chat with a UQAC agent, not in a terminal."
         return cadrage(rest, inject, session_key)
     return USAGE
 
@@ -381,12 +438,16 @@ def make_chat_command(ctx):
 
 
 def setup_cli(subparser) -> None:
-    subs = subparser.add_subparsers(dest="uqac_agent_action")
-    subs.add_parser("init", help="Install the « uqac » agent (or update it), then run setup")
-    subs.add_parser("setup", help="Install and turn on the plugins the « uqac » agent needs")
-    subs.add_parser("status", help="Show the « uqac » agent's version and the state of its plugins")
+    subs = subparser.add_subparsers(dest="uqac_action")
+    p = subs.add_parser("init", help="Install the bundled agents (or update them), then run setup")
+    p.add_argument("agent", nargs="?", default="", help="Only this agent (default: all)")
+    p = subs.add_parser("setup", help="Install and turn on the plugins each agent needs")
+    p.add_argument("agent", nargs="?", default="", help="Only this agent (default: all)")
+    subs.add_parser("status", help="Each bundled agent's version and the state of its plugins")
     subparser.set_defaults(func=cli_command)
 
 
 def cli_command(args) -> None:
-    print(run(getattr(args, "uqac_agent_action", "") or ""))
+    action = getattr(args, "uqac_action", "") or ""
+    agent = getattr(args, "agent", "") or ""
+    print(run(f"{action} {agent}".strip()))
