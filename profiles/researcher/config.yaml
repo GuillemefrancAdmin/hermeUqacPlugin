@@ -1,6 +1,0 @@
-# Researcher role settings only. The model is NOT set here: each user picks their own
-# (hermes -p researcher model). Time limits are applied by Install-HermesCustom.ps1.
-platform_toolsets:
-  cli: [file, kanban, skills, sourcebook, terminal, todo, tts, web]
-kanban:
-  review_dispatch: true
