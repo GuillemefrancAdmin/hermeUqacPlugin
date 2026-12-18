@@ -17,7 +17,7 @@ choices (A–D) and one recommended letter, asking until the fixed points are al
 
 - `plugin.yaml` — plugin metadata.
 - `assets/uqac.jpg` — the UQAC wordmark logo image (olive-green "UQAC" lettering).
-- `dashboard/manifest.json` — dashboard manifest (API-only, hidden tab; no desktop page yet), references the logo image.
+- `dashboard/manifest.json` — dashboard manifest (API-only, hidden tab; no desktop page yet).
 - `dashboard/plugin_api.py` — FastAPI router with the routes above.
 
 ## Grill rules enforced

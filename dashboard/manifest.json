@@ -5,6 +5,5 @@
   "icon": "Organization",
   "version": "1.1.0",
   "tab": {"hidden": true},
-  "api": "plugin_api.py",
-  "image": "assets/uqac.jpg"
+  "api": "plugin_api.py"
 }
