@@ -35,12 +35,12 @@ SECTION_ID = "sec-uqac"  # stable, so every run and every machine files the agen
 
 USAGE = (
     "Usage: /uqac <init|cadrage|status|help>\n"
-    "  init                 Asks Yes / No for each missing agent and plugin. Where no buttons can be\n"
-    "                       shown, prints the numbered menu instead (it installs nothing).\n"
-    "  init <n> [<n> ...]   Approve those items of the menu (numbers or names).\n"
-    "  init all             Approve every item marked ☐.\n"
-    "                       An agent is installed or updated (a fresh install copies this agent's model,\n"
-    "                       provider and key); a plugin is installed, or turned on, in every agent.\n"
+    "  init                 Shows what is installed and asks, in the chat, about the first missing item.\n"
+    "                       Installs nothing.\n"
+    "  init yes | init no   Your answer to the question just asked. Yes installs it (an agent: with this\n"
+    "                       agent's model, provider and key; a plugin: in every agent that lacks it), then\n"
+    "                       the next question follows.\n"
+    "  init <n> … | init all  Approve items by number, or every missing item, without questions.\n"
     "  cadrage [projet]     Start the Cadrage of a UQAC project, in a chat with a UQAC agent.\n"
     "  status               The state of the UQAC plugins in every agent.\n"
     "  help                 Show this message."
@@ -110,8 +110,8 @@ def _tail(text: str, lines: int = 12) -> str:
 # --- Progress shown while /uqac init works -------------------------------------------------------
 
 class _Progress:
-    """One status message in the chat (``ctx.post_message``), edited in place as each step starts and
-    ends; or plain lines in a terminal. Display only: a failure to show it never stops an install."""
+    """Progress lines in a terminal (``hermes uqac init``). In a chat, results go in the command's reply
+    instead. Display only: a failure to show it never stops an install."""
 
     def __init__(self, post: Callable[[str], Any] | None = None, echo: bool = False):
         self._post, self._echo = post, echo
@@ -509,7 +509,7 @@ def _menu_items() -> list[tuple[str, str, str | None]]:
     return items
 
 
-def _menu_text(items: list[tuple[str, str, str | None]]) -> str:
+def _status_lines(items: list[tuple[str, str, str | None]]) -> list[str]:
     lines = []
     for number, (kind, name, todo) in enumerate(items, 1):
         if todo:
@@ -519,16 +519,44 @@ def _menu_text(items: list[tuple[str, str, str | None]]) -> str:
             lines.append(f"  {number}. ✓ {kind} {name} — installed, version {agent.version}")
         else:
             lines.append(f"  {number}. ✓ {kind} {name} — on in every agent")
-    pending = [str(n) for n, (_k, _name, todo) in enumerate(items, 1) if todo]
     not_yet = [a.label for a in bundled_agents() if not a.installed]
     if not_yet:
         lines.append(f"  (Plugins go into {', '.join(not_yet)} too, once it is installed.)")
-    if not pending:
+    return lines
+
+
+def _menu_text(items: list[tuple[str, str, str | None]]) -> str:
+    """The numbered list, for the terminal and for /uqac init <numbers> users."""
+    lines = _status_lines(items)
+    if not any(todo for _k, _n, todo in items):
         return "UQAC setup\n" + "\n".join(lines) + "\n\nEverything is installed and on. Nothing to approve."
-    example = " ".join(pending[:2])
-    return ("UQAC setup — nothing is installed until you approve it.\n" + "\n".join(lines) + "\n\n"
-            f"Approve by number: /uqac init {pending[0]}   ·   several: /uqac init {example}   ·   "
-            "everything marked ☐: /uqac init all")
+    return "UQAC setup — nothing is installed until you approve it.\n" + "\n".join(lines)
+
+
+# Items the user answered « no » to in the current round, per chat (session key). A new /uqac init
+# starts a new round. Kept in memory only: after a gateway restart, /uqac init simply asks again.
+_SKIPPED: dict[str, set[str]] = {}
+
+
+def _next_question(session_key: str) -> str:
+    """The next item to ask about in this chat (agents first, then plugins), as a question to answer in
+    the chat with /uqac init yes or /uqac init no; or the end of the round."""
+    items = _menu_items()
+    skipped = _SKIPPED.get(session_key, set())
+    for kind, name, todo in items:
+        if todo and name not in skipped:
+            return (f"❓ {kind.capitalize()} « {name} » — {todo}.\n"
+                    "   Approve? Answer /uqac init yes   or   /uqac init no")
+    if any(todo for _k, _n, todo in items):
+        left = ", ".join(n for _k, n, todo in items if todo)
+        return f"No more questions. Not installed (you answered no): {left}. Type /uqac init to be asked again."
+    return ("✓ Everything is installed and on. Restart Hermes Desktop so the agents load their plugins, "
+            "then open Agents → uqac, start a chat and type /uqac cadrage.")
+
+
+def _current_item(session_key: str) -> tuple[str, str, str] | None:
+    skipped = _SKIPPED.get(session_key, set())
+    return next(((k, n, t) for k, n, t in _menu_items() if t and n not in skipped), None)
 
 
 def _approve(kind: str, name: str) -> str:
@@ -547,57 +575,34 @@ def _approve_all() -> list[str]:
     return done
 
 
-def _finish(done: list[str]) -> str:
-    items = _menu_items()
-    tail = (_menu_text(items) if any(todo for _k, _n, todo in items) else
-            "Everything is installed and on. Restart Hermes Desktop so the agents load their plugins, "
-            "then open Agents → uqac, start a chat and type /uqac cadrage.")
-    return "\n".join(done) + ("\n\n" if done else "") + tail
+def _finish(done: list[str], session_key: str = "") -> str:
+    return "\n".join(done) + ("\n\n" if done else "") + _next_question(session_key)
 
 
-def _ask_each(ask) -> str | None:
-    """Ask Yes / No for each item marked ☐, with Hermes's choice buttons (``ctx.ask_choice``):
-    agents first, then plugins (so a new agent gets them too). None when no button could be shown."""
-    done: list[str] = []
-    asked = False
-    for phase in ("agent", "plugin"):
-        for number, (kind, name, todo) in enumerate(_menu_items(), 1):
-            if kind != phase or not todo:
-                continue
-            answer = ask(f"UQAC setup: {kind} « {name} » — {todo}. Approve?",
-                         [{"value": "yes", "label": "Yes"}, {"value": "no", "label": "No"}])
-            if answer is None:
-                if not asked:
-                    return None  # nothing can show buttons here: the caller shows the text menu
-                done.append("Stopped: the remaining items were not asked.")
-                return _finish(done)
-            asked = True
-            if answer == "yes":
-                done.append(_approve(kind, name))
-            else:
-                done.append(f"– {number}. {kind} {name}: skipped.")
-                _report(done[-1])
-    if not asked:
-        return None
-    return _finish(done)
-
-
-def init(args: str = "", ask=None) -> str:
-    """``/uqac init``: Yes / No buttons for each pending item when the chat can show them, else the
-    numbered menu (installs nothing).
-    ``/uqac init <number or name> ...`` or ``/uqac init all``: the user's approval of those items."""
+def init(args: str = "", session_key: str = "") -> str:
+    """``/uqac init``: the status list and the first question; installs nothing.
+    ``/uqac init yes`` / ``/uqac init no``: the answer to the question just asked in this chat.
+    ``/uqac init <number or name> ...`` or ``/uqac init all``: approve those items directly."""
     words = [w.strip(",") for w in args.split() if w.strip(",")]
     if words and words[0].lower() == "confirm":  # the older form, /uqac init confirm <name>
         words = words[1:]
     items = _menu_items()
     if not words:
-        if ask is not None and any(todo for _k, _n, todo in items):
-            result = _ask_each(ask)
-            if result is not None:
-                return result
-        return _menu_text(items)
+        _SKIPPED[session_key] = set()  # a new round: ask about everything again
+        return ("UQAC setup — nothing is installed until you answer yes.\n"
+                + "\n".join(_status_lines(items)) + "\n\n" + _next_question(session_key))
+    answer = words[0].lower()
+    if len(words) == 1 and answer in ("yes", "y", "oui", "o", "no", "n", "non"):
+        current = _current_item(session_key)
+        if current is None:
+            return _next_question(session_key)
+        kind, name, _todo = current
+        if answer.startswith(("y", "o")):
+            return _finish([_approve(kind, name)], session_key)
+        _SKIPPED.setdefault(session_key, set()).add(name)
+        return _finish([f"– {kind} « {name} »: not installed."], session_key)
     if [w.lower() for w in words] == ["all"]:
-        return _finish(_approve_all())
+        return _finish(_approve_all(), session_key)
     chosen: list[int] = []
     for word in words:
         if word.isdigit() and 1 <= int(word) <= len(items):
@@ -605,21 +610,21 @@ def init(args: str = "", ask=None) -> str:
         else:
             index = next((i for i, (_k, name, _t) in enumerate(items) if name == word), -1)
         if index < 0:
-            return (f"« {word} » is not in the menu. Type /uqac init to see it, then approve items by number "
-                    f"(1 to {len(items)}) or /uqac init all.")
+            return (f"« {word} » is not something /uqac init knows. Type /uqac init to start, then answer "
+                    "/uqac init yes or /uqac init no.")
         if index not in chosen:
             chosen.append(index)
     done = []
     for index in sorted(chosen):  # numbers are in a safe order: agents before plugins
         kind, name, _todo = items[index]
         current = _menu_items()[index]  # re-read: an earlier approval may have changed it
-        done.append(_approve(kind, name) if current[2] else f"✓ {index + 1}. {kind} {name} — nothing to do")
-    return _finish(done)
+        done.append(_approve(kind, name) if current[2] else f"✓ {kind} {name} — nothing to do")
+    return _finish(done, session_key)
 
 
 def _interactive_init() -> None:
     """``hermes uqac init`` in a terminal: ask yes/no for each item."""
-    print(_menu_text(_menu_items()).split("\n\nApprove by number")[0])
+    print(_menu_text(_menu_items()))
     for phase in ("agent", "plugin"):  # plugins are asked after the agents exist
         for number, (kind, name, todo) in enumerate(_menu_items(), 1):
             if kind != phase or not todo:
@@ -629,7 +634,7 @@ def _interactive_init() -> None:
             except EOFError:
                 answer = ""
             print(_approve(kind, name) if answer in ("y", "yes", "o", "oui") else "Skipped.")
-    print("\n" + _finish([]))
+    print("\n" + _next_question("terminal"))
 
 
 def status() -> str:
@@ -667,11 +672,11 @@ def cadrage(project: str, inject, session_key: str) -> str:
     return "Cadrage started."
 
 
-def run(raw_args: str, *, inject=None, session_key: str = "", ask=None) -> str:
+def run(raw_args: str, *, inject=None, session_key: str = "") -> str:
     action, _, rest = (raw_args or "").strip().partition(" ")
     action, rest = action.lower(), rest.strip()
     if action == "init":
-        return init(rest, ask=ask)
+        return init(rest, session_key=session_key)
     if action == "status":
         return status()
     if action == "cadrage":
@@ -688,9 +693,8 @@ def make_chat_command(ctx):
     def chat_command(raw_args: str, *, platform: str = "", session_key: str = "", **_: Any) -> str:
         if (platform or "").lower() not in LOCAL_PLATFORMS:
             return "/uqac only works in a chat on this computer (Hermes Desktop, CLI or TUI)."
-        with _progress_scope(_Progress(getattr(ctx, "post_message", None))):
-            return run(raw_args, inject=getattr(ctx, "inject_message", None), session_key=session_key,
-                       ask=getattr(ctx, "ask_choice", None))
+        # Everything shows in the chat as this command's reply: no pop-up card, no notification.
+        return run(raw_args, inject=getattr(ctx, "inject_message", None), session_key=session_key)
     return chat_command
 
 

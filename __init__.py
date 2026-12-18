@@ -6,9 +6,8 @@ The dashboard API is served from ``dashboard/manifest.json`` and ``dashboard/plu
 - ``/uqac init|cadrage|status|help`` in a chat on this computer;
 - ``hermes uqac init|status`` in a terminal.
 
-``init`` asks Yes / No for each missing agent and plugin (``ctx.ask_choice`` buttons; a yes/no prompt
-in a terminal). Where no buttons can be shown it prints a numbered menu, approved with
-``/uqac init <numbers>`` or ``/uqac init all``. Nothing is installed without the user's yes.
+``init`` asks, in the chat, about each missing agent and plugin; the user answers ``/uqac init yes``
+or ``/uqac init no``. Nothing is installed without a yes. No pop-up: everything is the command's reply.
 """
 
 from . import uqac_agent
@@ -19,7 +18,7 @@ def register(ctx) -> None:
         "uqac",
         handler=uqac_agent.make_chat_command(ctx),
         description="UQAC: init | cadrage | status | help",
-        args_hint="init | init <numbers> | init all | cadrage [projet] | status | help",
+        args_hint="init | init yes | init no | cadrage [projet] | status | help",
     )
     ctx.register_cli_command(
         name="uqac",
