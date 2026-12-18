@@ -39,12 +39,12 @@ SECTION_ID = "sec-uqac"  # stable, so every run and every machine files the agen
 
 USAGE = (
     "Usage: /uqac <init|cadrage|status|help>\n"
-    "  init                 Shows what is installed and asks, in the chat, about the first missing item.\n"
-    "                       Installs nothing.\n"
-    "  init yes | init no   Your answer to the question just asked. Yes installs it (an agent: with this\n"
-    "                       agent's model, provider and key; a plugin: in every agent that lacks it), then\n"
-    "                       the next question follows.\n"
+    "  init                 The agent asks Yes / No (buttons) about each missing agent and plugin, then\n"
+    "                       installs what you approve. The first time: /uqac init allow.\n"
+    "  init text            The same questions typed in the chat; answer /uqac init yes or /uqac init no.\n"
     "  init <n> … | init all  Approve items by number, or every missing item, without questions.\n"
+    "                       An agent is installed with this agent's model, provider and key; a plugin is\n"
+    "                       installed, or turned on, in every agent that lacks it.\n"
     "  cadrage [projet]     Start the Cadrage of a UQAC project, in a chat with a UQAC agent.\n"
     "  status               The state of the UQAC plugins in every agent.\n"
     "  help                 Show this message."
@@ -588,80 +588,95 @@ def _finish(done: list[str], session_key: str = "") -> str:
     return "\n".join(done) + ("\n\n" if done else "") + _next_question(session_key)
 
 
-# Chats where Yes / No buttons are being asked right now (the questions run in the background).
-_BUTTON_ROUNDS: set[str] = set()
-_BUTTON_LOCK = threading.Lock()
+# --- The agent asks: /uqac init starts a reply in which the agent asks with Hermes's buttons -----
+
+SETUP_TOOL = "uqac_setup"
+
+_AGENT_PROMPT = (
+    "/uqac init — UQAC setup. Call the tool `uqac_setup` with {\"action\": \"list\"} (if it is not in your "
+    "tool list, call it through `tool_call`) and follow its instructions exactly."
+)
 
 
-def _button_round(ask, session_key: str) -> str:
-    """Ask Yes / No (``ctx.ask_choice``) for each missing item, agents first, installing after each Yes.
-    Runs on a background thread, so the chat command has already returned: Hermes Desktop closes its
-    connection when a command blocks for more than 60 s. Returns the closing line of the notification."""
-    asked: set[str] = set()
-    while True:
-        item = next(((k, n, t) for k, n, t in _menu_items() if t and n not in asked), None)
-        if item is None:
-            break
-        kind, name, todo = item
-        log.info("uqac init: asking about %s %s", kind, name)
-        answer = ask(f"UQAC setup: {kind} « {name} » — {todo}. Approve?",
-                     [{"value": "yes", "label": "Yes"}, {"value": "no", "label": "No"}])
-        log.info("uqac init: answer for %s %s: %r", kind, name, answer)
-        if answer is None:
-            if not asked:
-                return ("UQAC setup — no Yes / No buttons could be shown here. "
-                        "Answer in the chat instead: /uqac init yes   or   /uqac init no")
-            _report(f"– {kind} « {name} »: no answer, the questions stopped here.")
-            break
-        asked.add(name)
-        if answer == "yes":
-            _approve(kind, name)
-        else:
-            _SKIPPED.setdefault(session_key, set()).add(name)
-            _report(f"– {kind} « {name} »: not installed (you answered No).")
-    if any(todo for _k, _n, todo in _menu_items()):
-        return "UQAC setup — finished. Some items are still missing: type /uqac init to see them."
-    return ("UQAC setup — finished: everything is installed and on. Restart Hermes Desktop, then open "
-            "Agents → uqac and type /uqac cadrage.")
+def _current_agent_name() -> str:
+    home = _current_home().resolve()
+    return "default" if home == _root_home().resolve() else home.name
 
 
-def _start_button_round(ctx, session_key: str) -> str | None:
-    """Start the Yes / No buttons in the background and return the chat reply at once; None when this
-    chat cannot ask with buttons (the caller asks in text)."""
-    ask = getattr(ctx, "ask_choice", None)
-    if ask is None:
+def _agent_may_start_replies(home: Path) -> bool:
+    return _cadrage_allowed(home)  # the same setting: plugins.entries.<plugin>.allow_gateway_injection
+
+
+def _start_agent_setup(ctx, session_key: str) -> str | None:
+    """Start an agent reply in this chat that runs the setup with buttons; None when it could not."""
+    inject = getattr(ctx, "inject_message", None)
+    if inject is None:
         return None
-    with _BUTTON_LOCK:
-        if session_key in _BUTTON_ROUNDS:
-            return "UQAC setup is already asking its questions in this chat: answer the Yes / No buttons."
-        _BUTTON_ROUNDS.add(session_key)
-    snapshot = contextvars.copy_context()  # keeps this chat's session and its button asker
-    progress = _Progress(getattr(ctx, "post_message", None))
-
-    def worker() -> None:
-        closing = None
-        log.info("uqac init: button round started for session %r", session_key)
-        try:
-            _PROGRESS.set(progress)
-            closing = _button_round(ask, session_key)
-        except Exception as exc:  # never die silently: say so in the notification
-            log.warning("uqac init: button round failed", exc_info=True)
-            closing = f"UQAC setup — stopped by an error: {exc}"
-        finally:
-            with _BUTTON_LOCK:
-                _BUTTON_ROUNDS.discard(session_key)
-            progress.close(head=closing)
-
     try:
-        threading.Thread(target=snapshot.run, args=(worker,), daemon=True, name="uqac-init").start()
+        accepted = inject(_AGENT_PROMPT, role="user", session_key=session_key or None)
     except Exception:
-        with _BUTTON_LOCK:
-            _BUTTON_ROUNDS.discard(session_key)
+        log.warning("uqac init: could not start the agent reply", exc_info=True)
         return None
-    return ("UQAC setup — nothing is installed until you answer Yes.\n"
-            + "\n".join(_status_lines(_menu_items())) + "\n\n"
-            "The questions open now as Yes / No buttons, one at a time. Each install's progress and result "
-            "show in a notification, updated in place.")
+    if not accepted:
+        return None
+    return ("UQAC setup: the agent now asks you about each missing item with Yes / No buttons, "
+            "and installs what you approve. Its questions, your answers and the results stay in this chat.")
+
+
+def setup_tool(args: dict | None = None, **_: Any) -> str:
+    """The ``uqac_setup`` tool. ``list``: the missing items and how to ask about them. ``install``: install
+    the items the user answered Yes to. Only items missing right now can be installed."""
+    args = args or {}
+    action = str(args.get("action") or "list").lower()
+    items = _menu_items()
+    pending = [(k, n, t) for k, n, t in items if t]
+    if action == "list":
+        if not pending:
+            return "Everything is installed and on. Tell the user; there is nothing to ask."
+        rows = "\n".join(f"- item « {n} »: question « {k.capitalize()} « {n} » — {t}. Approve? »"
+                         for k, n, t in pending)
+        return ("Missing UQAC items:\n" + rows + "\n\nInstructions: ask the user with ONE `clarify` call: one "
+                "question per item above, in this order, each with exactly the choices [\"Yes\", \"No\"]. Then "
+                "call `uqac_setup` with {\"action\": \"install\", \"items\": [the item names answered Yes]}. "
+                "Never include an item the user did not answer Yes to. If every answer is No, or the user "
+                "cancels, install nothing. Finally show the user the install results as they are.")
+    if action != "install":
+        return "Unknown action. Use « list » or « install »."
+    wanted = [str(n) for n in (args.get("items") or [])]
+    names = {n for _k, n, _t in pending}
+    refused = [n for n in wanted if n not in names]
+    if refused:
+        return (f"Refused: {', '.join(refused)} — not a missing UQAC item. Missing items: "
+                f"{', '.join(sorted(names)) or 'none'}. Nothing was installed.")
+    if not wanted:
+        return "Nothing to install: no item was approved."
+    results = []
+    for phase in ("agent", "plugin"):  # agents first, so their plugins go into them too
+        for kind, name, _t in _menu_items():
+            if kind == phase and name in wanted:
+                current = next((t for k, n, t in _menu_items() if n == name), None)
+                results.append(_approve(kind, name) if current else f"✓ {kind} {name} — already done")
+    left = [n for _k, n, t in _menu_items() if t]
+    tail = ("Everything is installed and on. Tell the user to restart Hermes Desktop so the agents load "
+            "their plugins." if not left else f"Still missing: {', '.join(left)}.")
+    return "\n".join(results) + "\n\n" + tail
+
+
+SETUP_TOOL_SCHEMA = {
+    "name": SETUP_TOOL,
+    "description": ("UQAC setup, started by /uqac init. action « list »: the missing UQAC agents and plugins, "
+                    "with how to ask the user about them. action « install »: install the items the user "
+                    "answered Yes to (only missing UQAC items are accepted)."),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "action": {"type": "string", "enum": ["list", "install"]},
+            "items": {"type": "array", "items": {"type": "string"},
+                      "description": "For install: the item names the user answered Yes to."},
+        },
+        "required": ["action"],
+    },
+}
 
 
 def init(args: str = "", session_key: str = "", ctx=None) -> str:
@@ -672,12 +687,25 @@ def init(args: str = "", session_key: str = "", ctx=None) -> str:
     if words and words[0].lower() == "confirm":  # the older form, /uqac init confirm <name>
         words = words[1:]
     items = _menu_items()
-    if session_key in _BUTTON_ROUNDS:
-        return "UQAC setup is asking its questions with Yes / No buttons in this chat: answer them there."
+    if words and words[0].lower() == "allow" and ctx is not None:
+        name = _current_agent_name()
+        path = f"plugins.entries.{PLUGIN_NAME}.allow_gateway_injection"
+        code, out = _run_hermes(["-p", name, "config", "set", path, "true"], CONFIG_TIMEOUT_S)
+        if code != 0:
+            return f"Could not allow it (exit {code}):\n{_tail(out, 4)}"
+        words = []  # go on with the setup
+    if words and words[0].lower() == "text":
+        words = []
+        ctx = None  # typed questions instead of the agent's buttons
     if not words:
         _SKIPPED[session_key] = set()  # a new round: ask about everything again
         if ctx is not None and any(todo for _k, _n, todo in items):
-            reply = _start_button_round(ctx, session_key)
+            if not _agent_may_start_replies(_current_home()):
+                return ("UQAC setup asks its questions through the agent, with Yes / No buttons. For that, the "
+                        "UQAC plugin needs your permission to start an agent reply in this agent's chats.\n"
+                        "   Allow it: /uqac init allow\n"
+                        "   Or answer typed questions instead: /uqac init text")
+            reply = _start_agent_setup(ctx, session_key)
             if reply is not None:
                 return reply
         return ("UQAC setup — nothing is installed until you answer yes.\n"

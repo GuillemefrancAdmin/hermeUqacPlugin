@@ -24,8 +24,10 @@ Every UQAC command is under `/uqac`. Each runs only when you type it.
 
 | Command | Where | What it does |
 |---|---|---|
-| `/uqac init` | any chat on this computer | Replies at once with the state of each bundled agent ([`agents/`](agents/)) and each UQAC plugin in every agent of this Hermes (the default agent included), then asks about each missing item, agents first, with **Yes / No buttons** (`ctx.ask_choice`). The buttons run in the background, so the chat stays usable. Each Yes installs that item; progress and results show in one notification, updated in place (`ctx.post_message`). Where no buttons can be shown, the question is asked in the chat as text instead. |
-| `/uqac init yes` / `/uqac init no` | the same chat | The text answer, where no buttons can be shown, which stays in the chat under the question. **Yes** installs it: an agent is installed or updated from `agents/` (a fresh install copies the current agent's model, provider and provider key, `key_env`, copied file to file, never shown; files the agent into a **uqac** section of Hermes Desktop's Agents list; lets `/uqac cadrage` start a turn there); a plugin is installed with its Python packages, or turned on, in every agent that lacks it. **No** skips it until the next `/uqac init`. The reply shows the result, then the next question. Questions, answers and results all stay in the chat: no pop-up. |
+| `/uqac init` | any chat on this computer | Starts an agent reply in which the agent asks, with **Yes / No buttons** (Hermes's `clarify` question form), about each missing item: each bundled agent ([`agents/`](agents/)) not installed or not up to date, then each UQAC plugin missing or off in any agent of this Hermes (the default agent included). It then calls the plugin's `uqac_setup` tool with the items answered Yes. Questions, answers and install results stay in the chat. The first time, it asks for `/uqac init allow`: the permission for the plugin to start an agent reply in this agent's chats (`allow_gateway_injection`). |
+| `/uqac init allow` | any chat | Gives that permission to the current agent, then starts the setup. |
+| `/uqac init text` | any chat | The same questions without the agent: typed in the chat, answered with `/uqac init yes` or `/uqac init no`. |
+| `/uqac init yes` / `/uqac init no` | the same chat | The answer to a typed question (`/uqac init text`). **Yes** installs it: an agent is installed or updated from `agents/` (a fresh install copies the current agent's model, provider and provider key, `key_env`, copied file to file, never shown; files it into a **uqac** section of Hermes Desktop's Agents list; lets `/uqac cadrage` start a turn there); a plugin is installed with its Python packages, or turned on, in every agent that lacks it. **No** skips it until the next round. |
 | `/uqac init <n> [<n> …]`, `/uqac init all` | any chat | Approve items by their number in the list, or every missing item, without questions. Only the list's items can be approved. |
 | `hermes uqac init` | a terminal | The same menu, asking `Approve? [y/N]` for each ☐ item. `hermes uqac init 2 5` or `hermes uqac init all` approve without asking. |
 | `/uqac cadrage [projet]` | a chat with a bundled agent | Starts the project's Cadrage in that chat. |
@@ -49,7 +51,7 @@ Every UQAC command is under `/uqac`. Each runs only when you type it.
 - `assets/uqac.jpg` — the UQAC wordmark logo image (olive-green "UQAC" lettering).
 - `dashboard/manifest.json` — dashboard manifest (API-only, hidden tab; no desktop page yet).
 - `dashboard/plugin_api.py` — FastAPI router with the routes above.
-- `__init__.py`, `uqac_agent.py` — the `/uqac` commands.
+- `__init__.py`, `uqac_agent.py` — the `/uqac` commands and the `uqac_setup` tool.
 - `agents/<name>/` — one Hermes agent distribution per folder (`distribution.yaml`, `SOUL.md`, `config.yaml`). Today: [`agents/uqac/`](agents/uqac/). `/uqac init` installs them from here, so the plugin and its agents always update together.
 - `agents/plugins.yaml` — how `/uqac init` installs a plugin whose install name differs from its plugin name.
 
@@ -60,12 +62,13 @@ Every UQAC command is under `/uqac`. Each runs only when you type it.
 2. If one of those plugins installs under another name, add it to `agents/plugins.yaml`.
 3. Push, update the plugin, then run `/uqac init`.
 
-## Why the buttons run in the background
+## Why the agent asks the questions
 
-Hermes Desktop closes its connection when a chat command blocks for more than 60 seconds (`ws dispatch lane
-stalled`), and the chat goes blank. A command waiting for a button click would do exactly that, so `/uqac init`
-returns at once and asks its Yes / No questions from a background thread. A finished command cannot add to the chat,
-so the install progress and results show in a notification.
+Hermes Desktop cannot show buttons for a plugin command: a command waiting for a click blocks Desktop's connection,
+which Desktop closes after 60 seconds (the chat goes blank), and a question asked after the command has returned is
+never shown. Buttons do show inside an agent reply, so `/uqac init` starts one and the agent asks with Hermes's
+`clarify` form. The `uqac_setup` tool installs only items that are missing right now and only UQAC agents and plugins;
+which items the user approved is reported by the agent, so the model has to follow its instructions.
 
 ## Grill rules enforced
 

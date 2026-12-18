@@ -17,3 +17,5 @@ requires_plugins:
     version_range: ">=1.1.4"
   - id: sourcebook
     version_range: ">=0.1.2"
+provides_tools:
+  - uqac_setup

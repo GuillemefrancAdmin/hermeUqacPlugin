@@ -6,9 +6,9 @@ The dashboard API is served from ``dashboard/manifest.json`` and ``dashboard/plu
 - ``/uqac init|cadrage|status|help`` in a chat on this computer;
 - ``hermes uqac init|status`` in a terminal.
 
-``init`` asks Yes / No (``ctx.ask_choice`` buttons, on a background thread) about each missing agent and
-plugin; progress shows in a notification. Without buttons the user answers ``/uqac init yes`` or
-``/uqac init no``. Nothing is installed without a yes.
+``/uqac init`` starts an agent reply (``ctx.inject_message``) in which the agent asks Yes / No with
+Hermes's ``clarify`` buttons, then calls the ``uqac_setup`` tool with the items answered Yes; the tool
+installs only missing UQAC items. ``/uqac init text`` asks typed questions instead.
 """
 
 from . import uqac_agent
@@ -19,7 +19,14 @@ def register(ctx) -> None:
         "uqac",
         handler=uqac_agent.make_chat_command(ctx),
         description="UQAC: init | cadrage | status | help",
-        args_hint="init | init yes | init no | cadrage [projet] | status | help",
+        args_hint="init | init allow | init text | init yes | init no | cadrage [projet] | status | help",
+    )
+    ctx.register_tool(
+        name=uqac_agent.SETUP_TOOL,
+        toolset="uqac",
+        schema=uqac_agent.SETUP_TOOL_SCHEMA,
+        handler=uqac_agent.setup_tool,
+        description=uqac_agent.SETUP_TOOL_SCHEMA["description"],
     )
     ctx.register_cli_command(
         name="uqac",
