@@ -5,38 +5,39 @@ A Hermes agent distribution that runs the **Cadrage** (grill interview) of UQAC 
 
 ## Install
 
-```bash
-hermes profile install github.com/GuillemefrancAdmin/hermeUqacAgent --alias
-```
-
-Then:
-
-1. Pick a model: run `uqac setup`, or choose one in Hermes Desktop for the **uqac** agent.
-2. Open a chat with the **uqac** agent and say « configure-toi ». It follows the `uqac-setup` skill: it
-   shows the plugin install commands and runs them once you approve.
-
-## Update
+Install the plugin in your default agent, then let it create this agent:
 
 ```bash
-hermes profile update uqac
+hermes plugins install GuillemefrancAdmin/hermeUqacPlugin --enable
 ```
 
-Your model, keys, memories and sessions are kept. `config.yaml` is kept too, unless you pass `--force-config`.
+Then, in a Hermes chat: `/uqac init`. It installs this agent, copies your model and provider to it, files it
+into a **uqac** section of the Agents list, and installs and turns on its plugins.
+
+## Commands
+
+All commands are under `/uqac`:
+
+| Command | What it does |
+|---|---|
+| `/uqac init` | Install this agent (or update it), then run setup. |
+| `/uqac setup` | Install and turn on the plugins this agent needs. |
+| `/uqac cadrage [projet]` | Start a project's Cadrage, in a chat with this agent. |
+| `/uqac status` | This agent's version and the state of its plugins. |
+| `/uqac help` | The list above. |
 
 ## Contents
 
 | File | Purpose |
 |---|---|
 | `distribution.yaml` | Agent name, version, minimum Hermes version. |
-| `SOUL.md` | The agent's instructions (French): Cadrage rules and working rules. |
+| `SOUL.md` | The agent's instructions (French): the Cadrage procedure and working rules. |
 | `config.yaml` | Turns on the five required plugins. Model and provider are left to you. |
-| `skills/uqac/uqac-setup/` | Installs and turns on the required plugins, with your approval. |
-| `skills/uqac/uqac-cadrage/` | How to run a Cadrage round and where answers are written. |
 
 ## Required plugins
 
-`uqac-project-management`, `projects-hub`, `kanban-empowered`, `memory-wiki`, `sourcebook`.
-Hermes does not install plugins together with an agent; the `uqac-setup` skill does it, one approved command at a time.
+`uqac-project-management`, `projects-hub`, `kanban-empowered`, `memory-wiki` (installed as `hermes-memory-wiki`),
+`sourcebook`. `/uqac setup` installs them.
 
 ## Not included
 
