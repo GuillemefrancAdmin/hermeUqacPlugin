@@ -12,7 +12,7 @@ hermes plugins install GuillemefrancAdmin/hermeUqacPlugin --enable
 ```
 
 Then, in a Hermes chat: `/uqac init`. It installs this agent from the plugin's `agents/uqac/` folder, copies your model
-and provider to it, files it into a **uqac** section of the Agents list, and installs and turns on its plugins.
+and provider to it, files it into a **uqac** section of the Agents list, and lists the plugins to approve, one at a time, with `/uqac setup confirm <plugin>`.
 
 To update: update the plugin (Hermes Market, or `hermes plugins update uqac-project-management`), then `/uqac init`.
 
@@ -22,8 +22,9 @@ All commands are under `/uqac`:
 
 | Command | What it does |
 |---|---|
-| `/uqac init [agent]` | Install the plugin's agents, or only the one named (or update them), then run setup. |
-| `/uqac setup [agent]` | Install and turn on the UQAC plugins in every agent of this Hermes (or only the one named). |
+| `/uqac init [agent]` | Install the plugin's agents, or only the one named (or update them), then list the plugins to approve. |
+| `/uqac setup [agent]` | List the UQAC plugins missing or off in every agent (or only the one named). Installs nothing. |
+| `/uqac setup confirm <plugin> [agent]` | Approve one plugin: install it (or turn it on) where it is missing. |
 | `/uqac cadrage [projet]` | Start a project's Cadrage, in a chat with this agent. |
 | `/uqac status` | The state of the UQAC plugins in every agent. |
 | `/uqac help` | The list above. |
@@ -39,7 +40,7 @@ All commands are under `/uqac`:
 ## Required plugins
 
 `uqac-project-management`, `projects-hub`, `kanban-empowered`, `memory-wiki` (installed as `hermes-memory-wiki`),
-`sourcebook`. `/uqac setup` installs them.
+`sourcebook`. `/uqac setup` lists them; `/uqac setup confirm <plugin>` installs each one.
 
 ## Not included
 

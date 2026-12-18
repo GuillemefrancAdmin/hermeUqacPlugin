@@ -15,7 +15,7 @@ def register(ctx) -> None:
         "uqac",
         handler=uqac_agent.make_chat_command(ctx),
         description="UQAC: init | setup | cadrage | status | help",
-        args_hint="init [agent] | setup [agent] | cadrage [projet] | status | help",
+        args_hint="init [agent] | setup [agent] | setup confirm <plugin> [agent] | cadrage [projet] | status | help",
     )
     ctx.register_cli_command(
         name="uqac",
