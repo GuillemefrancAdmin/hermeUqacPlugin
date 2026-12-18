@@ -13,7 +13,8 @@ from pathlib import Path
 from typing import Any
 
 AGENT_NAME = "uqac"
-AGENT_REPO = "github.com/GuillemefrancAdmin/hermeUqacAgent"
+# The agent distribution ships inside this plugin (agent/), so plugin and agent always update together.
+AGENT_SOURCE = Path(__file__).resolve().parent / "agent"
 
 # Chat surfaces on this computer. Messaging platforms (Telegram, Discord, ...) are refused: anyone in
 # such a chat could otherwise install software on this machine.
@@ -283,15 +284,41 @@ def setup() -> str:
 
 # --- Commands -------------------------------------------------------------------------------------
 
+def _point_agent_at_bundled_source() -> str | None:
+    """Record this plugin's agent/ folder as the installed agent's source, so `profile update` reads it.
+
+    Only the `source:` line of the agent's distribution.yaml changes; `profile update` then keeps the
+    agent's config.yaml, chats, memories and .env (a forced reinstall would overwrite config.yaml).
+    Returns a note when the source was switched, else None.
+    """
+    path = _agent_home() / "distribution.yaml"
+    data = _read_yaml(path)
+    recorded = str(data.get("source") or "").strip()
+    try:
+        if recorded and Path(recorded).expanduser().resolve() == AGENT_SOURCE:
+            return None
+    except (OSError, ValueError):
+        pass
+    import yaml
+    data["source"] = str(AGENT_SOURCE)
+    tmp = path.with_suffix(".yaml.tmp")
+    tmp.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")
+    os.replace(tmp, path)
+    return f"Source: now updated from this plugin (was {recorded or 'unknown'})."
+
+
 def install_or_update() -> str:
+    if not (AGENT_SOURCE / "distribution.yaml").is_file():
+        return f"The agent files are missing from this plugin ({AGENT_SOURCE}). Reinstall the plugin."
     if _is_installed():
+        switched = _point_agent_at_bundled_source()
         code, out = _run_hermes(["profile", "update", AGENT_NAME, "-y"], INSTALL_TIMEOUT_S)
         if code != 0 or "cancelled" in out.lower():
             return f"Update of the « uqac » agent failed (exit {code}):\n{_tail(out)}"
         head = [f"The « uqac » agent is updated{_version_suffix()}. Its model and settings were kept.",
-                _file_into_section()]
+                *([switched] if switched else []), _file_into_section()]
     else:
-        code, out = _run_hermes(["profile", "install", AGENT_REPO, "-y"], INSTALL_TIMEOUT_S)
+        code, out = _run_hermes(["profile", "install", str(AGENT_SOURCE), "-y"], INSTALL_TIMEOUT_S)
         if code != 0 or "cancelled" in out.lower() or not _is_installed():
             return f"Install of the « uqac » agent failed (exit {code}):\n{_tail(out)}"
         head = [f"The « uqac » agent is installed{_version_suffix().replace(' to ', ' at ')}.",

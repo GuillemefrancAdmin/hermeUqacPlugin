@@ -24,7 +24,7 @@ Every UQAC command is under `/uqac`. Each runs only when you type it.
 
 | Command | Where | What it does |
 |---|---|---|
-| `/uqac init` | any chat on this computer, or `hermes uqac init` | Installs the [uqac agent](https://github.com/GuillemefrancAdmin/hermeUqacAgent) (or updates it), then runs setup. A fresh install copies the current agent's model, provider and provider key (`key_env`, copied file to file, never shown) and files the agent into a **uqac** section of Hermes Desktop's Agents list. |
+| `/uqac init` | any chat on this computer, or `hermes uqac init` | Installs the uqac agent from this plugin's [`agent/`](agent/) folder (or updates it from there), then runs setup. A fresh install copies the current agent's model, provider and provider key (`key_env`, copied file to file, never shown) and files the agent into a **uqac** section of Hermes Desktop's Agents list. |
 | `/uqac setup` | any chat, or `hermes uqac setup` | Installs and turns on the uqac agent's plugins: this one, `projects-hub`, `kanban-empowered`, `memory-wiki` (installed as `hermes-memory-wiki`), `sourcebook`. Also lets `/uqac cadrage` start a turn (`allow_gateway_injection`). |
 | `/uqac cadrage [projet]` | a chat with the uqac agent | Starts the project's Cadrage in that chat. |
 | `/uqac status` | any chat, or `hermes uqac status` | The uqac agent's version and the state of each plugin. |
@@ -48,6 +48,7 @@ Every UQAC command is under `/uqac`. Each runs only when you type it.
 - `dashboard/manifest.json` — dashboard manifest (API-only, hidden tab; no desktop page yet).
 - `dashboard/plugin_api.py` — FastAPI router with the routes above.
 - `__init__.py`, `uqac_agent.py` — the `/uqac` commands.
+- `agent/` — the « uqac » agent (Hermes agent distribution: `distribution.yaml`, `SOUL.md`, `config.yaml`). `/uqac init` installs it from here, so the plugin and the agent always update together.
 
 ## Grill rules enforced
 

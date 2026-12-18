@@ -1,18 +1,20 @@
 # uqac — Hermes agent for UQAC projects
 
-A Hermes agent distribution that runs the **Cadrage** (grill interview) of UQAC projects with the
-[uqac-project-management](https://github.com/GuillemefrancAdmin/hermeUqacPlugin) plugin.
+A Hermes agent distribution that runs the **Cadrage** (grill interview) of UQAC projects. It ships inside the
+[uqac-project-management](../README.md) plugin, so the plugin and the agent always update together.
 
 ## Install
 
-Install the plugin in your default agent, then let it create this agent:
+Install the plugin in your default agent:
 
 ```bash
 hermes plugins install GuillemefrancAdmin/hermeUqacPlugin --enable
 ```
 
-Then, in a Hermes chat: `/uqac init`. It installs this agent, copies your model and provider to it, files it
-into a **uqac** section of the Agents list, and installs and turns on its plugins.
+Then, in a Hermes chat: `/uqac init`. It installs this agent from the plugin's `agent/` folder, copies your model
+and provider to it, files it into a **uqac** section of the Agents list, and installs and turns on its plugins.
+
+To update: update the plugin (Hermes Market, or `hermes plugins update uqac-project-management`), then `/uqac init`.
 
 ## Commands
 
