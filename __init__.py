@@ -6,7 +6,8 @@ The dashboard API is served from ``dashboard/manifest.json`` and ``dashboard/plu
 - ``/uqac init|cadrage|status|help`` in a chat on this computer;
 - ``hermes uqac init|status`` in a terminal.
 
-``init`` installs nothing by itself: each agent or plugin it lists needs ``/uqac init confirm <name>``.
+``init`` shows a numbered menu and installs nothing: each item needs the user's approval
+(``/uqac init <numbers>`` or ``/uqac init all``; in a terminal, a yes/no prompt per item).
 """
 
 from . import uqac_agent
@@ -17,7 +18,7 @@ def register(ctx) -> None:
         "uqac",
         handler=uqac_agent.make_chat_command(ctx),
         description="UQAC: init | cadrage | status | help",
-        args_hint="init | init confirm <name> | cadrage [projet] | status | help",
+        args_hint="init | init <numbers> | init all | cadrage [projet] | status | help",
     )
     ctx.register_cli_command(
         name="uqac",

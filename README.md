@@ -24,8 +24,9 @@ Every UQAC command is under `/uqac`. Each runs only when you type it.
 
 | Command | Where | What it does |
 |---|---|---|
-| `/uqac init` | any chat on this computer, or `hermes uqac init` | **Installs nothing.** Lists what is missing: each agent bundled in [`agents/`](agents/) that is not installed or not up to date, then each UQAC plugin missing or off in any agent of this Hermes (the default agent included), with where it would install from. |
-| `/uqac init confirm <name>` | any chat, or `hermes uqac init confirm <name>` | Your approval for one item of that list. An **agent**: installs or updates it from `agents/`; a fresh install copies the current agent's model, provider and provider key (`key_env`, copied file to file, never shown) and files the agent into a **uqac** section of Hermes Desktop's Agents list; it also lets `/uqac cadrage` start a turn there (`allow_gateway_injection`). A **plugin**: installs it with its Python packages (or turns it on) in every agent that lacks it. Only the bundled agents and the plugins they list in their `config.yaml`, plus this one, are accepted. |
+| `/uqac init` | any chat on this computer | **The UQAC setup menu. Installs nothing.** Numbered, always in the same order: each agent bundled in [`agents/`](agents/), then each UQAC plugin. ☐ marks what is missing (an agent not installed or not up to date; a plugin missing or off in any agent of this Hermes, the default agent included), with what approving it would do. |
+| `/uqac init <n> [<n> …]`, `/uqac init all` | any chat | Your approval of those items (numbers or names), or of every ☐ item. An **agent** is installed or updated from `agents/`; a fresh install copies the current agent's model, provider and provider key (`key_env`, copied file to file, never shown), files the agent into a **uqac** section of Hermes Desktop's Agents list and lets `/uqac cadrage` start a turn there (`allow_gateway_injection`). A **plugin** is installed with its Python packages (or turned on) in every agent that lacks it. Only the menu's items can be approved. |
+| `hermes uqac init` | a terminal | The same menu, asking `Approve? [y/N]` for each ☐ item. `hermes uqac init 2 5` or `hermes uqac init all` approve without asking. |
 | `/uqac cadrage [projet]` | a chat with a bundled agent | Starts the project's Cadrage in that chat. |
 | `/uqac status` | any chat, or `hermes uqac status` | For every agent of this Hermes, the state of each UQAC plugin (and the version of bundled agents). |
 | `/uqac help` | any chat | The list above. |
@@ -49,7 +50,7 @@ Every UQAC command is under `/uqac`. Each runs only when you type it.
 - `dashboard/plugin_api.py` — FastAPI router with the routes above.
 - `__init__.py`, `uqac_agent.py` — the `/uqac` commands.
 - `agents/<name>/` — one Hermes agent distribution per folder (`distribution.yaml`, `SOUL.md`, `config.yaml`). Today: [`agents/uqac/`](agents/uqac/). `/uqac init` installs them from here, so the plugin and its agents always update together.
-- `agents/plugins.yaml` — how `/uqac init confirm` installs a plugin whose install name differs from its plugin name.
+- `agents/plugins.yaml` — how `/uqac init` installs a plugin whose install name differs from its plugin name.
 
 ## Adding an agent
 

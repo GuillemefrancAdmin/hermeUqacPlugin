@@ -33,11 +33,11 @@ SECTION_ID = "sec-uqac"  # stable, so every run and every machine files the agen
 
 USAGE = (
     "Usage: /uqac <init|cadrage|status|help>\n"
-    "  init                 List what is missing: the UQAC agents, and the UQAC plugins in every agent.\n"
-    "                       Installs nothing.\n"
-    "  init confirm <name>  Approve one item from that list: an agent (installed or updated; a fresh\n"
-    "                       install copies this agent's model, provider and key) or a plugin (installed,\n"
-    "                       or turned on, in every agent that lacks it).\n"
+    "  init                 The UQAC setup menu: the agents and plugins, numbered. Installs nothing.\n"
+    "  init <n> [<n> ...]   Approve those items of the menu (numbers or names).\n"
+    "  init all             Approve every item marked ☐.\n"
+    "                       An agent is installed or updated (a fresh install copies this agent's model,\n"
+    "                       provider and key); a plugin is installed, or turned on, in every agent.\n"
     "  cadrage [projet]     Start the Cadrage of a UQAC project, in a chat with a UQAC agent.\n"
     "  status               The state of the UQAC plugins in every agent.\n"
     "  help                 Show this message."
@@ -369,7 +369,7 @@ def _agent_todo(agent: Agent) -> str | None:
 
 
 def _install_agent(agent: Agent) -> str:
-    """Install or update one bundled agent. Runs only from /uqac init confirm <agent>."""
+    """Install or update one bundled agent. Runs only when the user approves it in /uqac init."""
     if agent.installed:
         switched = _point_at_bundled_source(agent)
         code, out = _run_hermes(["profile", "update", agent.name, "-y"], INSTALL_TIMEOUT_S)
@@ -390,7 +390,7 @@ def _install_agent(agent: Agent) -> str:
 # --- Install / turn on a plugin -------------------------------------------------------------------
 
 def _install_plugin(plugin: str, sources: dict[str, str]) -> str:
-    """Install or turn on one plugin in every agent that lacks it. Runs only from /uqac init confirm <plugin>."""
+    """Install or turn on one plugin in every agent that lacks it. Runs only when the user approves it in /uqac init."""
     bundled = {a.name for a in bundled_agents()}
     lines = []
     for agent in existing_agents():
@@ -415,63 +415,115 @@ def _install_plugin(plugin: str, sources: dict[str, str]) -> str:
 
 # --- /uqac init -----------------------------------------------------------------------------------
 
-def _plan() -> tuple[list[tuple[str, str]], str]:
-    """(name to approve, what it does) for everything init would do, and the per-agent plugin table."""
-    todo: list[tuple[str, str]] = []
-    for agent in bundled_agents():
-        what = _agent_todo(agent)
-        if what:
-            todo.append((agent.name, what))
-    plugins, sources = all_required_plugins(), _plugin_sources()
-    table = []
-    for agent in existing_agents():
-        rows = []
-        for name, version, state in _plugin_states(agent.home, plugins):
-            rows.append(f"  {'✓' if state == 'enabled' else '•'} {name} {version}".rstrip()
-                        + {"enabled": " — on", "disabled": " — off", "missing": " — missing"}[state])
-            if state != "enabled" and name not in [n for n, _w in todo]:
-                where = f"from « {sources.get(name, name)} », with its Python packages"
-                todo.append((name, f"install the plugin {name} ({where}), or turn it on, in every agent that lacks it"
-                             if state == "missing" else f"turn on the plugin {name} in every agent where it is off"))
-        table.append("\n".join([f"{agent.label}:", *rows]))
-    not_yet = [a for a in bundled_agents() if not a.installed]
+def _menu_items() -> list[tuple[str, str, str | None]]:
+    """The menu, always in the same order so its numbers never change: each bundled agent, then each
+    UQAC plugin. (kind, name, what approving it would do — None when there is nothing to do)."""
+    items: list[tuple[str, str, str | None]] = [("agent", a.name, _agent_todo(a)) for a in bundled_agents()]
+    sources, agents = _plugin_sources(), existing_agents()
+    for plugin in all_required_plugins():
+        missing, off = [], []
+        for agent in agents:
+            (_n, _v, state), = _plugin_states(agent.home, [plugin])
+            if state == "missing":
+                missing.append(agent.name)
+            elif state == "disabled":
+                off.append(agent.name)
+        parts = []
+        if missing:
+            parts.append(f"missing in {', '.join(missing)}: installs it from « {sources.get(plugin, plugin)} », "
+                         "with its Python packages")
+        if off:
+            parts.append(f"off in {', '.join(off)}: turns it on")
+        items.append(("plugin", plugin, "; ".join(parts) or None))
+    return items
+
+
+def _menu_text(items: list[tuple[str, str, str | None]]) -> str:
+    lines = []
+    for number, (kind, name, todo) in enumerate(items, 1):
+        if todo:
+            lines.append(f"  {number}. ☐ {kind} {name} — {todo}")
+        elif kind == "agent":
+            agent = next(a for a in bundled_agents() if a.name == name)
+            lines.append(f"  {number}. ✓ {kind} {name} — installed, version {agent.version}")
+        else:
+            lines.append(f"  {number}. ✓ {kind} {name} — on in every agent")
+    pending = [str(n) for n, (_k, _name, todo) in enumerate(items, 1) if todo]
+    not_yet = [a.label for a in bundled_agents() if not a.installed]
     if not_yet:
-        table.append("Not installed yet: " + ", ".join(a.label for a in not_yet)
-                     + ". Its plugins are listed once you approve it.")
-    return todo, "\n\n".join(table)
+        lines.append(f"  (Plugins go into {', '.join(not_yet)} too, once it is installed.)")
+    if not pending:
+        return "UQAC setup\n" + "\n".join(lines) + "\n\nEverything is installed and on. Nothing to approve."
+    example = " ".join(pending[:2])
+    return ("UQAC setup — nothing is installed until you approve it.\n" + "\n".join(lines) + "\n\n"
+            f"Approve by number: /uqac init {pending[0]}   ·   several: /uqac init {example}   ·   "
+            "everything marked ☐: /uqac init all")
 
 
-def _plan_text() -> str:
-    todo, table = _plan()
-    if not todo:
-        return table + "\n\nEverything is installed and on. Nothing to approve."
-    steps = "\n".join(f"  /uqac init confirm {name}\n      → {what}" for name, what in todo)
-    return (table + "\n\nNothing was installed. Approve each item you want, one at a time, in this order:\n" + steps)
+def _approve(kind: str, name: str) -> str:
+    if kind == "agent":
+        return _install_agent(next(a for a in bundled_agents() if a.name == name))
+    return _install_plugin(name, _plugin_sources())
+
+
+def _approve_all() -> list[str]:
+    """Agents first, then the plugins still pending once those agents exist."""
+    done = [_approve(k, n) for k, n, todo in _menu_items() if todo and k == "agent"]
+    done += [_approve(k, n) for k, n, todo in _menu_items() if todo and k == "plugin"]
+    return done
+
+
+def _finish(done: list[str]) -> str:
+    items = _menu_items()
+    tail = (_menu_text(items) if any(todo for _k, _n, todo in items) else
+            "Everything is installed and on. Restart Hermes Desktop so the agents load their plugins, "
+            "then open Agents → uqac, start a chat and type /uqac cadrage.")
+    return "\n\n".join([*done, tail])
 
 
 def init(args: str = "") -> str:
-    """``/uqac init``: show what is missing; installs nothing.
-    ``/uqac init confirm <name>``: the user's approval for one agent or one plugin."""
-    words = args.split()
+    """``/uqac init``: the numbered menu; installs nothing.
+    ``/uqac init <number or name> ...`` or ``/uqac init all``: the user's approval of those items."""
+    words = [w.strip(",") for w in args.split() if w.strip(",")]
+    if words and words[0].lower() == "confirm":  # the older form, /uqac init confirm <name>
+        words = words[1:]
+    items = _menu_items()
     if not words:
-        return _plan_text()
-    if words[0].lower() != "confirm" or len(words) != 2:
-        return "Usage: /uqac init, then /uqac init confirm <name> for each item it lists."
-    name = words[1]
-    agents = {a.name: a for a in bundled_agents()}
-    if name in agents:
-        done = _install_agent(agents[name])
-    elif name in all_required_plugins():
-        done = _install_plugin(name, _plugin_sources())
-    else:
-        allowed = [*agents, *all_required_plugins()]
-        return f"« {name} » cannot be approved here. /uqac init confirm only accepts: {', '.join(allowed)}."
-    todo, _table = _plan()
-    if todo:
-        nxt = "\n".join(f"  /uqac init confirm {n}\n      → {w}" for n, w in todo)
-        return f"{done}\n\nStill to approve:\n{nxt}"
-    return (f"{done}\n\nEverything is installed and on. Restart Hermes Desktop so the agents load their plugins, "
-            "then open Agents → uqac, start a chat and type /uqac cadrage.")
+        return _menu_text(items)
+    if [w.lower() for w in words] == ["all"]:
+        return _finish(_approve_all())
+    chosen: list[int] = []
+    for word in words:
+        if word.isdigit() and 1 <= int(word) <= len(items):
+            index = int(word) - 1
+        else:
+            index = next((i for i, (_k, name, _t) in enumerate(items) if name == word), -1)
+        if index < 0:
+            return (f"« {word} » is not in the menu. Type /uqac init to see it, then approve items by number "
+                    f"(1 to {len(items)}) or /uqac init all.")
+        if index not in chosen:
+            chosen.append(index)
+    done = []
+    for index in sorted(chosen):  # numbers are in a safe order: agents before plugins
+        kind, name, _todo = items[index]
+        current = _menu_items()[index]  # re-read: an earlier approval may have changed it
+        done.append(_approve(kind, name) if current[2] else f"✓ {index + 1}. {kind} {name} — nothing to do")
+    return _finish(done)
+
+
+def _interactive_init() -> None:
+    """``hermes uqac init`` in a terminal: ask yes/no for each item."""
+    print(_menu_text(_menu_items()).split("\n\nApprove by number")[0])
+    for phase in ("agent", "plugin"):  # plugins are asked after the agents exist
+        for number, (kind, name, todo) in enumerate(_menu_items(), 1):
+            if kind != phase or not todo:
+                continue
+            try:
+                answer = input(f"\n{number}. {kind} {name} — {todo}\nApprove? [y/N] ").strip().lower()
+            except EOFError:
+                answer = ""
+            print(_approve(kind, name) if answer in ("y", "yes", "o", "oui") else "Skipped.")
+    print("\n" + _finish([]))
 
 
 def status() -> str:
@@ -481,7 +533,7 @@ def status() -> str:
     blocks = []
     for name in bundled:
         if not bundled[name].installed:
-            blocks.append(f"« {name} »: not installed. Run /uqac init {name}.")
+            blocks.append(f"« {name} »: not installed. Run /uqac init.")
     for agent in existing_agents():
         head = (f"{agent.label}, version {bundled[agent.name].version}" if agent.name in bundled
                 else agent.label)
@@ -536,12 +588,16 @@ def make_chat_command(ctx):
 
 def setup_cli(subparser) -> None:
     subs = subparser.add_subparsers(dest="uqac_action")
-    p = subs.add_parser("init", help="List what is missing; `init confirm <name>` approves one item")
-    p.add_argument("words", nargs="*", default=[], help="confirm <name>")
+    p = subs.add_parser("init", help="Install the UQAC agents and plugins: asks before each one")
+    p.add_argument("words", nargs="*", default=[], help="numbers or names to approve, or `all` (no prompt)")
     subs.add_parser("status", help="The state of the UQAC plugins in every agent")
     subparser.set_defaults(func=cli_command)
 
 
 def cli_command(args) -> None:
     action = getattr(args, "uqac_action", "") or ""
-    print(run(f"{action} {' '.join(getattr(args, 'words', None) or [])}".strip()))
+    words = getattr(args, "words", None) or []
+    if action == "init" and not words and sys.stdin.isatty():
+        _interactive_init()
+        return
+    print(run(f"{action} {' '.join(words)}".strip()))

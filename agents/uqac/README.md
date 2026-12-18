@@ -11,12 +11,13 @@ Install the plugin in your default agent:
 hermes plugins install GuillemefrancAdmin/hermeUqacPlugin --enable
 ```
 
-Then, in a Hermes chat: `/uqac init`. It installs nothing: it lists this agent and the plugins it needs. Approve each
-one with `/uqac init confirm <name>`, starting with `/uqac init confirm uqac`, which installs this agent from the plugin's
-`agents/uqac/` folder, copies your model and provider to it and files it into a **uqac** section of the Agents list.
+Then, in a Hermes chat: `/uqac init`. It installs nothing: it shows a numbered menu of this agent and the plugins it
+needs. Approve items by number (`/uqac init 1 3`) or all at once (`/uqac init all`). Approving the agent installs it from
+the plugin's `agents/uqac/` folder, copies your model and provider to it and files it into a **uqac** section of the
+Agents list. In a terminal, `hermes uqac init` asks yes/no for each item.
 
 To update: update the plugin (Hermes Market, or `hermes plugins update uqac-project-management`), then `/uqac init` and
-approve what it lists.
+approve what the menu marks ☐.
 
 ## Commands
 
@@ -24,8 +25,8 @@ All commands are under `/uqac`:
 
 | Command | What it does |
 |---|---|
-| `/uqac init` | List what is missing (this agent, its plugins in every agent). Installs nothing. |
-| `/uqac init confirm <name>` | Approve one item of that list: the agent `uqac` or one plugin. |
+| `/uqac init` | The setup menu: this agent and its plugins, numbered. Installs nothing. |
+| `/uqac init <n> …` / `/uqac init all` | Approve those items, or every item marked ☐. |
 | `/uqac cadrage [projet]` | Start a project's Cadrage, in a chat with this agent. |
 | `/uqac status` | The state of the UQAC plugins in every agent. |
 | `/uqac help` | The list above. |
@@ -41,7 +42,7 @@ All commands are under `/uqac`:
 ## Required plugins
 
 `uqac-project-management`, `projects-hub`, `kanban-empowered`, `memory-wiki` (installed as `hermes-memory-wiki`),
-`sourcebook`. `/uqac init` lists them; `/uqac init confirm <plugin>` installs each one.
+`sourcebook`. `/uqac init` lists them in its menu; approve each one there.
 
 ## Not included
 
