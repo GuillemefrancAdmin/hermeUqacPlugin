@@ -429,8 +429,8 @@ def _agent_todo(agent: Agent) -> str | None:
     """What approving *agent* would do, or None when it is installed, current and set up."""
     if not agent.installed:
         bundled_version = _read_yaml(agent.source / "distribution.yaml").get("version") or ""
-        return (f"install the agent {agent.label} (version {bundled_version}), with this agent's model, "
-                f"provider and key, in the « {SECTION_NAME} » section")
+        return (f"install the agent {agent.label} (version {bundled_version}) with the UQAC plugin, "
+                f"this agent's model, provider and key, in the « {SECTION_NAME} » section")
     bundled_version = str(_read_yaml(agent.source / "distribution.yaml").get("version") or "")
     recorded = str(_read_yaml(agent.home / "distribution.yaml").get("source") or "").strip()
     try:
@@ -463,6 +463,15 @@ def _install_agent(agent: Agent) -> str:
             return f"✗ Install of {agent.label} failed (exit {code}):\n{_tail(out)}"
         lines = [f"✓ {agent.label} is installed at version {agent.version}.",
                  *_copy_model_setup(agent), _file_into_section(agent)]
+    # The agent cannot work without this plugin: approving the agent approves it in that agent.
+    (_n, _v, state), = _plugin_states(agent.home, [PLUGIN_NAME])
+    if state != "enabled":
+        args = (["-p", agent.name, "plugins", "install", _plugin_sources().get(PLUGIN_NAME, PLUGIN_NAME),
+                 "--enable", "--yes-deps"] if state == "missing" else ["-p", agent.name, "plugins", "enable", PLUGIN_NAME])
+        _step(f"Adding the UQAC plugin to {agent.label}…")
+        code, out = _run_hermes(args, INSTALL_TIMEOUT_S)
+        lines.append(f"✓ {agent.label}: {PLUGIN_NAME} — installed and turned on" if code == 0
+                     else f"✗ {agent.label}: {PLUGIN_NAME} — failed (exit {code}):\n{_tail(out, 6)}")
     note = _allow_cadrage(agent.name, agent.home)
     return "\n".join([*lines, *([note] if note else [])])
 
@@ -510,7 +519,8 @@ def _menu_items() -> list[tuple[str, str, str | None]]:
             elif state == "disabled":
                 off.append(agent.name)
         # A bundled agent not installed yet will lack it too: ask now, so one round covers it.
-        missing += [f"{a.name} (once installed)" for a in not_yet if plugin in a.required_plugins()]
+        missing += [f"{a.name} (once installed)" for a in not_yet
+                    if plugin in a.required_plugins() and plugin != PLUGIN_NAME]  # the agent's item covers it
         parts = []
         if missing:
             parts.append(f"missing in {', '.join(missing)}: installs it from « {sources.get(plugin, plugin)} », "
@@ -591,6 +601,7 @@ def _finish(done: list[str], session_key: str = "") -> str:
 # --- The agent asks: /uqac init starts a reply in which the agent asks with Hermes's buttons -----
 
 SETUP_TOOL = "uqac_setup"
+CLARIFY_MAX = 5  # questions per clarify call: a fixed limit of Hermes (tools/clarify_tool.py)
 
 _AGENT_PROMPT = (
     "/uqac init — UQAC setup. Call the tool `uqac_setup` with {\"action\": \"list\"} (if it is not in your "
@@ -633,13 +644,18 @@ def setup_tool(args: dict | None = None, **_: Any) -> str:
     if action == "list":
         if not pending:
             return "Everything is installed and on. Tell the user; there is nothing to ask."
-        rows = "\n".join(f"- item « {n} »: question « {k.capitalize()} « {n} » — {t}. Approve? »"
-                         for k, n, t in pending)
-        return ("Missing UQAC items:\n" + rows + "\n\nInstructions: ask the user with ONE `clarify` call: one "
-                "question per item above, in this order, each with exactly the choices [\"Yes\", \"No\"]. Then "
-                "call `uqac_setup` with {\"action\": \"install\", \"items\": [the item names answered Yes]}. "
-                "Never include an item the user did not answer Yes to. If every answer is No, or the user "
-                "cancels, install nothing. Finally show the user the install results as they are.")
+        batches = [pending[i:i + CLARIFY_MAX] for i in range(0, len(pending), CLARIFY_MAX)]
+        forms = []
+        for number, batch in enumerate(batches, 1):
+            rows = "\n".join(f"- item « {n} »: « {k.capitalize()} « {n} » — {t}. Approve? »" for k, n, t in batch)
+            forms.append((f"Form {number} of {len(batches)}:\n" if len(batches) > 1 else "") + rows)
+        how = ("ONE `clarify` call" if len(batches) == 1 else
+               f"{len(batches)} `clarify` calls, one per form below (clarify takes at most {CLARIFY_MAX} questions)")
+        return ("Missing UQAC items:\n" + "\n\n".join(forms) + "\n\nInstructions: ask the user with " + how +
+                ": one question per item, with the question text as given and exactly the choices "
+                "[\"Yes\", \"No\"]. Then call `uqac_setup` with {\"action\": \"install\", \"items\": [the item "
+                "names answered Yes]}. Never include an item the user did not answer Yes to. If every answer is "
+                "No, or the user cancels, install nothing. Finally show the user the install results as they are.")
     if action != "install":
         return "Unknown action. Use « list » or « install »."
     wanted = [str(n) for n in (args.get("items") or [])]
