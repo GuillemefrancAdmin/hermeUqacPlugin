@@ -3,8 +3,10 @@
 The dashboard API is served from ``dashboard/manifest.json`` and ``dashboard/plugin_api.py``.
 ``register`` adds the ``/uqac`` commands; each runs only when the user types it:
 
-- ``/uqac init|setup|cadrage|status|help`` in a chat on this computer;
-- ``hermes uqac init|setup|status`` in a terminal.
+- ``/uqac init|cadrage|status|help`` in a chat on this computer;
+- ``hermes uqac init|status`` in a terminal.
+
+``init`` installs nothing by itself: each agent or plugin it lists needs ``/uqac init confirm <name>``.
 """
 
 from . import uqac_agent
@@ -14,12 +16,12 @@ def register(ctx) -> None:
     ctx.register_command(
         "uqac",
         handler=uqac_agent.make_chat_command(ctx),
-        description="UQAC: init | setup | cadrage | status | help",
-        args_hint="init [agent] | setup [agent] | setup confirm <plugin> [agent] | cadrage [projet] | status | help",
+        description="UQAC: init | cadrage | status | help",
+        args_hint="init | init confirm <name> | cadrage [projet] | status | help",
     )
     ctx.register_cli_command(
         name="uqac",
-        help="Install or update the agents bundled in the UQAC plugin",
+        help="Install the UQAC agents and plugins, each with your approval",
         setup_fn=uqac_agent.setup_cli,
         handler_fn=uqac_agent.cli_command,
     )

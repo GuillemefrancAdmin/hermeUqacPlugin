@@ -11,10 +11,12 @@ Install the plugin in your default agent:
 hermes plugins install GuillemefrancAdmin/hermeUqacPlugin --enable
 ```
 
-Then, in a Hermes chat: `/uqac init`. It installs this agent from the plugin's `agents/uqac/` folder, copies your model
-and provider to it, files it into a **uqac** section of the Agents list, and lists the plugins to approve, one at a time, with `/uqac setup confirm <plugin>`.
+Then, in a Hermes chat: `/uqac init`. It installs nothing: it lists this agent and the plugins it needs. Approve each
+one with `/uqac init confirm <name>`, starting with `/uqac init confirm uqac`, which installs this agent from the plugin's
+`agents/uqac/` folder, copies your model and provider to it and files it into a **uqac** section of the Agents list.
 
-To update: update the plugin (Hermes Market, or `hermes plugins update uqac-project-management`), then `/uqac init`.
+To update: update the plugin (Hermes Market, or `hermes plugins update uqac-project-management`), then `/uqac init` and
+approve what it lists.
 
 ## Commands
 
@@ -22,9 +24,8 @@ All commands are under `/uqac`:
 
 | Command | What it does |
 |---|---|
-| `/uqac init [agent]` | Install the plugin's agents, or only the one named (or update them), then list the plugins to approve. |
-| `/uqac setup [agent]` | List the UQAC plugins missing or off in every agent (or only the one named). Installs nothing. |
-| `/uqac setup confirm <plugin> [agent]` | Approve one plugin: install it (or turn it on) where it is missing. |
+| `/uqac init` | List what is missing (this agent, its plugins in every agent). Installs nothing. |
+| `/uqac init confirm <name>` | Approve one item of that list: the agent `uqac` or one plugin. |
 | `/uqac cadrage [projet]` | Start a project's Cadrage, in a chat with this agent. |
 | `/uqac status` | The state of the UQAC plugins in every agent. |
 | `/uqac help` | The list above. |
@@ -40,7 +41,7 @@ All commands are under `/uqac`:
 ## Required plugins
 
 `uqac-project-management`, `projects-hub`, `kanban-empowered`, `memory-wiki` (installed as `hermes-memory-wiki`),
-`sourcebook`. `/uqac setup` lists them; `/uqac setup confirm <plugin>` installs each one.
+`sourcebook`. `/uqac init` lists them; `/uqac init confirm <plugin>` installs each one.
 
 ## Not included
 

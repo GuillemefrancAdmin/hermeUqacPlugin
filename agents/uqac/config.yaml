@@ -1,5 +1,5 @@
 # Agent UQAC — only the settings this agent needs. Hermes fills every other key with its defaults.
-# The model and provider are left to the user: run `uqac setup`, or pick them in Hermes Desktop.
+# The model and provider are copied from the agent where you run `/uqac init confirm uqac`, or pick them in Hermes Desktop.
 
 plugins:
   enabled:

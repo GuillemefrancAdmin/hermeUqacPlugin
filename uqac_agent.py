@@ -32,16 +32,15 @@ SECTION_NAME = "uqac"
 SECTION_ID = "sec-uqac"  # stable, so every run and every machine files the agents into the same section
 
 USAGE = (
-    "Usage: /uqac <init|setup|cadrage|status|help> [agent]\n"
-    "  init [agent]       Install the bundled agents (or update them), then list the plugins to approve.\n"
-    "                     A fresh install copies this agent's model and provider (with its key).\n"
-    "  setup [agent]      List the UQAC plugins missing or off in every agent. Installs nothing.\n"
-    "  setup confirm <plugin> [agent]\n"
-    "                     Approve one plugin: install it (or turn it on) where it is missing.\n"
-    "  cadrage [projet]   Start the Cadrage of a UQAC project, in a chat with a bundled agent.\n"
-    "  status             The state of the UQAC plugins in every agent.\n"
-    "  help               Show this message.\n"
-    "Without [agent], init acts on every bundled agent and setup on every agent of this Hermes."
+    "Usage: /uqac <init|cadrage|status|help>\n"
+    "  init                 List what is missing: the UQAC agents, and the UQAC plugins in every agent.\n"
+    "                       Installs nothing.\n"
+    "  init confirm <name>  Approve one item from that list: an agent (installed or updated; a fresh\n"
+    "                       install copies this agent's model, provider and key) or a plugin (installed,\n"
+    "                       or turned on, in every agent that lacks it).\n"
+    "  cadrage [projet]     Start the Cadrage of a UQAC project, in a chat with a UQAC agent.\n"
+    "  status               The state of the UQAC plugins in every agent.\n"
+    "  help                 Show this message."
 )
 
 
@@ -162,19 +161,6 @@ def bundled_agents() -> list[Agent]:
         if name:
             agents.append(Agent(name, manifest.parent.resolve()))
     return agents
-
-
-def _pick(agent_name: str) -> tuple[list[Agent], str | None]:
-    """The agents a command acts on, or an error message."""
-    agents = bundled_agents()
-    if not agents:
-        return [], f"No agents are bundled in this plugin ({AGENTS_DIR}). Reinstall the plugin."
-    if not agent_name:
-        return agents, None
-    chosen = [a for a in agents if a.name == agent_name]
-    if not chosen:
-        return [], f"No bundled agent named « {agent_name} ». Bundled: {', '.join(a.name for a in agents)}."
-    return chosen, None
 
 
 def _plugin_sources() -> dict[str, str]:
@@ -324,70 +310,22 @@ def _plugin_states(home: Path, plugins: list[str]) -> list[tuple[str, str, str]]
     return states
 
 
-def _allow_cadrage(agent: HermesAgent) -> str | None:
-    """In a bundled agent, let /uqac cadrage start a turn (Hermes allows it only with this setting)."""
-    if agent.name not in {a.name for a in bundled_agents()}:
+def _cadrage_allowed(home: Path) -> bool:
+    entries = ((_read_yaml(home / "config.yaml").get("plugins") or {}).get("entries") or {})
+    return (entries.get(PLUGIN_NAME) or {}).get("allow_gateway_injection") is True
+
+
+def _allow_cadrage(agent_name: str, home: Path) -> str | None:
+    """Let /uqac cadrage start a turn in a bundled agent (Hermes allows it only with this setting)."""
+    if _cadrage_allowed(home):
         return None
     path = f"plugins.entries.{PLUGIN_NAME}.allow_gateway_injection"
-    if (((_read_yaml(agent.home / "config.yaml").get("plugins") or {}).get("entries") or {})
-            .get(PLUGIN_NAME) or {}).get("allow_gateway_injection") is True:
-        return None
-    code, out = _run_hermes(["-p", agent.name, "config", "set", path, "true"], CONFIG_TIMEOUT_S)
-    return ("✓ /uqac cadrage allowed to start a turn" if code == 0
+    code, out = _run_hermes(["-p", agent_name, "config", "set", path, "true"], CONFIG_TIMEOUT_S)
+    return ("/uqac cadrage: allowed to start a turn in this agent." if code == 0
             else f"✗ could not allow /uqac cadrage to start a turn:\n{_tail(out, 4)}")
 
 
-def _preview(targets: list[HermesAgent], plugins: list[str], sources: dict[str, str]) -> str:
-    """What setup would do in each agent; installs nothing."""
-    blocks, todo = [], []
-    for agent in targets:
-        lines = []
-        for name, version, state in _plugin_states(agent.home, plugins):
-            if state == "enabled":
-                lines.append(f"  ✓ {name} {version} — on")
-            elif state == "disabled":
-                lines.append(f"  • {name} {version} — installed but off: would be turned on")
-            else:
-                lines.append(f"  • {name} — missing: would be installed from « {sources.get(name, name)} », with its Python packages")
-            if state != "enabled" and name not in todo:
-                todo.append(name)
-        note = _allow_cadrage(agent)
-        blocks.append("\n".join([f"{agent.label}:", *lines, *([f"  {note}"] if note else [])]))
-    if not todo:
-        blocks.append("Every UQAC plugin is installed and on. Nothing to approve.")
-    else:
-        only = f" {targets[0].name}" if len(targets) == 1 else ""
-        blocks.append("Nothing was installed. Approve each plugin you want, one at a time:\n"
-                      + "\n".join(f"  /uqac setup confirm {n}{only}" for n in todo)
-                      + ("\nAdd an agent's name at the end to act on that agent only." if not only else ""))
-    return "\n\n".join(blocks)
-
-
-def _confirm(plugin: str, targets: list[HermesAgent], sources: dict[str, str]) -> str:
-    """Install or turn on one approved plugin in each target agent that lacks it."""
-    lines = []
-    for agent in targets:
-        (_n, version, state), = _plugin_states(agent.home, [plugin])
-        if state == "enabled":
-            lines.append(f"✓ {agent.label}: {plugin} {version} — already on")
-            continue
-        if state == "missing":
-            args = ["-p", agent.name, "plugins", "install", sources.get(plugin, plugin), "--enable", "--yes-deps"]
-            verb = "installed and turned on"
-        else:
-            args = ["-p", agent.name, "plugins", "enable", plugin]
-            verb = "turned on"
-        code, out = _run_hermes(args, INSTALL_TIMEOUT_S)
-        lines.append(f"✓ {agent.label}: {plugin} — {verb}" if code == 0
-                     else f"✗ {agent.label}: {plugin} — failed (exit {code}):\n{_tail(out, 6)}")
-    left = sorted({n for agent in targets for n, _v, st in _plugin_states(agent.home, all_required_plugins())
-                   if st != "enabled"})
-    lines.append("All UQAC plugins are on. Restart Hermes Desktop so the agents load them." if not left
-                 else f"Still to approve: {', '.join(left)} (see /uqac setup).")
-    return "\n".join(lines)
-
-
-# --- Install / update -----------------------------------------------------------------------------
+# --- Install / update a bundled agent -------------------------------------------------------------
 
 def _point_at_bundled_source(agent: Agent) -> str | None:
     """Record the agent's bundled folder as its source, so `profile update` reads it.
@@ -409,59 +347,131 @@ def _point_at_bundled_source(agent: Agent) -> str | None:
     return f"Source: now updated from this plugin (was {recorded or 'unknown'})."
 
 
-def _init_one(agent: Agent) -> str:
+def _agent_todo(agent: Agent) -> str | None:
+    """What approving *agent* would do, or None when it is installed, current and set up."""
+    if not agent.installed:
+        bundled_version = _read_yaml(agent.source / "distribution.yaml").get("version") or ""
+        return (f"install the agent {agent.label} (version {bundled_version}), with this agent's model, "
+                f"provider and key, in the « {SECTION_NAME} » section")
+    bundled_version = str(_read_yaml(agent.source / "distribution.yaml").get("version") or "")
+    recorded = str(_read_yaml(agent.home / "distribution.yaml").get("source") or "").strip()
+    try:
+        same_source = bool(recorded) and Path(recorded).expanduser().resolve() == agent.source
+    except (OSError, ValueError):
+        same_source = False
+    if agent.version != bundled_version:
+        return f"update the agent {agent.label} from {agent.version or '?'} to {bundled_version} (its model, chats and settings are kept)"
+    if not same_source:
+        return f"make the agent {agent.label} ({agent.version}) update from this plugin from now on (its model, chats and settings are kept)"
+    if not _cadrage_allowed(agent.home):
+        return f"allow /uqac cadrage to start a turn in {agent.label}"
+    return None
+
+
+def _install_agent(agent: Agent) -> str:
+    """Install or update one bundled agent. Runs only from /uqac init confirm <agent>."""
     if agent.installed:
         switched = _point_at_bundled_source(agent)
         code, out = _run_hermes(["profile", "update", agent.name, "-y"], INSTALL_TIMEOUT_S)
         if code != 0 or "cancelled" in out.lower():
-            return f"Update of {agent.label} failed (exit {code}):\n{_tail(out)}"
-        head = [f"{agent.label} is updated to version {agent.version}. Its model and settings were kept.",
-                *([switched] if switched else []), _file_into_section(agent)]
+            return f"✗ Update of {agent.label} failed (exit {code}):\n{_tail(out)}"
+        lines = [f"✓ {agent.label} is at version {agent.version}. Its model and settings were kept.",
+                 *([switched] if switched else []), _file_into_section(agent)]
     else:
         code, out = _run_hermes(["profile", "install", str(agent.source), "-y"], INSTALL_TIMEOUT_S)
         if code != 0 or "cancelled" in out.lower() or not agent.installed:
-            return f"Install of {agent.label} failed (exit {code}):\n{_tail(out)}"
-        head = [f"{agent.label} is installed at version {agent.version}.",
-                *_copy_model_setup(agent), _file_into_section(agent)]
-    return "\n".join(head)
+            return f"✗ Install of {agent.label} failed (exit {code}):\n{_tail(out)}"
+        lines = [f"✓ {agent.label} is installed at version {agent.version}.",
+                 *_copy_model_setup(agent), _file_into_section(agent)]
+    note = _allow_cadrage(agent.name, agent.home)
+    return "\n".join([*lines, *([note] if note else [])])
 
 
-# --- Commands -------------------------------------------------------------------------------------
+# --- Install / turn on a plugin -------------------------------------------------------------------
 
-def init(agent_name: str = "") -> str:
-    """Install or update the bundled agents (or the one named), then show what plugins each agent
-    still needs. No plugin is installed without its own /uqac setup confirm."""
-    agents, error = _pick(agent_name)
-    if error:
-        return error
-    parts = [_init_one(a) for a in agents]
-    parts.append(setup(agent_name))
-    return "\n\n".join(parts)
+def _install_plugin(plugin: str, sources: dict[str, str]) -> str:
+    """Install or turn on one plugin in every agent that lacks it. Runs only from /uqac init confirm <plugin>."""
+    bundled = {a.name for a in bundled_agents()}
+    lines = []
+    for agent in existing_agents():
+        (_n, version, state), = _plugin_states(agent.home, [plugin])
+        if state == "enabled":
+            continue
+        if state == "missing":
+            args = ["-p", agent.name, "plugins", "install", sources.get(plugin, plugin), "--enable", "--yes-deps"]
+            verb = "installed and turned on"
+        else:
+            args = ["-p", agent.name, "plugins", "enable", plugin]
+            verb = "turned on"
+        code, out = _run_hermes(args, INSTALL_TIMEOUT_S)
+        lines.append(f"✓ {agent.label}: {plugin} — {verb}" if code == 0
+                     else f"✗ {agent.label}: {plugin} — failed (exit {code}):\n{_tail(out, 6)}")
+        if code == 0 and plugin == PLUGIN_NAME and agent.name in bundled:
+            note = _allow_cadrage(agent.name, agent.home)
+            if note:
+                lines.append(note)
+    return "\n".join(lines) or f"{plugin} is already on in every agent."
 
 
-def setup(args: str = "") -> str:
-    """``[agent]``: show what is missing in every agent (or the one named); installs nothing.
-    ``confirm <plugin> [agent]``: install or turn on that one plugin, the user's approval."""
-    words = args.split()
-    confirm = bool(words) and words[0].lower() == "confirm"
-    if confirm:
-        words = words[1:]
-        if not words:
-            return "Name the plugin to approve: /uqac setup confirm <plugin> [agent]. /uqac setup lists them."
-        plugin, words = words[0], words[1:]
-    agent_name = words[0] if words else ""
-    targets = existing_agents()
-    if agent_name:
-        targets = [a for a in targets if a.name == agent_name]
-        if not targets:
-            return (f"No agent named « {agent_name} » in this Hermes. "
-                    f"Agents: {', '.join(a.name for a in existing_agents())}.")
+# --- /uqac init -----------------------------------------------------------------------------------
+
+def _plan() -> tuple[list[tuple[str, str]], str]:
+    """(name to approve, what it does) for everything init would do, and the per-agent plugin table."""
+    todo: list[tuple[str, str]] = []
+    for agent in bundled_agents():
+        what = _agent_todo(agent)
+        if what:
+            todo.append((agent.name, what))
     plugins, sources = all_required_plugins(), _plugin_sources()
-    if not confirm:
-        return _preview(targets, plugins, sources)
-    if plugin not in plugins:
-        return f"« {plugin} » is not a UQAC plugin. /uqac setup confirm only accepts: {', '.join(plugins)}."
-    return _confirm(plugin, targets, sources)
+    table = []
+    for agent in existing_agents():
+        rows = []
+        for name, version, state in _plugin_states(agent.home, plugins):
+            rows.append(f"  {'✓' if state == 'enabled' else '•'} {name} {version}".rstrip()
+                        + {"enabled": " — on", "disabled": " — off", "missing": " — missing"}[state])
+            if state != "enabled" and name not in [n for n, _w in todo]:
+                where = f"from « {sources.get(name, name)} », with its Python packages"
+                todo.append((name, f"install the plugin {name} ({where}), or turn it on, in every agent that lacks it"
+                             if state == "missing" else f"turn on the plugin {name} in every agent where it is off"))
+        table.append("\n".join([f"{agent.label}:", *rows]))
+    not_yet = [a for a in bundled_agents() if not a.installed]
+    if not_yet:
+        table.append("Not installed yet: " + ", ".join(a.label for a in not_yet)
+                     + ". Its plugins are listed once you approve it.")
+    return todo, "\n\n".join(table)
+
+
+def _plan_text() -> str:
+    todo, table = _plan()
+    if not todo:
+        return table + "\n\nEverything is installed and on. Nothing to approve."
+    steps = "\n".join(f"  /uqac init confirm {name}\n      → {what}" for name, what in todo)
+    return (table + "\n\nNothing was installed. Approve each item you want, one at a time, in this order:\n" + steps)
+
+
+def init(args: str = "") -> str:
+    """``/uqac init``: show what is missing; installs nothing.
+    ``/uqac init confirm <name>``: the user's approval for one agent or one plugin."""
+    words = args.split()
+    if not words:
+        return _plan_text()
+    if words[0].lower() != "confirm" or len(words) != 2:
+        return "Usage: /uqac init, then /uqac init confirm <name> for each item it lists."
+    name = words[1]
+    agents = {a.name: a for a in bundled_agents()}
+    if name in agents:
+        done = _install_agent(agents[name])
+    elif name in all_required_plugins():
+        done = _install_plugin(name, _plugin_sources())
+    else:
+        allowed = [*agents, *all_required_plugins()]
+        return f"« {name} » cannot be approved here. /uqac init confirm only accepts: {', '.join(allowed)}."
+    todo, _table = _plan()
+    if todo:
+        nxt = "\n".join(f"  /uqac init confirm {n}\n      → {w}" for n, w in todo)
+        return f"{done}\n\nStill to approve:\n{nxt}"
+    return (f"{done}\n\nEverything is installed and on. Restart Hermes Desktop so the agents load their plugins, "
+            "then open Agents → uqac, start a chat and type /uqac cadrage.")
 
 
 def status() -> str:
@@ -495,7 +505,7 @@ def cadrage(project: str, inject, session_key: str) -> str:
     except Exception as exc:
         return f"Could not start the Cadrage: {exc}"
     if not accepted:
-        return "Could not start the Cadrage in this chat. Run /uqac setup (it allows /uqac cadrage), then restart Hermes Desktop."
+        return "Could not start the Cadrage in this chat. Run /uqac init and approve what it lists, then restart Hermes Desktop."
     return "Cadrage started."
 
 
@@ -504,8 +514,6 @@ def run(raw_args: str, *, inject=None, session_key: str = "") -> str:
     action, rest = action.lower(), rest.strip()
     if action == "init":
         return init(rest)
-    if action == "setup":
-        return setup(rest)
     if action == "status":
         return status()
     if action == "cadrage":
@@ -528,15 +536,12 @@ def make_chat_command(ctx):
 
 def setup_cli(subparser) -> None:
     subs = subparser.add_subparsers(dest="uqac_action")
-    p = subs.add_parser("init", help="Install the bundled agents (or update them), then list the plugins to approve")
-    p.add_argument("agent", nargs="?", default="", help="Only this agent (default: all)")
-    p = subs.add_parser("setup", help="List the UQAC plugins to approve; `setup confirm <plugin> [agent]` installs one")
-    p.add_argument("words", nargs="*", default=[], help="[agent] | confirm <plugin> [agent]")
+    p = subs.add_parser("init", help="List what is missing; `init confirm <name>` approves one item")
+    p.add_argument("words", nargs="*", default=[], help="confirm <name>")
     subs.add_parser("status", help="The state of the UQAC plugins in every agent")
     subparser.set_defaults(func=cli_command)
 
 
 def cli_command(args) -> None:
     action = getattr(args, "uqac_action", "") or ""
-    rest = " ".join(getattr(args, "words", None) or [getattr(args, "agent", "") or ""])
-    print(run(f"{action} {rest}".strip()))
+    print(run(f"{action} {' '.join(getattr(args, 'words', None) or [])}".strip()))
