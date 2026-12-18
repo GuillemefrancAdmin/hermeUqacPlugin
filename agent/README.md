@@ -1,0 +1,44 @@
+# uqac — Hermes agent for UQAC projects
+
+A Hermes agent distribution that runs the **Cadrage** (grill interview) of UQAC projects with the
+[uqac-project-management](https://github.com/GuillemefrancAdmin/hermeUqacPlugin) plugin.
+
+## Install
+
+Install the plugin in your default agent, then let it create this agent:
+
+```bash
+hermes plugins install GuillemefrancAdmin/hermeUqacPlugin --enable
+```
+
+Then, in a Hermes chat: `/uqac init`. It installs this agent, copies your model and provider to it, files it
+into a **uqac** section of the Agents list, and installs and turns on its plugins.
+
+## Commands
+
+All commands are under `/uqac`:
+
+| Command | What it does |
+|---|---|
+| `/uqac init` | Install this agent (or update it), then run setup. |
+| `/uqac setup` | Install and turn on the plugins this agent needs. |
+| `/uqac cadrage [projet]` | Start a project's Cadrage, in a chat with this agent. |
+| `/uqac status` | This agent's version and the state of its plugins. |
+| `/uqac help` | The list above. |
+
+## Contents
+
+| File | Purpose |
+|---|---|
+| `distribution.yaml` | Agent name, version, minimum Hermes version. |
+| `SOUL.md` | The agent's instructions (French): the Cadrage procedure and working rules. |
+| `config.yaml` | Turns on the five required plugins. Model and provider are left to you. |
+
+## Required plugins
+
+`uqac-project-management`, `projects-hub`, `kanban-empowered`, `memory-wiki` (installed as `hermes-memory-wiki`),
+`sourcebook`. `/uqac setup` installs them.
+
+## Not included
+
+The Hermes Desktop theme and window layout do not travel in a distribution.
