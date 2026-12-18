@@ -11,7 +11,7 @@ Install the plugin in your default agent:
 hermes plugins install GuillemefrancAdmin/hermeUqacPlugin --enable
 ```
 
-Then, in a Hermes chat: `/uqac init` (the first time it asks for `/uqac init allow`). The agent asks about this agent,
+Then, in a Hermes chat: `/uqac init`. The agent asks about this agent,
 then about each plugin it needs, with Yes / No buttons, and installs what you approve; questions, answers and results
 stay in the chat. `/uqac init text` asks typed questions instead, answered with `/uqac init yes` or `/uqac init no`. Approving the agent installs it from
 the plugin's `agents/uqac/` folder, copies your model and provider to it and files it into a **uqac** section of the

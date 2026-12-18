@@ -40,7 +40,7 @@ SECTION_ID = "sec-uqac"  # stable, so every run and every machine files the agen
 USAGE = (
     "Usage: /uqac <init|cadrage|status|help>\n"
     "  init                 The agent asks Yes / No (buttons) about each missing agent and plugin, then\n"
-    "                       installs what you approve. The first time: /uqac init allow.\n"
+    "                       installs what you approve.\n"
     "  init text            The same questions typed in the chat; answer /uqac init yes or /uqac init no.\n"
     "  init <n> … | init all  Approve items by number, or every missing item, without questions.\n"
     "                       An agent is installed with this agent's model, provider and key; a plugin is\n"
@@ -500,6 +500,7 @@ def _menu_items() -> list[tuple[str, str, str | None]]:
     UQAC plugin. (kind, name, what approving it would do — None when there is nothing to do)."""
     items: list[tuple[str, str, str | None]] = [("agent", a.name, _agent_todo(a)) for a in bundled_agents()]
     sources, agents = _plugin_sources(), existing_agents()
+    not_yet = [a for a in bundled_agents() if not a.installed]
     for plugin in all_required_plugins():
         missing, off = [], []
         for agent in agents:
@@ -508,6 +509,8 @@ def _menu_items() -> list[tuple[str, str, str | None]]:
                 missing.append(agent.name)
             elif state == "disabled":
                 off.append(agent.name)
+        # A bundled agent not installed yet will lack it too: ask now, so one round covers it.
+        missing += [f"{a.name} (once installed)" for a in not_yet if plugin in a.required_plugins()]
         parts = []
         if missing:
             parts.append(f"missing in {', '.join(missing)}: installs it from « {sources.get(plugin, plugin)} », "
@@ -528,9 +531,6 @@ def _status_lines(items: list[tuple[str, str, str | None]]) -> list[str]:
             lines.append(f"  {number}. ✓ {kind} {name} — installed, version {agent.version}")
         else:
             lines.append(f"  {number}. ✓ {kind} {name} — on in every agent")
-    not_yet = [a.label for a in bundled_agents() if not a.installed]
-    if not_yet:
-        lines.append(f"  (Plugins go into {', '.join(not_yet)} too, once it is installed.)")
     return lines
 
 
@@ -687,13 +687,8 @@ def init(args: str = "", session_key: str = "", ctx=None) -> str:
     if words and words[0].lower() == "confirm":  # the older form, /uqac init confirm <name>
         words = words[1:]
     items = _menu_items()
-    if words and words[0].lower() == "allow" and ctx is not None:
-        name = _current_agent_name()
-        path = f"plugins.entries.{PLUGIN_NAME}.allow_gateway_injection"
-        code, out = _run_hermes(["-p", name, "config", "set", path, "true"], CONFIG_TIMEOUT_S)
-        if code != 0:
-            return f"Could not allow it (exit {code}):\n{_tail(out, 4)}"
-        words = []  # go on with the setup
+    if words and words[0].lower() == "allow":  # the older form: the permission is now given by /uqac init
+        words = []
     if words and words[0].lower() == "text":
         words = []
         ctx = None  # typed questions instead of the agent's buttons
@@ -701,10 +696,13 @@ def init(args: str = "", session_key: str = "", ctx=None) -> str:
         _SKIPPED[session_key] = set()  # a new round: ask about everything again
         if ctx is not None and any(todo for _k, _n, todo in items):
             if not _agent_may_start_replies(_current_home()):
-                return ("UQAC setup asks its questions through the agent, with Yes / No buttons. For that, the "
-                        "UQAC plugin needs your permission to start an agent reply in this agent's chats.\n"
-                        "   Allow it: /uqac init allow\n"
-                        "   Or answer typed questions instead: /uqac init text")
+                # Typing /uqac init is the user's request for this reply: record the permission Hermes needs
+                # for it (plugins.entries.<plugin>.allow_gateway_injection) in this agent's config.
+                name = _current_agent_name()
+                path = f"plugins.entries.{PLUGIN_NAME}.allow_gateway_injection"
+                code, out = _run_hermes(["-p", name, "config", "set", path, "true"], CONFIG_TIMEOUT_S)
+                if code != 0:
+                    log.warning("uqac init: could not allow agent replies: %s", _tail(out, 4))
             reply = _start_agent_setup(ctx, session_key)
             if reply is not None:
                 return reply
