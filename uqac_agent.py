@@ -1,6 +1,6 @@
 """Install or update the « uqac » Hermes agent from its distribution repository.
 
-Used by the ``/uqac-agent`` chat command and the ``hermes uqac-agent`` terminal command. Nothing here
+Used by the ``/uqac`` chat command and the ``hermes uqac`` terminal command. Nothing here
 runs on its own: every action starts from a command the user typed.
 """
 
@@ -23,11 +23,11 @@ INSTALL_TIMEOUT_S = 600
 CONFIG_TIMEOUT_S = 120
 
 USAGE = (
-    "Usage: /uqac-agent <install|status|help>\n"
-    "  install  Install the « uqac » agent, or update it when already installed.\n"
-    "           A fresh install also copies this agent's model and provider (with its key) to « uqac ».\n"
-    "  status   Show whether the « uqac » agent is installed, and its version.\n"
-    "  help     Show this message."
+    "Usage: /uqac <init|status|help>\n"
+    "  init    Install the « uqac » agent, or update it when already installed.\n"
+    "          A fresh install also copies this agent's model and provider (with its key) to « uqac ».\n"
+    "  status  Show whether the « uqac » agent is installed, and its version.\n"
+    "  help    Show this message."
 )
 
 
@@ -186,14 +186,14 @@ def install_or_update() -> str:
 
 def status() -> str:
     if not _is_installed():
-        return "The « uqac » agent is not installed. Run /uqac-agent install."
+        return "The « uqac » agent is not installed. Run /uqac init."
     code, out = _run_hermes(["profile", "info", AGENT_NAME], CONFIG_TIMEOUT_S)
     return _tail(out, 20) if code == 0 else f"The « uqac » agent is installed, but its info failed:\n{_tail(out)}"
 
 
 def run(action: str) -> str:
     action = (action or "").strip().lower()
-    if action == "install":
+    if action == "init":
         return install_or_update()
     if action == "status":
         return status()
@@ -203,15 +203,15 @@ def run(action: str) -> str:
 # --- Entry points ---------------------------------------------------------------------------------
 
 def chat_command(raw_args: str, *, platform: str = "", **_: Any) -> str:
-    """Handler for ``/uqac-agent``: local chats only."""
+    """Handler for ``/uqac``: local chats only."""
     if (platform or "").lower() not in LOCAL_PLATFORMS:
-        return "/uqac-agent only works in a chat on this computer (Hermes Desktop, CLI or TUI)."
+        return "/uqac only works in a chat on this computer (Hermes Desktop, CLI or TUI)."
     return run(raw_args)
 
 
 def setup_cli(subparser) -> None:
     subs = subparser.add_subparsers(dest="uqac_agent_action")
-    subs.add_parser("install", help="Install the « uqac » agent, or update it when already installed")
+    subs.add_parser("init", help="Install the « uqac » agent, or update it when already installed")
     subs.add_parser("status", help="Show whether the « uqac » agent is installed, and its version")
     subparser.set_defaults(func=cli_command)
 

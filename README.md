@@ -25,8 +25,8 @@ or updates it when it is already installed. It runs only when you type it:
 
 | Where | Command |
 |---|---|
-| A chat on this computer (Hermes Desktop, CLI, TUI) | `/uqac-agent install`, `/uqac-agent status` |
-| A terminal | `hermes uqac-agent install`, `hermes uqac-agent status` |
+| A chat on this computer (Hermes Desktop, CLI, TUI) | `/uqac init`, `/uqac status` |
+| A terminal | `hermes uqac init`, `hermes uqac status` |
 
 A fresh install copies the current agent's model and provider to « uqac », including the provider key named
 by `key_env` (copied from file to file, never shown). An update keeps the « uqac » agent's own model and settings.
@@ -47,7 +47,7 @@ The chat command is refused in messaging chats (Telegram, Discord, …), so nobo
 - `assets/uqac.jpg` — the UQAC wordmark logo image (olive-green "UQAC" lettering).
 - `dashboard/manifest.json` — dashboard manifest (API-only, hidden tab; no desktop page yet).
 - `dashboard/plugin_api.py` — FastAPI router with the routes above.
-- `__init__.py`, `uqac_agent.py` — the `/uqac-agent` chat command and the `hermes uqac-agent` terminal command.
+- `__init__.py`, `uqac_agent.py` — the `/uqac` chat command and the `hermes uqac` terminal command.
 
 ## Grill rules enforced
 

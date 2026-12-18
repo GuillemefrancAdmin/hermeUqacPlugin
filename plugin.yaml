@@ -1,6 +1,6 @@
 name: uqac-project-management
 label: Gestion UQAC
-version: 1.2.0
+version: 1.2.1
 requires_hermes: ">=0.23.0"
 description: Cadrage management for UQAC projects under the grill rules — rounds of lettered-choice questions, saved answers, clarity report over the fixed points.
 author: hermeUqacPlugin
