@@ -3,7 +3,8 @@
   "label": "Gestion UQAC",
   "description": "Cadrage (grill) management for UQAC projects: rounds, lettered-choice questions, saved answers.",
   "icon": "Organization",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "tab": {"hidden": true},
-  "api": "plugin_api.py"
+  "api": "plugin_api.py",
+  "image": "assets/uqac.jpg"
 }
