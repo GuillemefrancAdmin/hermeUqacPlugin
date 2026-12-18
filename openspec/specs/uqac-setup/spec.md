@@ -98,3 +98,10 @@ When every item is done, the setup SHALL tell the user to restart Hermes Desktop
 #### Scenario: Last item installed
 - **WHEN** the last pending item is installed
 - **THEN** the result ends with the restart reminder
+
+### Requirement: Desktop panes are turned on by the user
+A required plugin that ships a Desktop pane (a `desktop/` folder) has two halves. `/uqac init` turns on the agent half (`plugins.enabled`). Hermes Desktop keeps the pane's on/off in the app itself, off by default, and lets no plugin change it. When every item is done, the setup SHALL therefore name these plugins and tell the user to turn on their switch in Hermes Market. Until then, the Market shows them as Off.
+
+#### Scenario: Plugins with a Desktop pane
+- **WHEN** the setup finishes and `kanban-empowered`, `memory-wiki`, `projects-hub` and `sourcebook` ship a Desktop pane
+- **THEN** the final message asks the user to turn on those four switches in Hermes Market (Installed)

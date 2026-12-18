@@ -502,6 +502,22 @@ def _install_plugin(plugin: str, sources: dict[str, str]) -> str:
     return "\n".join(lines) or f"{plugin} is already on in every agent."
 
 
+def _desktop_halves() -> list[str]:
+    """The required plugins that ship a Desktop pane (a ``desktop/`` folder). Hermes Desktop keeps each pane's
+    on/off in the app itself, off by default, and lets no plugin change it: the user turns it on in Hermes
+    Market (the plugin's switch)."""
+    root = _root_home() / "plugins"
+    return [n for n in all_required_plugins() if n != PLUGIN_NAME and (root / n / "desktop").is_dir()]
+
+
+def _desktop_hint() -> str:
+    names = _desktop_halves()
+    if not names:
+        return ""
+    return (f" Then, in Hermes Market (Installed), turn on the switch of {', '.join(names)}: their Desktop "
+            "pane is off until you do, and Hermes lets no plugin turn it on for you.")
+
+
 def _uqac_plugin_gaps() -> list[HermesAgent]:
     """The agents in which the UQAC plugin is missing or off."""
     return [a for a in existing_agents()
@@ -587,8 +603,8 @@ def _next_question(session_key: str) -> str:
     if any(todo for _k, _n, todo in items):
         left = ", ".join(n for _k, n, todo in items if todo)
         return f"No more questions. Not installed (you answered no): {left}. Type /uqac init to be asked again."
-    return ("✓ Everything is installed and on. Restart Hermes Desktop so the agents load their plugins, "
-            "then open Agents → uqac, start a chat and type /uqac cadrage.")
+    return ("✓ Everything is installed and on. Restart Hermes Desktop so the agents load their plugins."
+            + _desktop_hint() + " Then open Agents → uqac, start a chat and type /uqac cadrage.")
 
 
 def _current_item(session_key: str) -> tuple[str, str, str] | None:
@@ -699,7 +715,8 @@ def setup_tool(args: dict | None = None, **_: Any) -> str:
                 results.append(_approve(kind, name) if current else f"✓ {kind} {name} — already done")
     left = [n for _k, n, t in _menu_items() if t]
     tail = ("Everything is installed and on. Tell the user to restart Hermes Desktop so the agents load "
-            "their plugins." if not left else f"Still missing: {', '.join(left)}.")
+            "their plugins." + _desktop_hint().replace(" Then, in", " Tell the user too: then, in")
+            if not left else f"Still missing: {', '.join(left)}.")
     return "\n".join(results) + "\n\n" + tail
 
 
