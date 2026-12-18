@@ -30,6 +30,7 @@ or updates it when it is already installed. It runs only when you type it:
 
 A fresh install copies the current agent's model and provider to « uqac », including the provider key named
 by `key_env` (copied from file to file, never shown). An update keeps the « uqac » agent's own model and settings.
+Both file the agent into a **uqac** section of Hermes Desktop's Agents list, unless you already moved it to another section.
 The chat command is refused in messaging chats (Telegram, Discord, …), so nobody there can install software on this computer.
 
 ## Routes (mounted at `/api/plugins/uqac-project-management/`)

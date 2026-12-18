@@ -59,6 +59,52 @@ def _is_installed() -> bool:
     return (_agent_home() / "distribution.yaml").is_file()
 
 
+SECTION_NAME = "uqac"
+SECTION_ID = "sec-uqac"  # stable, so every run and every machine files « uqac » into the same section
+
+
+def _section_id_in_use() -> str:
+    """The id of an existing « uqac » section, read from the agents' profile.yaml; else SECTION_ID."""
+    root = _root_home()
+    for path in [root / "profile.yaml", *sorted((root / "profiles").glob("*/profile.yaml"))]:
+        bots = (_read_yaml(path).get("ui_meta") or {}).get("hermes-bots") or {}
+        if isinstance(bots, dict) and str(bots.get("sectionName") or "").strip() == SECTION_NAME:
+            if str(bots.get("sectionId") or "").strip():
+                return str(bots["sectionId"]).strip()
+    return SECTION_ID
+
+
+def _file_into_section() -> str:
+    """File the « uqac » agent into the « uqac » section of Hermes Desktop's Agents list.
+
+    Hermes Desktop keeps an agent's section in profile.yaml (ui_meta → hermes-bots: sectionId,
+    sectionName) and creates any section it finds there. An agent already filed somewhere is left
+    where the user put it.
+    """
+    path = _agent_home() / "profile.yaml"
+    data = _read_yaml(path) if path.is_file() else {}
+    ui_meta = data.get("ui_meta") if isinstance(data.get("ui_meta"), dict) else {}
+    bots = ui_meta.get("hermes-bots") if isinstance(ui_meta.get("hermes-bots"), dict) else {}
+    if str(bots.get("sectionId") or "").strip():
+        return f"Section: left in « {bots.get('sectionName') or bots['sectionId']} », where it already is."
+
+    bots = {**bots, "sectionId": _section_id_in_use(), "sectionName": SECTION_NAME}
+    ui_meta["hermes-bots"] = bots
+    data["ui_meta"] = ui_meta
+    revisions = data.get("_ui_meta_revisions") if isinstance(data.get("_ui_meta_revisions"), dict) else {}
+    current = revisions.get("hermes-bots", 0)
+    revisions["hermes-bots"] = (current if isinstance(current, int) and not isinstance(current, bool) else 0) + 1
+    data["_ui_meta_revisions"] = revisions
+    try:
+        import yaml
+        tmp = path.with_suffix(".yaml.tmp")
+        tmp.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")
+        os.replace(tmp, path)
+    except Exception as exc:  # the agent works without a section: report, never fail the install
+        return f"Section: could not file the agent into « {SECTION_NAME} » ({exc})."
+    return f"Section: filed into « {SECTION_NAME} » in Hermes Desktop's Agents list."
+
+
 def _version_suffix() -> str:
     version = _read_yaml(_agent_home() / "distribution.yaml").get("version")
     return f" to version {version}" if version else ""
@@ -179,12 +225,13 @@ def install_or_update() -> str:
         if code != 0 or "cancelled" in out.lower():
             return f"Update of the « uqac » agent failed (exit {code}):\n{_tail(out)}"
         return (f"The « uqac » agent is updated{_version_suffix()}. Its model and settings were kept.\n"
+                f"{_file_into_section()}\n"
                 "Open it in Hermes Desktop (Agents → uqac).")
 
     code, out = _run_hermes(["profile", "install", AGENT_REPO, "-y"], INSTALL_TIMEOUT_S)
     if code != 0 or "cancelled" in out.lower() or not _is_installed():
         return f"Install of the « uqac » agent failed (exit {code}):\n{_tail(out)}"
-    lines = ["The « uqac » agent is installed.", *_copy_model_setup(),
+    lines = ["The « uqac » agent is installed.", *_copy_model_setup(), _file_into_section(),
              "Next: open Agents → uqac in Hermes Desktop and say « configure-toi » to install its plugins."]
     return "\n".join(lines)
 
