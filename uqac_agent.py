@@ -564,7 +564,7 @@ def _ask_each(ask) -> str | None:
         for number, (kind, name, todo) in enumerate(_menu_items(), 1):
             if kind != phase or not todo:
                 continue
-            answer = ask(f"UQAC setup, item {number}: {kind} « {name} » — {todo}. Approve?",
+            answer = ask(f"UQAC setup: {kind} « {name} » — {todo}. Approve?",
                          [{"value": "yes", "label": "Yes"}, {"value": "no", "label": "No"}])
             if answer is None:
                 if not asked:
