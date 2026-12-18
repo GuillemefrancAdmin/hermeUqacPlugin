@@ -22,12 +22,26 @@ LOCAL_PLATFORMS = {"", "local", "cli", "tui", "desktop"}
 INSTALL_TIMEOUT_S = 600
 CONFIG_TIMEOUT_S = 120
 
+PLUGIN_NAME = "uqac-project-management"
+
+# (plugin name as `plugins list` shows it, name or source to give `plugins install`)
+REQUIRED_PLUGINS = [
+    (PLUGIN_NAME, "GuillemefrancAdmin/hermeUqacPlugin"),
+    ("projects-hub", "projects-hub"),
+    ("kanban-empowered", "kanban-empowered"),
+    ("memory-wiki", "hermes-memory-wiki"),
+    ("sourcebook", "sourcebook"),
+]
+
 USAGE = (
-    "Usage: /uqac <init|status|help>\n"
-    "  init    Install the « uqac » agent, or update it when already installed.\n"
-    "          A fresh install also copies this agent's model and provider (with its key) to « uqac ».\n"
-    "  status  Show whether the « uqac » agent is installed, and its version.\n"
-    "  help    Show this message."
+    "Usage: /uqac <init|setup|cadrage|status|help>\n"
+    "  init     Install the « uqac » agent (or update it), then run setup.\n"
+    "           A fresh install also copies this agent's model and provider (with its key) to « uqac ».\n"
+    "  setup    Install and turn on the plugins the « uqac » agent needs.\n"
+    "  cadrage  Start the Cadrage of a UQAC project. Type it in a chat with the « uqac » agent;\n"
+    "           add the project name if you like: /uqac cadrage Mon projet\n"
+    "  status   Show the « uqac » agent's version and the state of its plugins.\n"
+    "  help     Show this message."
 )
 
 
@@ -217,6 +231,56 @@ def _copy_model_setup() -> list[str]:
     return report
 
 
+# --- Plugins of the « uqac » agent ---------------------------------------------------------------
+
+def _agent_plugin_states() -> list[tuple[str, str, str]]:
+    """(plugin, version or "", "enabled" | "disabled" | "missing") for each required plugin."""
+    home = _agent_home()
+    plugins_cfg = _read_yaml(home / "config.yaml").get("plugins") or {}
+    enabled = set(plugins_cfg.get("enabled") or []) if isinstance(plugins_cfg, dict) else set()
+    states = []
+    for name, _source in REQUIRED_PLUGINS:
+        manifest = home / "plugins" / name / "plugin.yaml"
+        if not manifest.is_file():
+            states.append((name, "", "missing"))
+            continue
+        version = str(_read_yaml(manifest).get("version") or "")
+        states.append((name, version, "enabled" if name in enabled else "disabled"))
+    return states
+
+
+def setup() -> str:
+    """Install and turn on the « uqac » agent's plugins, then allow /uqac cadrage to start a turn."""
+    if not _is_installed():
+        return "The « uqac » agent is not installed. Run /uqac init."
+    sources = dict(REQUIRED_PLUGINS)
+    lines = []
+    for name, version, state in _agent_plugin_states():
+        if state == "enabled":
+            lines.append(f"✓ {name} {version} — already on")
+            continue
+        if state == "missing":
+            args = ["-p", AGENT_NAME, "plugins", "install", sources[name], "--enable", "--yes-deps"]
+            verb = "installed"
+        else:
+            args = ["-p", AGENT_NAME, "plugins", "enable", name]
+            verb = "turned on"
+        code, out = _run_hermes(args, INSTALL_TIMEOUT_S)
+        if code == 0:
+            lines.append(f"✓ {name} — {verb}")
+        else:
+            lines.append(f"✗ {name} — failed (exit {code}):\n{_tail(out, 6)}")
+    # /uqac cadrage starts a turn in the « uqac » chat it is typed in, which Hermes allows only with this.
+    path = f"plugins.entries.{PLUGIN_NAME}.allow_gateway_injection"
+    code, out = _run_hermes(["-p", AGENT_NAME, "config", "set", path, "true"], CONFIG_TIMEOUT_S)
+    lines.append("✓ /uqac cadrage allowed to start a turn" if code == 0
+                 else f"✗ could not allow /uqac cadrage to start a turn:\n{_tail(out, 4)}")
+    missing = [n for n, _v, s in _agent_plugin_states() if s != "enabled"]
+    lines.append("Setup complete. Restart Hermes Desktop so the « uqac » agent loads its plugins."
+                 if not missing else f"Still not on: {', '.join(missing)}. Run /uqac setup again or check the errors above.")
+    return "Plugins of the « uqac » agent:\n" + "\n".join(lines)
+
+
 # --- Commands -------------------------------------------------------------------------------------
 
 def install_or_update() -> str:
@@ -224,47 +288,76 @@ def install_or_update() -> str:
         code, out = _run_hermes(["profile", "update", AGENT_NAME, "-y"], INSTALL_TIMEOUT_S)
         if code != 0 or "cancelled" in out.lower():
             return f"Update of the « uqac » agent failed (exit {code}):\n{_tail(out)}"
-        return (f"The « uqac » agent is updated{_version_suffix()}. Its model and settings were kept.\n"
-                f"{_file_into_section()}\n"
-                "Open it in Hermes Desktop (Agents → uqac).")
-
-    code, out = _run_hermes(["profile", "install", AGENT_REPO, "-y"], INSTALL_TIMEOUT_S)
-    if code != 0 or "cancelled" in out.lower() or not _is_installed():
-        return f"Install of the « uqac » agent failed (exit {code}):\n{_tail(out)}"
-    lines = ["The « uqac » agent is installed.", *_copy_model_setup(), _file_into_section(),
-             "Next: open Agents → uqac in Hermes Desktop and say « configure-toi » to install its plugins."]
-    return "\n".join(lines)
+        head = [f"The « uqac » agent is updated{_version_suffix()}. Its model and settings were kept.",
+                _file_into_section()]
+    else:
+        code, out = _run_hermes(["profile", "install", AGENT_REPO, "-y"], INSTALL_TIMEOUT_S)
+        if code != 0 or "cancelled" in out.lower() or not _is_installed():
+            return f"Install of the « uqac » agent failed (exit {code}):\n{_tail(out)}"
+        head = [f"The « uqac » agent is installed{_version_suffix().replace(' to ', ' at ')}.",
+                *_copy_model_setup(), _file_into_section()]
+    return "\n".join([*head, "", setup(), "",
+                      "Next: open Agents → uqac in Hermes Desktop, start a chat and type /uqac cadrage."])
 
 
 def status() -> str:
     if not _is_installed():
         return "The « uqac » agent is not installed. Run /uqac init."
-    code, out = _run_hermes(["profile", "info", AGENT_NAME], CONFIG_TIMEOUT_S)
-    return _tail(out, 20) if code == 0 else f"The « uqac » agent is installed, but its info failed:\n{_tail(out)}"
+    version = _read_yaml(_agent_home() / "distribution.yaml").get("version") or "?"
+    rows = [f"  {name:<24} {state:<9} {ver}" for name, ver, state in _agent_plugin_states()]
+    return "\n".join([f"« uqac » agent, version {version}", "Plugins:", *rows])
 
 
-def run(action: str) -> str:
-    action = (action or "").strip().lower()
+def cadrage(project: str, inject, session_key: str) -> str:
+    """Start the Cadrage in the calling « uqac » chat by queuing a user turn there."""
+    if _current_home().resolve() != _agent_home().resolve():
+        return "Type /uqac cadrage in a chat with the « uqac » agent (Agents → uqac)."
+    project = project.strip()
+    text = ("Lance le cadrage (grill) du projet UQAC « " + project + " », selon la procédure de cadrage de tes instructions."
+            if project else
+            "Lance le cadrage (grill) d'un projet UQAC selon la procédure de cadrage de tes instructions. "
+            "Commence par me demander de quel projet il s'agit, en me proposant les projets UQAC que tu trouves.")
+    try:
+        accepted = inject(text, role="user", session_key=session_key or None)
+    except Exception as exc:
+        return f"Could not start the Cadrage: {exc}"
+    if not accepted:
+        return "Could not start the Cadrage in this chat. Run /uqac setup (it allows /uqac cadrage), then restart Hermes Desktop."
+    return "Cadrage started."
+
+
+def run(raw_args: str, *, inject=None, session_key: str = "") -> str:
+    action, _, rest = (raw_args or "").strip().partition(" ")
+    action = action.lower()
     if action == "init":
         return install_or_update()
+    if action == "setup":
+        return setup()
     if action == "status":
         return status()
+    if action == "cadrage":
+        if inject is None:
+            return "/uqac cadrage works in a chat with the « uqac » agent, not in a terminal."
+        return cadrage(rest, inject, session_key)
     return USAGE
 
 
 # --- Entry points ---------------------------------------------------------------------------------
 
-def chat_command(raw_args: str, *, platform: str = "", **_: Any) -> str:
-    """Handler for ``/uqac``: local chats only."""
-    if (platform or "").lower() not in LOCAL_PLATFORMS:
-        return "/uqac only works in a chat on this computer (Hermes Desktop, CLI or TUI)."
-    return run(raw_args)
+def make_chat_command(ctx):
+    """Handler for ``/uqac``, bound to the plugin context: local chats only."""
+    def chat_command(raw_args: str, *, platform: str = "", session_key: str = "", **_: Any) -> str:
+        if (platform or "").lower() not in LOCAL_PLATFORMS:
+            return "/uqac only works in a chat on this computer (Hermes Desktop, CLI or TUI)."
+        return run(raw_args, inject=getattr(ctx, "inject_message", None), session_key=session_key)
+    return chat_command
 
 
 def setup_cli(subparser) -> None:
     subs = subparser.add_subparsers(dest="uqac_agent_action")
-    subs.add_parser("init", help="Install the « uqac » agent, or update it when already installed")
-    subs.add_parser("status", help="Show whether the « uqac » agent is installed, and its version")
+    subs.add_parser("init", help="Install the « uqac » agent (or update it), then run setup")
+    subs.add_parser("setup", help="Install and turn on the plugins the « uqac » agent needs")
+    subs.add_parser("status", help="Show the « uqac » agent's version and the state of its plugins")
     subparser.set_defaults(func=cli_command)
 
 

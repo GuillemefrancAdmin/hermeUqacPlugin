@@ -18,20 +18,19 @@ Install and enable these plugins before this one (Hermes Market, or `hermes plug
 They are declared in `plugin.yaml` under `requires_plugins`. Hermes does not install them for you: when one
 is missing it logs a warning and still loads this plugin, after the required ones.
 
-## The « uqac » agent
+## Commands: `/uqac`
 
-The plugin adds a command that installs the [uqac agent](https://github.com/GuillemefrancAdmin/hermeUqacAgent),
-or updates it when it is already installed. It runs only when you type it:
+Every UQAC command is under `/uqac`. Each runs only when you type it.
 
-| Where | Command |
-|---|---|
-| A chat on this computer (Hermes Desktop, CLI, TUI) | `/uqac init`, `/uqac status` |
-| A terminal | `hermes uqac init`, `hermes uqac status` |
+| Command | Where | What it does |
+|---|---|---|
+| `/uqac init` | any chat on this computer, or `hermes uqac init` | Installs the [uqac agent](https://github.com/GuillemefrancAdmin/hermeUqacAgent) (or updates it), then runs setup. A fresh install copies the current agent's model, provider and provider key (`key_env`, copied file to file, never shown) and files the agent into a **uqac** section of Hermes Desktop's Agents list. |
+| `/uqac setup` | any chat, or `hermes uqac setup` | Installs and turns on the uqac agent's plugins: this one, `projects-hub`, `kanban-empowered`, `memory-wiki` (installed as `hermes-memory-wiki`), `sourcebook`. Also lets `/uqac cadrage` start a turn (`allow_gateway_injection`). |
+| `/uqac cadrage [projet]` | a chat with the uqac agent | Starts the project's Cadrage in that chat. |
+| `/uqac status` | any chat, or `hermes uqac status` | The uqac agent's version and the state of each plugin. |
+| `/uqac help` | any chat | The list above. |
 
-A fresh install copies the current agent's model and provider to « uqac », including the provider key named
-by `key_env` (copied from file to file, never shown). An update keeps the « uqac » agent's own model and settings.
-Both file the agent into a **uqac** section of Hermes Desktop's Agents list, unless you already moved it to another section.
-The chat command is refused in messaging chats (Telegram, Discord, …), so nobody there can install software on this computer.
+`/uqac` is refused in messaging chats (Telegram, Discord, …), so nobody there can install software on this computer.
 
 ## Routes (mounted at `/api/plugins/uqac-project-management/`)
 
@@ -48,7 +47,7 @@ The chat command is refused in messaging chats (Telegram, Discord, …), so nobo
 - `assets/uqac.jpg` — the UQAC wordmark logo image (olive-green "UQAC" lettering).
 - `dashboard/manifest.json` — dashboard manifest (API-only, hidden tab; no desktop page yet).
 - `dashboard/plugin_api.py` — FastAPI router with the routes above.
-- `__init__.py`, `uqac_agent.py` — the `/uqac` chat command and the `hermes uqac` terminal command.
+- `__init__.py`, `uqac_agent.py` — the `/uqac` commands.
 
 ## Grill rules enforced
 
