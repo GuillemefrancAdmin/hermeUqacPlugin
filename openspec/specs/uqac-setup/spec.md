@@ -100,7 +100,7 @@ When every item is done, the setup SHALL tell the user to restart Hermes Desktop
 - **THEN** the result ends with the restart reminder
 
 ### Requirement: Restart with the plugin panes on
-A required plugin that ships a Desktop pane (`desktop-plugins/<name>`) has an agent half, which `/uqac init` turns on, and a pane. Hermes Desktop keeps the pane's on/off in its own storage, off by default and locked while the app runs, and no plugin API changes it. When the setup is done and a pane is off, `/uqac init` SHALL offer to restart Hermes Desktop with the panes turned on.
+A required plugin that ships a Desktop pane (`plugins/<name>/desktop/plugin.js`; the app copies it to `desktop-plugins/<name>` only when it starts) has an agent half, which `/uqac init` turns on, and a pane. Hermes Desktop keeps the pane's on/off in its own storage, off by default and locked while the app runs, and no plugin API changes it. When the setup is done and a pane is off, `/uqac init` SHALL offer to restart Hermes Desktop with the panes turned on.
 
 #### Scenario: Setup finished in the agent flow
 - **WHEN** the last pending item is installed and a pane is still off
@@ -120,6 +120,10 @@ A required plugin that ships a Desktop pane (`desktop-plugins/<name>`) has an ag
 
 ### Requirement: Restart helper
 On Yes, the plugin SHALL start a helper outside the app's process tree (a WMI-created process), run by the app's own executable as Node (`ELECTRON_RUN_AS_NODE=1`), so no Node install is needed. The helper SHALL wait about 5 seconds, close Hermes Desktop, set the required plugins' panes to on in the app storage (`hermes.desktop.pluginDecisions.v2`, other choices kept), start the app again, and log each step to `logs/uqac-restart.log`.
+
+#### Scenario: Restart right after the installs
+- **WHEN** the restart runs before the app has ever started with the new plugins (no `desktop-plugins/<name>` yet)
+- **THEN** the panes are found in `plugins/<name>/desktop/`, their ids are read from each `plugin.js`, and all of them are turned on
 
 #### Scenario: Pane turned off by the user earlier
 - **WHEN** the user had turned `sourcebook`'s pane off and approves the restart

@@ -503,12 +503,38 @@ def _install_plugin(plugin: str, sources: dict[str, str]) -> str:
     return "\n".join(lines) or f"{plugin} is already on in every agent."
 
 
+def _pane_id(plugin_js: Path, fallback: str) -> str:
+    """The id a Desktop pane registers under: the ``id`` of the module's default export (``id: 'x'`` or
+    ``id: ID`` with ``const ID = 'x'``); the package name when it cannot be read."""
+    import re
+    try:
+        text = plugin_js.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return fallback
+    m = re.search(r"(?:export default|var plugin_default =)\s*\{\s*id:\s*(?:['\"]([^'\"]+)['\"]|([A-Za-z_$][\w$]*))", text)
+    if not m:
+        return fallback
+    if m.group(1):
+        return m.group(1)
+    const = re.search(r"(?:const|let|var)\s+" + re.escape(m.group(2)) + r"\s*=\s*['\"]([^'\"]+)['\"]", text)
+    return const.group(1) if const else fallback
+
+
 def _desktop_halves() -> list[str]:
-    """The required plugins whose Desktop pane is on disk (``desktop-plugins/<name>``, a package's desktop half).
-    Hermes Desktop keeps each pane's on/off in the app's own storage, off by default, and lets no plugin
-    change it while the app runs: `/uqac init restart` closes the app, turns them on, and starts it again."""
-    root = _root_home() / "desktop-plugins"
-    return [n for n in all_required_plugins() if n != PLUGIN_NAME and (root / n / "plugin.js").is_file()]
+    """The pane ids of the required plugins that ship a Desktop pane (``plugins/<name>/desktop/plugin.js``; the app
+    copies it to ``desktop-plugins/<name>`` only when it starts, so right after an install only the first exists).
+    Hermes Desktop keeps each pane's on/off in its own storage, off by default, and lets no plugin change it while
+    the app runs: `/uqac init restart` closes the app, turns them on, and starts it again."""
+    root = _root_home()
+    ids = []
+    for name in all_required_plugins():
+        if name == PLUGIN_NAME:
+            continue
+        source = next((f for f in (root / "plugins" / name / "desktop" / "plugin.js",
+                                   root / "desktop-plugins" / name / "plugin.js") if f.is_file()), None)
+        if source is not None:
+            ids.append(_pane_id(source, name))
+    return ids
 
 
 PANES_DIR = Path(__file__).resolve().parent / "desktop_panes"
