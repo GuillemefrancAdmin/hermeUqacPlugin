@@ -1,0 +1,89 @@
+# uqac-setup Specification
+
+## Purpose
+`/uqac init` installs the bundled UQAC agents and the plugins they need, in every existing Hermes agent. The user approves each item. In Hermes Desktop, the approval uses Yes / No buttons that stay in the chat with the user's answer.
+
+## Requirements
+
+### Requirement: Only `/uqac init` installs
+Installing or updating agents and plugins SHALL happen only through `/uqac init` (or `hermes uqac init`), and only for items the user approved. The UQAC agents SHALL NOT install anything on their own initiative. They tell the user to run `/uqac init` instead.
+
+#### Scenario: Agent asked to install a plugin
+- **WHEN** the user asks a UQAC agent in conversation to install the UQAC plugins
+- **THEN** the agent tells the user to type `/uqac init` and installs nothing itself
+
+### Requirement: Pending items in a fixed order
+`/uqac init` SHALL compute the pending items in a fixed order:
+1. Each bundled agent that is not installed, is out of date, or is linked to another source.
+2. Each required plugin that is missing or disabled in at least one existing Hermes agent, including the default agent.
+
+The required plugins are the union of every bundled agent's needs: the UQAC plugin plus the plugins enabled in the agent's bundled `config.yaml`.
+
+#### Scenario: Fresh machine
+- **WHEN** no UQAC agent is installed and none of the required plugins is present
+- **THEN** the items are the `uqac` agent followed by `kanban-empowered`, `projects-hub`, `memory-wiki` and `sourcebook`: 5 questions in all
+
+#### Scenario: Plugins of an agent not installed yet
+- **WHEN** a bundled agent is not installed yet
+- **THEN** each plugin it needs is listed as missing in that agent "(once installed)"
+- **AND** the UQAC plugin is not listed separately, because the agent item installs it
+
+### Requirement: The setup runs in an agent turn
+In a local chat, `/uqac init` with no argument SHALL start an agent turn with `inject_message` and return at once. A plugin command that waits for an answer stalls Hermes Desktop: after 60 s the app closes the connection and the chat goes blank. A question asked from a background thread is never shown.
+
+#### Scenario: Command returns at once
+- **WHEN** the user types `/uqac init`
+- **THEN** the command returns without waiting, and the agent's turn carries the questions
+
+### Requirement: The agent asks with Yes / No buttons
+In the setup turn, the agent SHALL:
+1. call the `uqac_setup` tool with `{"action": "list"}`;
+2. ask every pending item in one `clarify` form, with the choices exactly `Yes` and `No`;
+3. call `uqac_setup` with `{"action": "install", "items": [...]}`, passing only the items answered Yes;
+4. show the results in the chat.
+
+#### Scenario: Questions and answers stay in the chat
+- **WHEN** the user answers the form
+- **THEN** the questions, the answers and the installation results are messages in the chat, not popup notifications
+
+### Requirement: At most 5 questions per form
+Hermes's `clarify` tool accepts at most 5 questions per call, and this limit is fixed in Hermes. `uqac_setup list` SHALL therefore split the pending items into forms of at most 5 questions, and label them "Form n of N" when there is more than one form. A fresh setup SHALL fit in one form.
+
+#### Scenario: More than 5 pending items
+- **WHEN** 7 items are pending
+- **THEN** `uqac_setup list` returns "Form 1 of 2" with 5 items and "Form 2 of 2" with 2 items, and the agent makes one `clarify` call per form
+
+### Requirement: The tool installs only approved, pending items
+`uqac_setup install` SHALL refuse any name that is not a currently pending UQAC item. It SHALL install the agents first, then the plugins. It SHALL return what was done, followed by what is still missing or, when nothing is missing, a reminder to restart Hermes Desktop.
+
+#### Scenario: Name that is not a UQAC item
+- **WHEN** the agent passes a plugin name that is not pending
+- **THEN** the tool refuses that name and installs nothing for it
+
+### Requirement: No permission prompt before the questions
+When the current agent may not start replies, `/uqac init` SHALL first set `plugins.entries.uqac-project-management.allow_gateway_injection` to `true` in that agent's config. It SHALL then start the agent turn, so the user goes straight to the questions.
+
+#### Scenario: Freshly installed plugin
+- **WHEN** `/uqac init` runs in an agent whose config lacks the permission
+- **THEN** the permission is written and the Yes / No form appears without an extra approval step
+
+### Requirement: Plugins go into every agent and are turned on
+An approved plugin SHALL be installed with its dependencies and enabled in every existing Hermes agent that lacks it, including the default agent. Where it is present but disabled, it SHALL be enabled.
+
+#### Scenario: Plugin present but disabled
+- **WHEN** `sourcebook` is installed in `default` but disabled
+- **THEN** approving it enables it in `default` and installs and enables it in every other agent that lacks it
+
+### Requirement: Typed fallback
+`/uqac init text` SHALL ask the same items as typed questions, one at a time, answered with `/uqac init yes` or `/uqac init no` (`oui`/`non`, `y`/`n`, `o` are also accepted). `/uqac init <n>`, `/uqac init <name>` and `/uqac init all` SHALL approve items directly. A No answer skips the item for the rest of the session's round. The typed flow is also used when an agent turn cannot be started.
+
+#### Scenario: Answering a typed question
+- **WHEN** the user answers `/uqac init no` to the current item
+- **THEN** the item is skipped and the next pending item is asked
+
+### Requirement: Restart hint
+When every item is done, the setup SHALL tell the user to restart Hermes Desktop: the app builds its slash command list and loads plugins at startup.
+
+#### Scenario: Last item installed
+- **WHEN** the last pending item is installed
+- **THEN** the result ends with the restart reminder

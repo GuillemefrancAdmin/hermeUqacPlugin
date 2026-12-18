@@ -1,5 +1,12 @@
 schema: spec-driven
 
+context: |
+  Hermes Agent plugin for the Windows Hermes Desktop app (Nous Research); the gateway runs from a read-only app package.
+  Agent instructions (SOUL.md), Cadrage prompts and Cadrage files are written in French; code, specs and README in English.
+  A Desktop slash command must return within 60 s and cannot show buttons; Yes / No questions go through the agent's clarify tool.
+  Hermes's clarify tool takes at most 5 questions and 4 choices per call, fixed in Hermes.
+  Nothing is installed without the user's approval, and API keys are never printed.
+
 # Project context (optional)
 # Add only constraints that should guide OpenSpec artifacts and workflows.
 # Include constraints an agent cannot infer by reading the code.
