@@ -54,6 +54,8 @@ Every UQAC command is under `/uqac`. Each runs only when you type it.
 - `__init__.py`, `uqac_agent.py` — the `/uqac` commands and the `uqac_setup` tool.
 - `agents/<name>/` — one Hermes agent distribution per folder (`distribution.yaml`, `SOUL.md`, `config.yaml`). Today: [`agents/uqac/`](agents/uqac/). `/uqac init` installs them from here, so the plugin and its agents always update together.
 - `agents/plugins.yaml` — how `/uqac init` installs a plugin whose install name differs from its plugin name.
+- `desktop_panes/restart.cjs` — the helper `/uqac init restart` starts: closes Hermes Desktop, turns on the plugins' panes, opens the app again. `desktop_panes/clear-panes.cjs` forgets those choices (used by the reset script). Both run with the app's own executable as Node and use the bundled `desktop_panes/node_modules/classic-level` (Windows x64 build only).
+- `scripts/reset-hermes.ps1` — for testing: resets the local Hermes Desktop to a fresh state, keeping only the model setup (`model:` and `providers:` in `config.yaml` and the `.env` keys they name). Chats and the app storage are backed up first. Run `powershell -ExecutionPolicy Bypass -File scripts\reset-hermes.ps1`.
 
 ## Adding an agent
 
