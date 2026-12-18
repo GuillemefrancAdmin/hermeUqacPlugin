@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import contextvars
+import logging
 import subprocess
 import sys
 import threading
@@ -22,6 +23,7 @@ from pathlib import Path
 from typing import Any, Callable, Iterator
 
 PLUGIN_NAME = "uqac-project-management"
+log = logging.getLogger("hermes_cli.plugins.uqac")
 AGENTS_DIR = Path(__file__).resolve().parent / "agents"
 PLUGIN_SOURCES_FILE = AGENTS_DIR / "plugins.yaml"
 
@@ -133,10 +135,12 @@ class _Progress:
             if self._handle is None:
                 self._handle = self._post(text)
                 if not getattr(self._handle, "ok", False):
+                    log.info("uqac init: notification refused: %s", getattr(self._handle, "result", None))
                     self._post = None  # this chat cannot show it: stay silent
             else:
                 self._handle.edit(text)
         except Exception:
+            log.warning("uqac init: notification failed", exc_info=True)
             self._post = None
 
     def step(self, text: str) -> None:
@@ -599,8 +603,10 @@ def _button_round(ask, session_key: str) -> str:
         if item is None:
             break
         kind, name, todo = item
+        log.info("uqac init: asking about %s %s", kind, name)
         answer = ask(f"UQAC setup: {kind} « {name} » — {todo}. Approve?",
                      [{"value": "yes", "label": "Yes"}, {"value": "no", "label": "No"}])
+        log.info("uqac init: answer for %s %s: %r", kind, name, answer)
         if answer is None:
             if not asked:
                 return ("UQAC setup — no Yes / No buttons could be shown here. "
@@ -634,10 +640,12 @@ def _start_button_round(ctx, session_key: str) -> str | None:
 
     def worker() -> None:
         closing = None
+        log.info("uqac init: button round started for session %r", session_key)
         try:
             _PROGRESS.set(progress)
             closing = _button_round(ask, session_key)
         except Exception as exc:  # never die silently: say so in the notification
+            log.warning("uqac init: button round failed", exc_info=True)
             closing = f"UQAC setup — stopped by an error: {exc}"
         finally:
             with _BUTTON_LOCK:
