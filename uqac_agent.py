@@ -13,9 +13,11 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable, Iterator
 
 PLUGIN_NAME = "uqac-project-management"
 AGENTS_DIR = Path(__file__).resolve().parent / "agents"
@@ -103,6 +105,72 @@ def _run_hermes(args: list[str], timeout: int) -> tuple[int, str]:
 def _tail(text: str, lines: int = 12) -> str:
     kept = [ln for ln in text.splitlines() if "out of sync" not in ln]
     return "\n".join(kept[-lines:])
+
+
+# --- Progress shown while /uqac init works -------------------------------------------------------
+
+class _Progress:
+    """One status message in the chat (``ctx.post_message``), edited in place as each step starts and
+    ends; or plain lines in a terminal. Display only: a failure to show it never stops an install."""
+
+    def __init__(self, post: Callable[[str], Any] | None = None, echo: bool = False):
+        self._post, self._echo = post, echo
+        self._handle: Any = None
+        self._done: list[str] = []
+
+    def _render(self, current: str | None, head: str = "UQAC setup — working, please wait…") -> None:
+        if self._echo:
+            if current:
+                print(current, flush=True)
+            return
+        if self._post is None:
+            return
+        text = "\n".join([head, *self._done, *([current] if current else [])])
+        try:
+            if self._handle is None:
+                self._handle = self._post(text)
+                if not getattr(self._handle, "ok", False):
+                    self._post = None  # this chat cannot show it: stay silent
+            else:
+                self._handle.edit(text)
+        except Exception:
+            self._post = None
+
+    def step(self, text: str) -> None:
+        self._render(f"⏳ {text}")
+
+    def finished(self, result: str) -> None:
+        self._done.extend(ln for ln in result.splitlines() if ln[:1] in ("✓", "✗", "–"))
+        self._render(None)
+
+    def close(self) -> None:
+        if self._handle is not None and not self._echo:
+            self._render(None, head=f"UQAC setup — finished ({len(self._done)} step(s)). Summary below.")
+
+
+_PROGRESS: ContextVar[_Progress | None] = ContextVar("uqac_progress", default=None)
+
+
+@contextmanager
+def _progress_scope(progress: _Progress) -> Iterator[None]:
+    token = _PROGRESS.set(progress)
+    try:
+        yield
+    finally:
+        progress.close()
+        _PROGRESS.reset(token)
+
+
+def _step(text: str) -> None:
+    progress = _PROGRESS.get()
+    if progress is not None:
+        progress.step(text)
+
+
+def _report(result: str) -> None:
+    progress = _PROGRESS.get()
+    if progress is not None:
+        progress.finished(result)
 
 
 # --- Hermes homes ---------------------------------------------------------------------------------
@@ -372,6 +440,7 @@ def _agent_todo(agent: Agent) -> str | None:
 def _install_agent(agent: Agent) -> str:
     """Install or update one bundled agent. Runs only when the user approves it in /uqac init."""
     if agent.installed:
+        _step(f"Updating the agent {agent.label}…")
         switched = _point_at_bundled_source(agent)
         code, out = _run_hermes(["profile", "update", agent.name, "-y"], INSTALL_TIMEOUT_S)
         if code != 0 or "cancelled" in out.lower():
@@ -379,6 +448,7 @@ def _install_agent(agent: Agent) -> str:
         lines = [f"✓ {agent.label} is at version {agent.version}. Its model and settings were kept.",
                  *([switched] if switched else []), _file_into_section(agent)]
     else:
+        _step(f"Installing the agent {agent.label}, with this agent's model and key…")
         code, out = _run_hermes(["profile", "install", str(agent.source), "-y"], INSTALL_TIMEOUT_S)
         if code != 0 or "cancelled" in out.lower() or not agent.installed:
             return f"✗ Install of {agent.label} failed (exit {code}):\n{_tail(out)}"
@@ -394,10 +464,10 @@ def _install_plugin(plugin: str, sources: dict[str, str]) -> str:
     """Install or turn on one plugin in every agent that lacks it. Runs only when the user approves it in /uqac init."""
     bundled = {a.name for a in bundled_agents()}
     lines = []
-    for agent in existing_agents():
-        (_n, version, state), = _plugin_states(agent.home, [plugin])
-        if state == "enabled":
-            continue
+    todo = [(a, st) for a in existing_agents() for (_n, _v, st) in _plugin_states(a.home, [plugin]) if st != "enabled"]
+    for count, (agent, state) in enumerate(todo, 1):
+        _step(f"{'Installing' if state == 'missing' else 'Turning on'} the plugin « {plugin} » in {agent.label} "
+              f"({count} of {len(todo)})… an install can take a minute.")
         if state == "missing":
             args = ["-p", agent.name, "plugins", "install", sources.get(plugin, plugin), "--enable", "--yes-deps"]
             verb = "installed and turned on"
@@ -463,8 +533,11 @@ def _menu_text(items: list[tuple[str, str, str | None]]) -> str:
 
 def _approve(kind: str, name: str) -> str:
     if kind == "agent":
-        return _install_agent(next(a for a in bundled_agents() if a.name == name))
-    return _install_plugin(name, _plugin_sources())
+        result = _install_agent(next(a for a in bundled_agents() if a.name == name))
+    else:
+        result = _install_plugin(name, _plugin_sources())
+    _report(result)
+    return result
 
 
 def _approve_all() -> list[str]:
@@ -499,7 +572,11 @@ def _ask_each(ask) -> str | None:
                 done.append("Stopped: the remaining items were not asked.")
                 return _finish(done)
             asked = True
-            done.append(_approve(kind, name) if answer == "yes" else f"– {number}. {kind} {name}: skipped.")
+            if answer == "yes":
+                done.append(_approve(kind, name))
+            else:
+                done.append(f"– {number}. {kind} {name}: skipped.")
+                _report(done[-1])
     if not asked:
         return None
     return _finish(done)
@@ -611,8 +688,9 @@ def make_chat_command(ctx):
     def chat_command(raw_args: str, *, platform: str = "", session_key: str = "", **_: Any) -> str:
         if (platform or "").lower() not in LOCAL_PLATFORMS:
             return "/uqac only works in a chat on this computer (Hermes Desktop, CLI or TUI)."
-        return run(raw_args, inject=getattr(ctx, "inject_message", None), session_key=session_key,
-                   ask=getattr(ctx, "ask_choice", None))
+        with _progress_scope(_Progress(getattr(ctx, "post_message", None))):
+            return run(raw_args, inject=getattr(ctx, "inject_message", None), session_key=session_key,
+                       ask=getattr(ctx, "ask_choice", None))
     return chat_command
 
 
@@ -627,7 +705,8 @@ def setup_cli(subparser) -> None:
 def cli_command(args) -> None:
     action = getattr(args, "uqac_action", "") or ""
     words = getattr(args, "words", None) or []
-    if action == "init" and not words and sys.stdin.isatty():
-        _interactive_init()
-        return
-    print(run(f"{action} {' '.join(words)}".strip()))
+    with _progress_scope(_Progress(echo=True)):
+        if action == "init" and not words and sys.stdin.isatty():
+            _interactive_init()
+            return
+        print(run(f"{action} {' '.join(words)}".strip()))
