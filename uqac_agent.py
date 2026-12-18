@@ -579,7 +579,39 @@ def _finish(done: list[str], session_key: str = "") -> str:
     return "\n".join(done) + ("\n\n" if done else "") + _next_question(session_key)
 
 
-def init(args: str = "", session_key: str = "") -> str:
+def _ask_with_buttons(ask, session_key: str) -> str | None:
+    """Ask Yes / No with Hermes's choice buttons (``ctx.ask_choice``) for each missing item, agents first.
+    Returns the chat reply: every question with the user's answer and the result, so the whole exchange
+    stays in the chat. None when no button can be shown here (the caller asks in text instead)."""
+    record: list[str] = []
+    asked: set[str] = set()
+    while True:
+        item = next(((k, n, t) for k, n, t in _menu_items() if t and n not in asked), None)
+        if item is None:
+            break
+        kind, name, todo = item
+        question = f"{kind.capitalize()} « {name} » — {todo}."
+        answer = ask(f"UQAC setup: {question} Approve?",
+                     [{"value": "yes", "label": "Yes"}, {"value": "no", "label": "No"}])
+        if answer is None:
+            if not record:
+                return None
+            record.append(f"❓ {question}\n   → no answer: the questions stopped here.")
+            break
+        asked.add(name)
+        if answer == "yes":
+            record.append(f"❓ {question}\n   → Yes\n" + _indent(_approve(kind, name)))
+        else:
+            _SKIPPED.setdefault(session_key, set()).add(name)
+            record.append(f"❓ {question}\n   → No: not installed.")
+    return "UQAC setup — your answers:\n\n" + "\n\n".join(record) + "\n\n" + _next_question(session_key)
+
+
+def _indent(text: str) -> str:
+    return "\n".join(f"   {line}" for line in text.splitlines())
+
+
+def init(args: str = "", session_key: str = "", ask=None) -> str:
     """``/uqac init``: the status list and the first question; installs nothing.
     ``/uqac init yes`` / ``/uqac init no``: the answer to the question just asked in this chat.
     ``/uqac init <number or name> ...`` or ``/uqac init all``: approve those items directly."""
@@ -589,6 +621,10 @@ def init(args: str = "", session_key: str = "") -> str:
     items = _menu_items()
     if not words:
         _SKIPPED[session_key] = set()  # a new round: ask about everything again
+        if ask is not None and any(todo for _k, _n, todo in items):
+            reply = _ask_with_buttons(ask, session_key)
+            if reply is not None:
+                return reply
         return ("UQAC setup — nothing is installed until you answer yes.\n"
                 + "\n".join(_status_lines(items)) + "\n\n" + _next_question(session_key))
     answer = words[0].lower()
@@ -672,11 +708,11 @@ def cadrage(project: str, inject, session_key: str) -> str:
     return "Cadrage started."
 
 
-def run(raw_args: str, *, inject=None, session_key: str = "") -> str:
+def run(raw_args: str, *, inject=None, session_key: str = "", ask=None) -> str:
     action, _, rest = (raw_args or "").strip().partition(" ")
     action, rest = action.lower(), rest.strip()
     if action == "init":
-        return init(rest, session_key=session_key)
+        return init(rest, session_key=session_key, ask=ask)
     if action == "status":
         return status()
     if action == "cadrage":
@@ -693,8 +729,10 @@ def make_chat_command(ctx):
     def chat_command(raw_args: str, *, platform: str = "", session_key: str = "", **_: Any) -> str:
         if (platform or "").lower() not in LOCAL_PLATFORMS:
             return "/uqac only works in a chat on this computer (Hermes Desktop, CLI or TUI)."
-        # Everything shows in the chat as this command's reply: no pop-up card, no notification.
-        return run(raw_args, inject=getattr(ctx, "inject_message", None), session_key=session_key)
+        # Yes / No buttons for each question; the reply then keeps every question, answer and result in
+        # the chat. No status notification.
+        return run(raw_args, inject=getattr(ctx, "inject_message", None), session_key=session_key,
+                   ask=getattr(ctx, "ask_choice", None))
     return chat_command
 
 
