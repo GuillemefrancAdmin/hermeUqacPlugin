@@ -4,8 +4,8 @@ Used by the ``/uqac`` chat command and the ``hermes uqac`` terminal command. Not
 own: every action starts from a command the user typed.
 
 Each agent is a Hermes agent distribution in ``agents/<folder>/`` (``distribution.yaml``, ``SOUL.md``,
-``config.yaml``). Its name comes from ``distribution.yaml``; the plugins it needs come from its
-``config.yaml`` (``plugins.enabled``); how to install each plugin comes from ``agents/plugins.yaml``.
+``config.yaml``). Its name comes from ``distribution.yaml``; the plugins and skills it needs, and where
+to install each plugin from, come from ``agents/requirements.yaml``.
 """
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ from __future__ import annotations
 import os
 from datetime import datetime
 import contextvars
+import json
 import logging
 import subprocess
 import sys
@@ -26,8 +27,7 @@ from typing import Any, Callable, Iterator
 PLUGIN_NAME = "uqac-project-management"
 log = logging.getLogger("hermes_cli.plugins.uqac")
 AGENTS_DIR = Path(__file__).resolve().parent / "agents"
-PLUGIN_SOURCES_FILE = AGENTS_DIR / "plugins.yaml"
-SKILLS_FILE = AGENTS_DIR / "skills.yaml"  # agent name → skills to install from the Hermes skills hub
+REQUIREMENTS_FILE = AGENTS_DIR / "requirements.yaml"  # agent name → the plugins and skills it needs
 
 # Chat surfaces on this computer. Messaging platforms (Telegram, Discord, ...) are refused: anyone in
 # such a chat could otherwise install software on this machine.
@@ -40,7 +40,7 @@ SECTION_NAME = "uqac"
 SECTION_ID = "sec-uqac"  # stable, so every run and every machine files the agents into the same section
 
 USAGE = (
-    "Usage: /uqac <init|newProject|status|help>\n"
+    "Usage: /uqac <init|update|newProject|status|help>\n"
     "  init                 The agent asks Yes / No (buttons) about each missing agent and plugin, then\n"
     "                       installs what you approve.\n"
     "  init text            The same questions typed in the chat; answer /uqac init yes or /uqac init no.\n"
@@ -48,6 +48,8 @@ USAGE = (
     "  init restart         Restart Hermes Desktop and turn on the UQAC plugins' panes (left pane).\n"
     "                       An agent is installed with this agent's model, provider and key; a plugin is\n"
     "                       installed, or turned on, in every agent that lacks it.\n"
+    "  update               Update the UQAC plugin from its GitHub repository, in every agent that has it.\n"
+    "                       Then restart Hermes Desktop and type /uqac init to update the uqac agent.\n"
     "  newProject           Start a UQAC project, in a chat with a UQAC agent: the agent asks its name and\n"
     "                       folder, creates it (one folder per phase), then writes the fiche d'initiative.\n"
     "  status               The state of the UQAC plugins in every agent.\n"
@@ -230,8 +232,8 @@ class Agent:
         return f"« {self.name} »"
 
     def required_skills(self) -> list[str]:
-        """Hub identifiers of the skills this agent needs (agents/skills.yaml)."""
-        ids = _read_yaml(SKILLS_FILE).get(self.name) or []
+        """Hub identifiers of the skills this agent needs (agents/requirements.yaml)."""
+        ids = _requirements(self.name).get("skills") or []
         return [str(i).strip() for i in ids if str(i).strip()] if isinstance(ids, list) else []
 
     def missing_skills(self) -> list[str]:
@@ -241,10 +243,29 @@ class Agent:
                 if not any(skills_dir.glob(f"**/{i.rsplit('/', 1)[-1]}/SKILL.md"))]
 
     def required_plugins(self) -> list[str]:
-        """The plugins listed in the bundled config.yaml, with this plugin always first."""
-        cfg = _read_yaml(self.source / "config.yaml").get("plugins") or {}
-        names = [str(n) for n in (cfg.get("enabled") or []) if str(n).strip()] if isinstance(cfg, dict) else []
+        """The plugins this agent needs (agents/requirements.yaml), with this plugin always first."""
+        names = [name for name, _source in _plugin_entries(self.name)]
         return [PLUGIN_NAME, *[n for n in names if n != PLUGIN_NAME]]
+
+
+def _requirements(agent_name: str) -> dict[str, Any]:
+    """This agent's entry in agents/requirements.yaml: {"plugins": [...], "skills": [...]}."""
+    entry = _read_yaml(REQUIREMENTS_FILE).get(agent_name)
+    return entry if isinstance(entry, dict) else {}
+
+
+def _plugin_entries(agent_name: str) -> list[tuple[str, str]]:
+    """(plugin name, install source or "") for each plugin listed for this agent. An entry is either
+    a name, or a mapping with `name` and an optional `source`."""
+    entries = []
+    for item in _requirements(agent_name).get("plugins") or []:
+        if isinstance(item, dict):
+            name, source = str(item.get("name") or "").strip(), str(item.get("source") or "").strip()
+        else:
+            name, source = str(item or "").strip(), ""
+        if name:
+            entries.append((name, source))
+    return entries
 
 
 def bundled_agents() -> list[Agent]:
@@ -257,9 +278,9 @@ def bundled_agents() -> list[Agent]:
 
 
 def _plugin_sources() -> dict[str, str]:
-    """Plugin name → what to give `hermes plugins install` (agents/plugins.yaml); default: the name."""
-    data = _read_yaml(PLUGIN_SOURCES_FILE)
-    return {str(k): str(v) for k, v in data.items() if str(v).strip()}
+    """Plugin name → what to give `hermes plugins install` (the `source:` in agents/requirements.yaml);
+    a plugin without a source is installed by its name."""
+    return {name: source for agent in bundled_agents() for name, source in _plugin_entries(agent.name) if source}
 
 
 # --- Section in Hermes Desktop's Agents list ------------------------------------------------------
@@ -851,8 +872,10 @@ def setup_tool(args: dict | None = None, **_: Any) -> str:
                 + (", after the lines done without asking." if done else "."))
     if action == "restart":
         return _restart_desktop()
+    if action == "update":
+        return update_plugin()
     if action != "install":
-        return "Unknown action. Use « list », « install » or « restart »."
+        return "Unknown action. Use « list », « install », « restart » or « update »."
     wanted = [str(n) for n in (args.get("items") or [])]
     names = {n for _k, n, _t in pending}
     refused = [n for n in wanted if n not in names]
@@ -890,11 +913,12 @@ SETUP_TOOL_SCHEMA = {
     "description": ("UQAC setup, started by /uqac init. action « list »: the missing UQAC agents and plugins, "
                     "with how to ask the user about them. action « install »: install the items the user "
                     "answered Yes to (only missing UQAC items are accepted). action « restart »: only after the user "
-                    "answered Yes to restarting Hermes Desktop."),
+                    "answered Yes to restarting Hermes Desktop. action « update »: started by /uqac update, updates the "
+                    "UQAC plugin from its GitHub repository."),
     "parameters": {
         "type": "object",
         "properties": {
-            "action": {"type": "string", "enum": ["list", "install", "restart"]},
+            "action": {"type": "string", "enum": ["list", "install", "restart", "update"]},
             "items": {"type": "array", "items": {"type": "string"},
                       "description": "For install: the item names the user answered Yes to."},
         },
@@ -1009,19 +1033,98 @@ def status() -> str:
     return "\n\n".join(blocks)
 
 
+# --- /uqac update: the UQAC plugin, from its GitHub repository ------------------------------------
+
+_UPDATE_PROMPT = (
+    "/uqac update — UQAC plugin update. Call the tool `uqac_setup` with {\"action\": \"update\"} (if it is not in "
+    "your tool list, call it through `tool_call`) and show its answer as is."
+)
+
+
+def _update_check(agent: HermesAgent) -> dict[str, Any] | None:
+    """This plugin's entry in `hermes plugins check-updates --json` for *agent*; None when it could not tell."""
+    code, out = _run_hermes(["-p", agent.name, "plugins", "check-updates", "--json"], CONFIG_TIMEOUT_S)
+    start = out.find("[")
+    if code != 0 or start < 0:
+        log.warning("uqac update: check failed for %s: %s", agent.name, _tail(out, 4))
+        return None
+    try:
+        entries = json.JSONDecoder().raw_decode(out[start:])[0]
+    except ValueError:
+        return None
+    return next((e for e in entries if isinstance(e, dict) and e.get("name") == PLUGIN_NAME), None)
+
+
+def update_plugin() -> str:
+    """Update this plugin from its repository in every agent that has it. Runs when the user types
+    /uqac update. Agents, their chats and settings are not touched: /uqac init updates the uqac agent."""
+    agents = [a for a in existing_agents() if _plugin_states(a.home, [PLUGIN_NAME])[0][2] != "missing"]
+    if not agents:
+        return f"✗ No agent has the plugin {PLUGIN_NAME}. Install it first, then type /uqac init."
+    lines, updated = [], False
+    for agent in agents:
+        _step(f"Checking GitHub for a new version of the UQAC plugin in {agent.label}…")
+        entry = _update_check(agent)
+        if entry is None:
+            lines.append(f"✗ {agent.label}: could not check for an update.")
+            continue
+        current, latest = str(entry.get("current") or "")[:7], str(entry.get("latest") or "")[:7]
+        if not entry.get("update_available"):
+            lines.append(f"✓ {agent.label}: already up to date ({current or 'current'}).")
+            continue
+        _step(f"Updating the UQAC plugin in {agent.label} ({current} → {latest})…")
+        code, out = _run_hermes(["-p", agent.name, "plugins", "update", PLUGIN_NAME, "--yes"], INSTALL_TIMEOUT_S)
+        if code != 0:
+            lines.append(f"✗ {agent.label}: update failed (exit {code}):\n{_tail(out, 6)}\n"
+                         f"  If the security scan asked for a confirmation, run in a terminal: "
+                         f"hermes -p {agent.name} plugins update {PLUGIN_NAME}")
+            continue
+        (_n, version, _s), = _plugin_states(agent.home, [PLUGIN_NAME])
+        lines.append(f"✓ {agent.label}: updated {current} → {latest} (version {version or '?'}).")
+        updated = True
+        _report(lines[-1])
+    if updated:
+        lines.append("\nRestart Hermes Desktop to load the new version (/uqac init restart), then type /uqac init: "
+                     "it updates the uqac agent when its version changed.")
+    return "\n".join(lines)
+
+
+def update(ctx=None, session_key: str = "") -> str:
+    """``/uqac update``: in a chat, an agent reply runs the update (it can take longer than a command may);
+    in a terminal, it runs here."""
+    if ctx is not None and getattr(ctx, "inject_message", None) is not None:
+        if not _agent_may_start_replies(_current_home()):
+            # Typing /uqac update is the user's request for this reply (the same permission as /uqac init).
+            path = f"plugins.entries.{PLUGIN_NAME}.allow_gateway_injection"
+            code, out = _run_hermes(["-p", _current_agent_name(), "config", "set", path, "true"], CONFIG_TIMEOUT_S)
+            if code != 0:
+                log.warning("uqac update: could not allow agent replies: %s", _tail(out, 4))
+        try:
+            if ctx.inject_message(_UPDATE_PROMPT, role="user", session_key=session_key or None):
+                return "UQAC update: the agent now checks GitHub and updates the UQAC plugin in every agent that has it."
+        except Exception:
+            log.warning("uqac update: could not start the agent reply", exc_info=True)
+    return update_plugin()
+
+
 # --- /uqac newProject: a UQAC project folder, registered in Projects Hub -----------------------------
 
 PROJECT_TOOL = "uqac_project"
+USER_REF = "userreference"  # in each phase folder: the questions asked to the user and their answers
 PHASE_FOLDERS = ("1-fiche-initiative", "2-dossier-opportunite", "3-dossier-affaires",
                  "4-planification", "5-realisation", "6-cloture")
 _BAD_NAME_CHARS = '<>:"/\\|?*'
+# The two questions /uqac newProject asks before the project exists; uqac_project records them in the log.
+ASK_NAME = "Quel est le nom du projet ?"
+ASK_PARENT = "Dans quel dossier faut-il créer le projet (chemin complet) ?"
 
 _NEW_PROJECT_PROMPT = (
-    "/uqac newProject — Nouveau projet UQAC. Demande-moi d'abord le nom du projet, puis le dossier où le créer "
-    "(un chemin complet, par exemple C:\\Users\\moi\\Documents\\UQAC-Projets). Appelle ensuite l'outil "
+    f"/uqac newProject — Nouveau projet UQAC. Demande-moi d'abord « {ASK_NAME} », puis « {ASK_PARENT} » "
+    "(par exemple C:\\Users\\moi\\Documents\\UQAC-Projets). Appelle ensuite l'outil "
     "`uqac_project` avec {\"action\": \"create\", \"name\": …, \"parent\": …} (s'il n'est pas dans ta liste "
-    "d'outils, appelle-le par `tool_call`). Puis suis le skill `fiche-initiative` et enregistre la fiche dans le "
-    "dossier 1-fiche-initiative du projet."
+    "d'outils, appelle-le par `tool_call`) : il enregistre ces deux questions dans le thème 1-Projet des questions "
+    "et réponses. Puis suis le skill `fiche-initiative` : enregistre chaque question suivante et ma réponse dans "
+    "le fichier de son thème, et la fiche dans le dossier 1-fiche-initiative du projet."
 )
 
 
@@ -1033,10 +1136,28 @@ def _folder_name(name: str) -> str:
 
 def _agents_md(name: str) -> str:
     today = datetime.now().strftime("%Y-%m-%d")
-    phases = "\n".join(f"- `{f}/`" for f in PHASE_FOLDERS)
+    phases = "\n".join(f"- `{f}/` (questions et réponses : `{f}/{USER_REF}/`)" for f in PHASE_FOLDERS)
     return (f"# {name}\n\nType : UQAC\nPhase courante : 1 · Fiche d'initiative\nCréé le : {today}\n\n"
-            "## Dossiers\n\n- `0Commun/correspondance/` : réponses aux rondes de questions\n"
-            f"{phases}\n\nChaque livrable est enregistré dans le dossier de sa phase, en nouvelle version (V1, V2…).\n")
+            "## Dossiers\n\n- `0Commun/correspondance/` : correspondance du projet\n"
+            f"{phases}\n\nChaque livrable est enregistré dans le dossier de sa phase, en nouvelle version (V1, V2…), "
+            f"et les questions posées à l'usager avec ses réponses dans `{USER_REF}/`, un fichier par thème "
+            "(`<AAAAMMJJ>_<Phase>_Questions-Reponses_<Thème>.md`).\n")
+
+
+def _qa_log_name(phase_code: str = "FI", theme: str = "1-Projet") -> str:
+    """One questions-and-answers file per phase and theme: <yyyymmdd>_<phase>_Questions-Reponses_<theme>.md."""
+    return f"{datetime.now():%Y%m%d}_{phase_code}_Questions-Reponses_{theme}.md"
+
+
+def _first_qa_log(name: str, parent: str) -> str:
+    """The start of the fiche d'initiative's « 1-Projet » questions-and-answers file: the questions asked
+    before the project existed, with the user's answers. The agent adds the next one (idea or existing
+    fiche) to it, and the other themes to their own files."""
+    def entry(num: int, question: str, answer: str) -> str:
+        return f"### Q{num} — {question}\n- Recommandation : aucune\n- Réponse : {answer}\n"
+    return (f"# Fiche d'initiative : questions et réponses — 1-Projet\n\nProjet : {name}\n\n"
+            f"## Démarrage ({datetime.now():%d/%m/%Y})\n\n"
+            + entry(1, ASK_NAME, name) + "\n" + entry(2, ASK_PARENT, parent))
 
 
 def create_project(name: str, parent: str) -> str:
@@ -1060,12 +1181,16 @@ def create_project(name: str, parent: str) -> str:
     try:
         (root / "0Commun" / "correspondance").mkdir(parents=True)
         for phase in PHASE_FOLDERS:
-            (root / phase).mkdir()
+            (root / phase / USER_REF).mkdir(parents=True)
         (root / "AGENTS.md").write_text(_agents_md(name), encoding="utf-8")
+        qa_log = root / PHASE_FOLDERS[0] / USER_REF / _qa_log_name()
+        qa_log.write_text(_first_qa_log(name, raw), encoding="utf-8")
     except OSError as exc:
         return f"✗ Could not create « {root} »: {exc}"
     lines = [f"✓ Project folder created: {root}",
-             f"  AGENTS.md (Type : UQAC), 0Commun/correspondance/, {', '.join(PHASE_FOLDERS)}"]
+             f"  AGENTS.md (Type : UQAC), 0Commun/correspondance/, {', '.join(PHASE_FOLDERS)} (each with {USER_REF}/)",
+             f"✓ Questions and answers started, theme 1-Projet (project name and folder): {qa_log}. "
+             "Save every later question and the user's answer in the file of its theme, in that folder."]
     try:
         from hermes_cli import projects_db as pdb
         with pdb.connect_closing() as conn:
@@ -1127,6 +1252,8 @@ def run(raw_args: str, *, session_key: str = "", ctx=None) -> str:
         return init(rest, session_key=session_key, ctx=ctx)
     if action == "newproject":
         return new_project(ctx, session_key)
+    if action == "update":
+        return update(ctx, session_key)
     if action == "status":
         return status()
     return USAGE
@@ -1149,6 +1276,7 @@ def setup_cli(subparser) -> None:
     subs = subparser.add_subparsers(dest="uqac_action")
     p = subs.add_parser("init", help="Install the UQAC agents and plugins: asks before each one")
     p.add_argument("words", nargs="*", default=[], help="numbers or names to approve, or `all` (no prompt)")
+    subs.add_parser("update", help="Update the UQAC plugin from its GitHub repository, in every agent")
     subs.add_parser("status", help="The state of the UQAC plugins in every agent")
     subparser.set_defaults(func=cli_command)
 

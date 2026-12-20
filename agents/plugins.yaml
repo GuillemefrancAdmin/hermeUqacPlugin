@@ -1,4 +1,0 @@
-# What `/uqac init` gives to `hermes plugins install` for each plugin the bundled agents need.
-# A plugin not listed here is installed by its own name (its Hermes catalog name).
-uqac-project-management: GuillemefrancAdmin/hermeUqacPlugin
-memory-wiki: hermes-memory-wiki

@@ -1,0 +1,23 @@
+# What `/uqac init` installs for each bundled agent: edit this file to add or remove a plugin or a skill.
+#
+# <agent name>:            the `name:` of agents/<folder>/distribution.yaml
+#   plugins:               installed (or turned on) in every Hermes agent, each with the user's approval
+#     - name: <plugin>     the plugin's name in Hermes
+#       source: <source>   optional: what to give `hermes plugins install` (owner/repo, a Git URL or a
+#                          catalog name) when it differs from the name
+#   skills:                downloaded into this agent from the Hermes skills hub when the user approves it
+#     - <hub identifier>   for example official/software-development/grill-me
+#
+# The UQAC plugin itself (uqac-project-management) is always installed first, even if it is not listed.
+
+uqac:
+  plugins:
+    - name: uqac-project-management
+      source: GuillemefrancAdmin/hermeUqacPlugin
+    - name: projects-hub
+    - name: kanban-empowered
+    - name: memory-wiki
+      source: hermes-memory-wiki
+    - name: sourcebook
+  skills:
+    - official/software-development/grill-me

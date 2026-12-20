@@ -3,8 +3,8 @@
 The dashboard API is served from ``dashboard/manifest.json`` and ``dashboard/plugin_api.py``.
 ``register`` adds the ``/uqac`` commands; each runs only when the user types it:
 
-- ``/uqac init|newProject|status|help`` in a chat on this computer;
-- ``hermes uqac init|status`` in a terminal.
+- ``/uqac init|update|newProject|status|help`` in a chat on this computer;
+- ``hermes uqac init|update|status`` in a terminal.
 
 ``/uqac init`` starts an agent reply (``ctx.inject_message``) in which the agent asks Yes / No with
 Hermes's ``clarify`` buttons, then calls the ``uqac_setup`` tool with the items answered Yes; the tool
@@ -18,8 +18,8 @@ def register(ctx) -> None:
     ctx.register_command(
         "uqac",
         handler=uqac_agent.make_chat_command(ctx),
-        description="UQAC: init | newProject | status | help",
-        args_hint="init | init text | init yes | init no | newProject | status | help",
+        description="UQAC: init | update | newProject | status | help",
+        args_hint="init | init text | init yes | init no | update | newProject | status | help",
     )
     ctx.register_tool(
         name=uqac_agent.SETUP_TOOL,

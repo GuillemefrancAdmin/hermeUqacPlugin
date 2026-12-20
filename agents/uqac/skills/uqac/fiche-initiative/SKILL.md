@@ -25,6 +25,8 @@ C'est la première phase du processus LGGRI ; la suivante est le dossier d'oppor
 ## 1. Recevoir l'entrée
 
 Demande à l'usager : « Avez-vous une idée de projet à décrire, ou une fiche d'initiative existante ? »
+Enregistre cette question et sa réponse dans le fichier du thème **1-Projet** (voir « Journal des
+questions et réponses »), à la suite des questions de démarrage. Une fiche fournie en fichier : note son nom dans la réponse.
 
 - **Une idée** (texte libre) : garde ses mots. Tous les champs du gabarit restent à établir.
 - **Une fiche existante** (PDF, Word, Markdown ou texte collé) : lis-la en entier. Reporte chaque
@@ -36,22 +38,23 @@ Demande à l'usager : « Avez-vous une idée de projet à décrire, ou une fiche
 Charge le skill `grill-me` et suis-le : des rondes numérotées, en français, chaque question avec ta
 réponse recommandée, dans l'ordre des dépendances. Pose autant de rondes qu'il le faut.
 
-Les questions couvrent les champs du gabarit :
+Les questions couvrent les champs du gabarit, regroupés par thème. Pose les questions d'une ronde
+thème par thème, dans cet ordre :
 
-| Champ | Ce qu'il faut établir |
-|---|---|
-| Titre | Un titre court qui nomme le besoin, pas la solution. |
-| Personne promotrice | Le directeur ou la directrice du service qui porte l'initiative, son service et son courriel. |
-| Personne mandataire | Qui mènera le travail, et son courriel. |
-| Personne initiatrice | Qui a soumis l'idée, et son courriel (souvent l'usager). |
-| Situation actuelle | Ce qui existe aujourd'hui et ce qui déclenche l'initiative. |
-| Difficultés rencontrées | Les problèmes concrets, et les contraintes ou risques à considérer. |
-| Situation souhaitée | Le résultat visé, sans imposer de solution. |
-| Bénéfices | Les gains attendus ; mesurables quand c'est possible (coûts, temps, sécurité, conformité). |
-| Parties prenantes | Les services de l'UQAC qui en bénéficient. |
-| Cartographie du processus | Existe-t-elle ? Oui ou Non. |
-| Maintien d'un actif informationnel | Oui, Non ou Partiellement. |
-| Obligation légale ou réglementaire | Oui ou Non ; si Oui, quelle loi ou quel règlement. |
+| Thème | Champ | Ce qu'il faut établir |
+|---|---|---|
+| 2-Personnes | Personne promotrice | Le directeur ou la directrice du service qui porte l'initiative, son service et son courriel. |
+| 2-Personnes | Personne mandataire | Qui mènera le travail, et son courriel. |
+| 2-Personnes | Personne initiatrice | Qui a soumis l'idée, et son courriel (souvent l'usager). |
+| 3-Besoin | Titre | Un titre court qui nomme le besoin, pas la solution. |
+| 3-Besoin | Situation actuelle | Ce qui existe aujourd'hui et ce qui déclenche l'initiative. |
+| 3-Besoin | Difficultés rencontrées | Les problèmes concrets, et les contraintes ou risques à considérer. |
+| 3-Besoin | Situation souhaitée | Le résultat visé, sans imposer de solution. |
+| 3-Besoin | Bénéfices | Les gains attendus ; mesurables quand c'est possible (coûts, temps, sécurité, conformité). |
+| 3-Besoin | Parties prenantes | Les services de l'UQAC qui en bénéficient. |
+| 4-Qualification | Cartographie du processus | Existe-t-elle ? Oui ou Non. |
+| 4-Qualification | Maintien d'un actif informationnel | Oui, Non ou Partiellement. |
+| 4-Qualification | Obligation légale ou réglementaire | Oui ou Non ; si Oui, quelle loi ou quel règlement. |
 
 Règles :
 - Ne demande jamais ce que tu peux trouver : la fiche fournie, Projects Hub, le notebook SourceBook
@@ -60,8 +63,49 @@ Règles :
 - « vas-y » : adopte toutes tes recommandations restantes comme réponses.
 - Arrête quand chaque champ a une réponse claire, ou est assumé « À préciser » par l'usager.
 
+### Journal des questions et réponses (un fichier par thème)
+
+Chaque question posée à l'usager est enregistrée, avec sa réponse, dans le fichier de son thème, dans
+`1-fiche-initiative/userreference/` :
+
+| Fichier | Questions |
+|---|---|
+| `<AAAAMMJJ>_FI_Questions-Reponses_1-Projet.md` | Nom du projet, dossier (enregistrés par l'outil `uqac_project`), idée ou fiche existante (étape 1) |
+| `<AAAAMMJJ>_FI_Questions-Reponses_2-Personnes.md` | Personnes promotrice, mandataire et initiatrice |
+| `<AAAAMMJJ>_FI_Questions-Reponses_3-Besoin.md` | Titre, situations actuelle et souhaitée, difficultés, bénéfices, parties prenantes |
+| `<AAAAMMJJ>_FI_Questions-Reponses_4-Qualification.md` | Cartographie, actif informationnel, obligation légale |
+| `<AAAAMMJJ>_FI_Questions-Reponses_5-Approbation.md` | « On rédige la fiche ? », la décision d'approbation (étape 5) et sa raison |
+
+- `<AAAAMMJJ>` est la date du fichier `_1-Projet.md` que l'outil `uqac_project` a créé : tous les
+  fichiers du projet la gardent.
+- Crée un fichier à sa première question ; ensuite, ajoute toujours à la fin, sans réécrire ce qui y est
+  déjà. Enregistre chaque ronde tout de suite après les réponses de l'usager.
+- Une question qui ne correspond à aucun thème va dans le thème le plus proche ; ne la perds jamais.
+
+Chaque fichier a cette forme :
+
+```markdown
+# Fiche d'initiative : questions et réponses — <thème>
+
+Projet : <nom du projet>
+
+## Ronde 1 (JJ/MM/AAAA)
+
+### Q1 — <la question, telle que posée>
+- Champ : <le champ du gabarit visé>
+- Recommandation : <ta réponse recommandée>
+- Réponse : <la réponse de l'usager, dans ses mots>
+```
+
+- Le numéro de ronde et de question est celui de grill-me : une ronde peut toucher plusieurs thèmes ;
+  chaque fichier en garde les questions de son thème.
+- Une question sans réponse garde « Réponse : À préciser ».
+- Après « vas-y », chaque recommandation adoptée a « Réponse : recommandation adoptée (vas-y) ».
+- Une ronde « Modifier » (étape 5) s'ajoute aux mêmes fichiers, comme ronde suivante.
+
 Avant de rédiger, fais la synthèse de grill-me : chaque champ et sa réponse, puis ce qui reste « À
-préciser ». Demande : « On rédige la fiche ? »
+préciser ». Demande : « On rédige la fiche ? », et enregistre la question et la réponse dans le thème
+**5-Approbation**.
 
 ## 3. Rédiger la nouvelle version
 
@@ -82,12 +126,12 @@ préciser ». Demande : « On rédige la fiche ? »
   `<n>` est la version suivante ; n'écrase jamais une version précédente.
 - Dossier : `1-fiche-initiative/` du projet UQAC (le dossier dont l'`AGENTS.md` porte « Type : UQAC »).
   Après `/uqac newProject`, c'est le projet qui vient d'être créé. Sans projet, propose `/uqac newProject`.
-- Les réponses aux rondes grill-me vont dans `0Commun/correspondance/` du projet.
+- Les fichiers de questions et réponses, un par thème, sont à jour dans `1-fiche-initiative/userreference/` (voir l'étape 2).
 - Montre la fiche complète dans la conversation.
 
 ## 5. Faire approuver
 
-Demande avec `clarify`, choix exactement [« Approuver », « Modifier », « Rejeter »] :
+Demande avec `clarify`, choix exactement [« Approuver », « Modifier », « Rejeter »]. Enregistre la question et la décision de l'usager dans le fichier du thème **5-Approbation**, puis :
 
 - **Approuver** : la fiche est prête à être soumise dans le système de la STI (formulaire FO-STI-001) ;
   c'est l'usager qui la soumet. Dans l'`AGENTS.md` du projet, passe « Phase courante » à
@@ -111,4 +155,5 @@ Demande avec `clarify`, choix exactement [« Approuver », « Modifier », « Re
 - [ ] Aucun nom, courriel, date ou chiffre inventé
 - [ ] La situation souhaitée ne nomme pas de solution
 - [ ] Le fichier est une nouvelle version, au bon nom, dans le bon dossier
+- [ ] Chaque question posée et sa réponse, du nom du projet jusqu'à la décision d'approbation, est dans le fichier de son thème, dans `1-fiche-initiative/userreference/`
 - [ ] La fiche a été montrée à l'usager et sa décision (Approuver, Modifier, Rejeter) est connue

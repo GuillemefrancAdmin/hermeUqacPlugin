@@ -30,7 +30,8 @@ Every UQAC command is under `/uqac`. Each runs only when you type it.
 | `/uqac init yes` / `/uqac init no` | the same chat | The answer to a typed question (`/uqac init text`). **Yes** installs it: an agent is installed or updated from `agents/` (a fresh install copies the current agent's model, provider and provider key, `key_env`, copied file to file, never shown; files it into a **uqac** section of Hermes Desktop's Agents list; lets the UQAC plugin start an agent reply there, which `/uqac init` needs); a plugin is installed with its Python packages, or turned on, in every agent that lacks it. **No** skips it until the next round. |
 | `/uqac init <n> [<n> …]`, `/uqac init all` | any chat | Approve items by their number in the list, or every missing item, without questions. Only the list's items can be approved. |
 | `hermes uqac init` | a terminal | The same menu, asking `Approve? [y/N]` for each ☐ item. `hermes uqac init 2 5` or `hermes uqac init all` approve without asking. |
-| `/uqac newProject` | a chat with a bundled agent | Starts a UQAC project. The agent asks the project's name and the folder to create it in, then calls the plugin's `uqac_project` tool: it creates `<folder>/<name>/` with `AGENTS.md` (« Type : UQAC »), `0Commun/correspondance/` and one folder per LGGRI phase (`1-fiche-initiative/` … `6-cloture/`), and registers it in that agent's Projects Hub. The agent then writes the fiche d'initiative with its `fiche-initiative` skill. |
+| `/uqac update` | any chat on this computer, or `hermes uqac update` | Updates the UQAC plugin from its GitHub repository, in every agent that has it: checks with `hermes plugins check-updates`, then runs `hermes -p <agent> plugins update uqac-project-management` where a new commit is available. In a chat, the agent runs it (through `uqac_setup`, action `update`), so it can take longer than a command may. It changes no agent, chat or setting; restart Hermes Desktop afterwards, then type `/uqac init` to update the **uqac** agent if its version changed. |
+| `/uqac newProject` | a chat with a bundled agent | Starts a UQAC project. The agent asks the project's name and the folder to create it in, then calls the plugin's `uqac_project` tool: it creates `<folder>/<name>/` with `AGENTS.md` (« Type : UQAC »), `0Commun/correspondance/` and one folder per LGGRI phase (`1-fiche-initiative/` … `6-cloture/`, each with a `userreference/` subfolder for the user's questions and answers), and registers it in that agent's Projects Hub. The agent then writes the fiche d'initiative with its `fiche-initiative` skill. |
 | `/uqac status` | any chat, or `hermes uqac status` | For every agent of this Hermes, the state of each UQAC plugin (and the version of bundled agents). |
 | `/uqac help` | any chat | The list above. |
 
@@ -53,15 +54,16 @@ Every UQAC command is under `/uqac`. Each runs only when you type it.
 - `dashboard/plugin_api.py` — FastAPI router with the routes above.
 - `__init__.py`, `uqac_agent.py` — the `/uqac` commands and the `uqac_setup` tool.
 - `agents/<name>/` — one Hermes agent distribution per folder (`distribution.yaml`, `SOUL.md`, `config.yaml`). Today: [`agents/uqac/`](agents/uqac/). `/uqac init` installs them from here, so the plugin and its agents always update together.
-- `agents/plugins.yaml` — how `/uqac init` installs a plugin whose install name differs from its plugin name.
+- [`agents/requirements.yaml`](agents/requirements.yaml) — the plugins and skills `/uqac init` installs for each agent, and where to install each plugin from. Edit this file to add or remove one.
 - `desktop_panes/restart.cjs` — the helper `/uqac init restart` starts: closes Hermes Desktop, turns on the plugins' panes, opens the app again. `desktop_panes/clear-panes.cjs` forgets those choices (used by the reset script). Both run with the app's own executable as Node and use the bundled `desktop_panes/node_modules/classic-level` (Windows x64 build only).
 - `scripts/reset-hermes.ps1` — for testing: resets the local Hermes Desktop to a fresh state, keeping only the model setup (`model:` and `providers:` in `config.yaml` and the `.env` keys they name). Chats and the app storage are backed up first. Run `powershell -ExecutionPolicy Bypass -File scripts\reset-hermes.ps1`.
 
 ## Adding an agent
 
 1. Create `agents/<folder>/` with a `distribution.yaml` (its `name` is the agent's name), a `SOUL.md` and a
-   `config.yaml` whose `plugins.enabled` lists the plugins it needs.
-2. If one of those plugins installs under another name, add it to `agents/plugins.yaml`.
+   `config.yaml`.
+2. In `agents/requirements.yaml`, add an entry under the agent's name with the plugins it needs (with a `source:`
+   when a plugin installs under another name) and the skills it needs (Hermes skills-hub identifiers).
 3. Push, update the plugin, then run `/uqac init`.
 
 ## Why the agent asks the questions
@@ -74,7 +76,7 @@ which items the user approved is reported by the agent, so the model has to foll
 
 ## Grill rules
 
-- The `uqac` agent asks with the **`grill-me`** skill, which `/uqac init` downloads from the Hermes skills hub with the agent ([`agents/skills.yaml`](agents/skills.yaml)):
+- The `uqac` agent asks with the **`grill-me`** skill, which `/uqac init` downloads from the Hermes skills hub with the agent ([`agents/requirements.yaml`](agents/requirements.yaml)):
   numbered rounds, in French, each question with a recommended answer, in dependency order.
 - The dashboard API below still records rounds in the earlier format (≤ 5 questions, lettered choices A–D).
 - Keep asking until the fixed points (type, goal, in scope, out of scope, audience, constraints,

@@ -12,8 +12,12 @@ Each folder `agents/<name>/` that contains a `distribution.yaml` SHALL be a bund
 - **WHEN** a folder `agents/<other>/` with a `distribution.yaml` is added to the repository
 - **THEN** `/uqac status` and `/uqac init` list it alongside `uqac`
 
-### Requirement: Plugin install sources
-`agents/plugins.yaml` SHALL map a plugin name to the source given to `hermes plugins install`. A plugin not listed there SHALL be installed by its own name, which is its Hermes catalog name.
+### Requirement: Requirements file
+`agents/requirements.yaml` SHALL be the one place that lists what `/uqac init` installs for each bundled agent, keyed by the agent's name: its `plugins` (each a `name`, with an optional `source` given to `hermes plugins install`) and its `skills` (Hermes skills-hub identifiers). Adding or removing a plugin or a skill SHALL require only editing this file: no code change. A plugin without a `source` SHALL be installed by its own name, which is its Hermes catalog name. The UQAC plugin SHALL always be required, first, even when not listed.
+
+#### Scenario: Plugin added to the file
+- **WHEN** a plugin is added under `uqac: plugins:` in `agents/requirements.yaml`
+- **THEN** the next `/uqac init` lists it as a pending item, in every agent that lacks it
 
 #### Scenario: Plugin with a different install name
 - **WHEN** `memory-wiki` is installed
@@ -38,7 +42,7 @@ A freshly installed agent SHALL be set up as follows:
 - **THEN** it answers with the same model as the agent that ran the command, appears in the « uqac » section, and `/uqac init` can start its setup reply in it
 
 ### Requirement: Bundled skills
-`agents/skills.yaml` SHALL list, per bundled agent, the skills it needs as Hermes skills-hub identifiers; the `uqac` agent needs `official/software-development/grill-me`. The skills SHALL NOT be copied into the repository: when the user approves an agent in `/uqac init`, the plugin SHALL download each missing skill with `hermes -p <agent> skills install <identifier> --yes`, the way plugins are installed from their source. There SHALL be no separate question per skill, so a fresh setup still fits in one Yes / No form. An installed agent that lacks a required skill SHALL be a pending item.
+`agents/requirements.yaml` SHALL list, per bundled agent, the skills it needs as Hermes skills-hub identifiers; the `uqac` agent needs `official/software-development/grill-me`. The skills SHALL NOT be copied into the repository: when the user approves an agent in `/uqac init`, the plugin SHALL download each missing skill with `hermes -p <agent> skills install <identifier> --yes`, the way plugins are installed from their source. There SHALL be no separate question per skill, so a fresh setup still fits in one Yes / No form. An installed agent that lacks a required skill SHALL be a pending item.
 
 #### Scenario: Fresh install brings the skill
 - **WHEN** the `uqac` agent is installed by `/uqac init`

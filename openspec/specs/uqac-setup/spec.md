@@ -17,7 +17,7 @@ Installing or updating agents and plugins SHALL happen only through `/uqac init`
 1. Each bundled agent that is not installed, is out of date, or is linked to another source.
 2. Each required plugin that is missing or disabled in at least one existing Hermes agent, including the default agent.
 
-The required plugins are the plugins enabled in each bundled agent's `config.yaml`. The UQAC plugin is never a question: it is on by default (see below).
+The required plugins are the plugins listed for each bundled agent in `agents/requirements.yaml`. The UQAC plugin is never a question: it is on by default (see below).
 
 #### Scenario: Fresh machine
 - **WHEN** no UQAC agent is installed and none of the required plugins is present

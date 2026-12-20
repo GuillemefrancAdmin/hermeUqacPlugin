@@ -22,8 +22,8 @@ The agent SHALL use only the name and the folder the user gave. The `uqac_projec
 ### Requirement: Project folder
 `uqac_project` with `{"action": "create", "name", "parent"}` SHALL create `<parent>/<name>/` containing:
 - `AGENTS.md`, whose header carries « Type : UQAC », the project name, « Phase courante : 1 · Fiche d'initiative » and the creation date;
-- `0Commun/correspondance/`, for the answers to the question rounds;
-- one folder per LGGRI phase: `1-fiche-initiative/`, `2-dossier-opportunite/`, `3-dossier-affaires/`, `4-planification/`, `5-realisation/`, `6-cloture/`.
+- `0Commun/correspondance/`, for the project's correspondence;
+- one folder per LGGRI phase: `1-fiche-initiative/`, `2-dossier-opportunite/`, `3-dossier-affaires/`, `4-planification/`, `5-realisation/`, `6-cloture/`. Each phase folder SHALL hold that phase's deliverables, and a `userreference/` subfolder for the questions asked to the user and their answers, one file per theme (`<yyyymmdd>_<Phase>_Questions-Reponses_<Theme>.md`). `uqac_project` SHALL start `1-fiche-initiative/userreference/<yyyymmdd>_FI_Questions-Reponses_1-Projet.md` with the two questions asked before the project existed (its name and its folder) and the user's answers.
 
 Characters Windows refuses in a folder name (`< > : " / \ | ? *`) SHALL become `-`.
 

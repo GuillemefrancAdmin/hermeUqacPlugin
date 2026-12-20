@@ -29,6 +29,7 @@ All commands are under `/uqac`:
 | `/uqac init` | Asks Yes / No about this agent and each plugin it needs; nothing installs without a yes. |
 | `/uqac init yes` / `no` | Answer the question: yes installs it, no skips it. |
 | `/uqac init <n> …` / `/uqac init all` | Approve those items, or every item marked ☐. |
+| `/uqac update` | Update the UQAC plugin from GitHub in every agent; then restart and type `/uqac init`. |
 | `/uqac newProject` | Start a project: the agent asks its name and folder, creates it with one folder per phase, then writes the fiche d'initiative. |
 | `/uqac status` | The state of the UQAC plugins in every agent. |
 | `/uqac help` | The list above. |
@@ -39,18 +40,18 @@ All commands are under `/uqac`:
 |---|---|
 | `distribution.yaml` | Agent name, version, minimum Hermes version, and `distribution_owned`: the paths installing or updating the agent copies into it (`SOUL.md`, `config.yaml`, `templates`, `skills`). |
 | `SOUL.md` | The agent's instructions (French): the Cadrage procedure and working rules. |
-| `config.yaml` | Turns on the five required plugins. Model and provider are left to you. |
+| `config.yaml` | The agent's own settings. Model and provider are left to you. Its plugins and skills are listed in [`../requirements.yaml`](../requirements.yaml). |
 | `skills/uqac/fiche-initiative/SKILL.md` | The skill the agent follows to write a fiche d'initiative: input (idea or existing fiche), grill-me rounds, writing from the template, saving as a new version, approval. |
 | `templates/fiche-initiative.md` | Template of the UQAC fiche d'initiative (form FO-STI-001), filled by the agent in the Fiche d'initiative phase. |
 
 ## Required plugins
 
 `uqac-project-management`, `projects-hub`, `kanban-empowered`, `memory-wiki` (installed as `hermes-memory-wiki`),
-`sourcebook`. `/uqac init` lists them in its menu; approve each one there.
+`sourcebook`. `/uqac init` lists them in its menu; approve each one there. Listed in [`../requirements.yaml`](../requirements.yaml): edit it to add or remove a plugin.
 
 ## Required skills
 
-`grill-me` (official Hermes skill, `official/software-development/grill-me`): the agent asks its questions with it. Listed in [`../skills.yaml`](../skills.yaml); `/uqac init` downloads it from the Hermes skills hub when you approve this agent.
+`grill-me` (official Hermes skill, `official/software-development/grill-me`): the agent asks its questions with it. Listed in [`../requirements.yaml`](../requirements.yaml); `/uqac init` downloads it from the Hermes skills hub when you approve this agent.
 
 ## Not included
 

@@ -1,11 +1,3 @@
 # Agent UQAC — only the settings this agent needs. Hermes fills every other key with its defaults.
 # The model and provider are copied from the agent where you approve it in `/uqac init`, or pick them in Hermes Desktop.
-
-plugins:
-  enabled:
-    - uqac-project-management
-    - projects-hub
-    - kanban-empowered
-    - memory-wiki
-    - sourcebook
-  disabled: []
+# The plugins and skills this agent needs are listed in ../requirements.yaml: /uqac init installs them.
