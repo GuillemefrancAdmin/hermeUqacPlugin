@@ -875,7 +875,11 @@ def setup_tool(args: dict | None = None, **_: Any) -> str:
     if action == "restart":
         return _restart_desktop()
     if action == "update":
-        return update_plugin()
+        result = update_plugin()
+        if result.endswith(_UPDATE_RESTART_LINE) and _desktop_app():
+            # In a chat: the agent asks with Yes / No buttons, as /uqac init does.
+            result = result[: -len(_UPDATE_RESTART_LINE)].rstrip() + "\n\nUpdate finished." + _restart_step()
+        return result
     if action != "install":
         return "Unknown action. Use « list », « install », « restart » or « update »."
     wanted = [str(n) for n in (args.get("items") or [])]
@@ -1037,9 +1041,11 @@ def status() -> str:
 
 # --- /uqac update: the UQAC plugin, from its GitHub repository ------------------------------------
 
+_UPDATE_RESTART_LINE = "Restart Hermes Desktop to load the new version (/uqac init restart)."
+
 _UPDATE_PROMPT = (
     "/uqac update — UQAC plugin update. Call the tool `uqac_setup` with {\"action\": \"update\"} (if it is not in "
-    "your tool list, call it through `tool_call`) and show its answer as is."
+    "your tool list, call it through `tool_call`), show its results and follow its instructions exactly."
 )
 
 
@@ -1093,7 +1099,7 @@ def update_plugin() -> str:
     lines.extend(kept if code == 0 and kept else
                  [f"✗ Could not update the UQAC agents (exit {code}):\n{_tail(out, 6)}"] if code != 0 else [])
     if updated:
-        lines.append("\nRestart Hermes Desktop to load the new version (/uqac init restart).")
+        lines.append("\n" + _UPDATE_RESTART_LINE)
     return "\n".join(lines)
 
 
