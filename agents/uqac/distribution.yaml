@@ -1,6 +1,6 @@
 name: uqac
-version: 0.0.8
-description: "Agent UQAC : cadrage (grill) des projets UQAC avec le plugin uqac-project-management, Projects Hub, Kanban, Memory Wiki et SourceBook."
+version: 0.0.9
+description: "Agent UQAC : cadrage (grill) des projets UQAC avec le plugin uqac-project-management (page UQAC Projets), Kanban, Memory Wiki et SourceBook."
 hermes_requires: ">=0.23.0"
 author: "GuillemefrancAdmin"
 license: "MIT"

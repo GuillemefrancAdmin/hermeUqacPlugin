@@ -57,7 +57,7 @@ thème par thème, dans cet ordre :
 | 4-Qualification | Obligation légale ou réglementaire | Oui ou Non ; si Oui, quelle loi ou quel règlement. |
 
 Règles :
-- Ne demande jamais ce que tu peux trouver : la fiche fournie, Projects Hub, le notebook SourceBook
+- Ne demande jamais ce que tu peux trouver : la fiche fournie, le dossier du projet, le notebook SourceBook
   du projet, Memory Wiki.
 - Ne devine jamais un nom, un courriel ou une date. Ce qui reste inconnu sera « À préciser ».
 - « vas-y » : adopte toutes tes recommandations restantes comme réponses.

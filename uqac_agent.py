@@ -1177,7 +1177,7 @@ def update(ctx=None, session_key: str = "") -> str:
     return update_plugin()
 
 
-# --- /uqac newProject: a UQAC project folder, registered in Projects Hub -----------------------------
+# --- /uqac newProject: a UQAC project folder, registered in Hermes projects -----------------------------
 
 PROJECT_TOOL = "uqac_project"
 USER_REF = "userreference"  # in each phase folder: the questions asked to the user and their answers
@@ -1233,7 +1233,7 @@ def _first_qa_log(name: str, parent: str) -> str:
 
 def create_project(name: str, parent: str) -> str:
     """Create <parent>/<name>/ with AGENTS.md (« Type : UQAC »), 0Commun/correspondance and one folder per
-    phase, then register it in this agent's Projects Hub. Returns what was done, or why nothing was."""
+    phase, then register it in this agent's Hermes projects. Returns what was done, or why nothing was."""
     name = " ".join(str(name or "").split())
     folder = _folder_name(name)
     if not folder:
@@ -1267,9 +1267,9 @@ def create_project(name: str, parent: str) -> str:
         with pdb.connect_closing() as conn:
             pid = pdb.create_project(conn, name=name, primary_path=str(root),
                                      description="Projet UQAC (processus LGGRI)")
-        lines.append(f"✓ Registered in Projects Hub as « {name} » ({pid}).")
+        lines.append(f"✓ Registered in Hermes projects as « {name} » ({pid}).")
     except Exception as exc:  # the folder is usable without it: report, never undo the folder
-        lines.append(f"✗ Not registered in Projects Hub ({exc}); add the folder there by hand.")
+        lines.append(f"✗ Not registered in Hermes projects ({exc}); add the folder there by hand.")
     lines.append(create_phase_board(root, 1))
     lines.append(complete_card(root, 1, "nom-dossier", f"{name} — {root}"))
     lines.append(f"Save the fiche d'initiative in {root / PHASE_FOLDERS[0]}.")
@@ -1417,7 +1417,7 @@ PROJECT_TOOL_SCHEMA = {
     "name": PROJECT_TOOL,
     "description": ("UQAC project. action « create » (from /uqac newProject): create the project folder "
                     "<parent>/<name>/ with AGENTS.md (Type : UQAC), 0Commun/correspondance and one folder per LGGRI "
-                    "phase, register it in Projects Hub and create the kanban board of phase 1; use only the name "
+                    "phase, register it in Hermes projects and create the kanban board of phase 1; use only the name "
                     "and the folder the user gave. action « start_phase »: when a phase is approved, move the "
                     "project to the next phase (AGENTS.md) and create that phase's kanban board. action « card_done »: "
                     "move a card of a phase's board to Done when its task is finished."),

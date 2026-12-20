@@ -1,7 +1,7 @@
 /**
- * UQAC — Hermes Desktop page of the uqac-project-management plugin.
+ * UQAC Projets — Hermes Desktop page of the uqac-project-management plugin (it replaces Projects Hub for UQAC projects).
  *
- * Sidebar « UQAC » (/uqac): the UQAC projects (AGENTS.md « Type : UQAC »). A project opens on one tab per
+ * Sidebar « UQAC Projets » (/uqac-projets): the UQAC projects (AGENTS.md « Type : UQAC »). A project opens on one tab per
  * LGGRI phase (Fiche d'initiative … Clôture et bilan). Each tab shows the phase's status (done, current,
  * upcoming) and the cards of its kanban board.
  *
@@ -31,7 +31,7 @@ import { useEffect, useState } from 'react'
 import { jsx, jsxs } from 'react/jsx-runtime'
 
 const ID = 'uqac'
-const ROUTE = '/uqac'
+const ROUTE = '/uqac-projets'
 let pluginCtx = null
 
 async function backendFetch(path) {
@@ -180,7 +180,7 @@ function UqacPage() {
       jsxs('div', {
         className: 'flex shrink-0 flex-wrap items-center gap-2 border-b border-(--ui-stroke-secondary) px-5 py-3',
         children: [
-          jsx('h2', { className: 'mr-2 text-base font-semibold', children: 'Projets UQAC' }),
+          jsx('h2', { className: 'mr-2 text-base font-semibold', children: 'UQAC Projets' }),
           ...projects.map((p) =>
             jsx(Button, {
               key: p.id,
@@ -212,13 +212,13 @@ function UqacPage() {
 
 export default {
   id: ID,
-  name: 'UQAC',
+  name: 'UQAC Projets',
   description: 'Projets UQAC : un onglet par phase LGGRI, avec son statut et son tableau kanban.',
   register(ctx) {
     pluginCtx = ctx
     ctx.registerMany([
       { id: 'page', area: ROUTES_AREA, data: { path: ROUTE }, render: () => jsx(UqacPage, {}) },
-      { id: 'nav', area: SIDEBAR_NAV_AREA, order: 46, data: { path: ROUTE, label: 'UQAC', codicon: 'checklist' } }
+      { id: 'nav', area: SIDEBAR_NAV_AREA, order: 45, data: { path: ROUTE, label: 'UQAC Projets', codicon: 'checklist' } }
     ])
     ctx.onDispose(() => {
       pluginCtx = null

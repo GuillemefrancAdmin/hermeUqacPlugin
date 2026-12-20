@@ -21,7 +21,7 @@ The required plugins are the plugins listed for each bundled agent in `agents/re
 
 #### Scenario: Fresh machine
 - **WHEN** no UQAC agent is installed and none of the required plugins is present
-- **THEN** the items are the `uqac` agent followed by `kanban-empowered`, `projects-hub`, `memory-wiki` and `sourcebook`: 5 questions in all
+- **THEN** the items are the `uqac` agent followed by `kanban-empowered`, `memory-wiki` and `sourcebook`: 4 questions in all
 
 #### Scenario: Plugins of an agent not installed yet
 - **WHEN** a bundled agent is not installed yet

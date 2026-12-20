@@ -14,7 +14,6 @@ uqac:
   plugins:
     - name: uqac-project-management
       source: GuillemefrancAdmin/hermeUqacPlugin
-    - name: projects-hub
     - name: kanban-empowered
     - name: memory-wiki
       source: hermes-memory-wiki

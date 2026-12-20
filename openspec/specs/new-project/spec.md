@@ -1,7 +1,7 @@
 # new-project Specification
 
 ## Purpose
-`/uqac newProject` starts a UQAC project in a chat with a UQAC agent: the agent asks the project's name and folder, the plugin creates the project folder with one folder per LGGRI phase and registers it in Projects Hub, and the agent then writes the fiche d'initiative.
+`/uqac newProject` starts a UQAC project in a chat with a UQAC agent: the agent asks the project's name and folder, the plugin creates the project folder with one folder per LGGRI phase and registers it in Hermes projects, and the agent then writes the fiche d'initiative.
 
 ## Requirements
 
@@ -38,7 +38,7 @@ The tool SHALL create nothing, and say why, when the name is empty, the folder i
 - **WHEN** `<parent>/<name>` already exists
 - **THEN** the tool answers that it already exists and asks for another name or folder, and changes nothing
 
-### Requirement: Registered in Projects Hub
+### Requirement: Registered in Hermes projects
 After creating the folder, the tool SHALL register it as a project of the calling agent (`hermes_cli.projects_db.create_project`, name = the project name, primary path = the folder). If registration fails, the folder SHALL stay and the tool SHALL say so.
 
 ### Requirement: Deliverables saved by phase
@@ -54,8 +54,8 @@ At the start of each LGGRI phase, the plugin SHALL create a Hermes kanban board 
 - **WHEN** the user approves the fiche d'initiative
 - **THEN** the card `approbation` of phase 1 is done, `AGENTS.md` shows « Phase courante : 2 · Dossier d'opportunité », and the board `<project>-2-dossier-opportunite` exists with the six cards of phase 2
 
-### Requirement: UQAC page with one tab per phase
-The plugin SHALL add a « UQAC » page to the Hermes Desktop sidebar (`desktop/plugin.js`, route `/uqac`). It SHALL list the UQAC projects; a project SHALL open on one tab per LGGRI phase, the current phase first. Each tab SHALL show the phase's status (done, current or upcoming, from « Phase courante » in `AGENTS.md`) and the cards of its kanban board with their status. A phase whose board does not exist yet SHALL say how many cards it will get. The data SHALL come from `GET /workspace/{id}/phases`, which SHALL never create a board. New content SHALL be addable to every tab as one more section, without changing the tabs.
+### Requirement: UQAC Projets page with one tab per phase
+The plugin SHALL add a « UQAC Projets » page to the Hermes Desktop sidebar (`desktop/plugin.js`, route `/uqac-projets`); the Projects Hub plugin is not required. Projects are Hermes's own projects (`hermes_cli.projects_db`). It SHALL list the UQAC projects; a project SHALL open on one tab per LGGRI phase, the current phase first. Each tab SHALL show the phase's status (done, current or upcoming, from « Phase courante » in `AGENTS.md`) and the cards of its kanban board with their status. A phase whose board does not exist yet SHALL say how many cards it will get. The data SHALL come from `GET /workspace/{id}/phases`, which SHALL never create a board. New content SHALL be addable to every tab as one more section, without changing the tabs.
 
 #### Scenario: Project in phase 1
 - **WHEN** the user opens the UQAC page on a project in phase 1

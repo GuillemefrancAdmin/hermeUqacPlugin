@@ -22,7 +22,7 @@ flowchart TD
     I2 --> R
     R{"Agent asks: restart Hermes Desktop?"}
     R -- No --> Z["Done (panes stay off)"]
-    R -- Yes --> S["desktop_panes/restart.cjs:<br/>close app → turn on panes of kanban-empowered,<br/>memory-wiki, projects-hub, sourcebook → reopen"]
+    R -- Yes --> S["desktop_panes/restart.cjs:<br/>close app → turn on panes of kanban-empowered,<br/>memory-wiki, sourcebook and UQAC Projets → reopen"]
     S --> T["User opens a chat with the uqac agent"]
     Z --> T
     T --> U["User asks the agent for<br/>a project's Cadrage"]
