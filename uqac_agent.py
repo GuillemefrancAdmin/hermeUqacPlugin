@@ -11,6 +11,7 @@ Each agent is a Hermes agent distribution in ``agents/<folder>/`` (``distributio
 from __future__ import annotations
 
 import os
+from datetime import datetime
 import contextvars
 import logging
 import subprocess
@@ -39,7 +40,7 @@ SECTION_NAME = "uqac"
 SECTION_ID = "sec-uqac"  # stable, so every run and every machine files the agents into the same section
 
 USAGE = (
-    "Usage: /uqac <init|status|help>\n"
+    "Usage: /uqac <init|newProject|status|help>\n"
     "  init                 The agent asks Yes / No (buttons) about each missing agent and plugin, then\n"
     "                       installs what you approve.\n"
     "  init text            The same questions typed in the chat; answer /uqac init yes or /uqac init no.\n"
@@ -47,6 +48,8 @@ USAGE = (
     "  init restart         Restart Hermes Desktop and turn on the UQAC plugins' panes (left pane).\n"
     "                       An agent is installed with this agent's model, provider and key; a plugin is\n"
     "                       installed, or turned on, in every agent that lacks it.\n"
+    "  newProject           Start a UQAC project, in a chat with a UQAC agent: the agent asks its name and\n"
+    "                       folder, creates it (one folder per phase), then writes the fiche d'initiative.\n"
     "  status               The state of the UQAC plugins in every agent.\n"
     "  help                 Show this message."
 )
@@ -1006,11 +1009,124 @@ def status() -> str:
     return "\n\n".join(blocks)
 
 
+# --- /uqac newProject: a UQAC project folder, registered in Projects Hub -----------------------------
+
+PROJECT_TOOL = "uqac_project"
+PHASE_FOLDERS = ("1-fiche-initiative", "2-dossier-opportunite", "3-dossier-affaires",
+                 "4-planification", "5-realisation", "6-cloture")
+_BAD_NAME_CHARS = '<>:"/\\|?*'
+
+_NEW_PROJECT_PROMPT = (
+    "/uqac newProject — Nouveau projet UQAC. Demande-moi d'abord le nom du projet, puis le dossier où le créer "
+    "(un chemin complet, par exemple C:\\Users\\moi\\Documents\\UQAC-Projets). Appelle ensuite l'outil "
+    "`uqac_project` avec {\"action\": \"create\", \"name\": …, \"parent\": …} (s'il n'est pas dans ta liste "
+    "d'outils, appelle-le par `tool_call`). Puis suis le skill `fiche-initiative` et enregistre la fiche dans le "
+    "dossier 1-fiche-initiative du projet."
+)
+
+
+def _folder_name(name: str) -> str:
+    """The project's folder name: its name without characters Windows refuses, and without end dots or spaces."""
+    cleaned = "".join("-" if c in _BAD_NAME_CHARS or ord(c) < 32 else c for c in name)
+    return " ".join(cleaned.split()).strip(" .")
+
+
+def _agents_md(name: str) -> str:
+    today = datetime.now().strftime("%Y-%m-%d")
+    phases = "\n".join(f"- `{f}/`" for f in PHASE_FOLDERS)
+    return (f"# {name}\n\nType : UQAC\nPhase courante : 1 · Fiche d'initiative\nCréé le : {today}\n\n"
+            "## Dossiers\n\n- `0Commun/correspondance/` : réponses aux rondes de questions\n"
+            f"{phases}\n\nChaque livrable est enregistré dans le dossier de sa phase, en nouvelle version (V1, V2…).\n")
+
+
+def create_project(name: str, parent: str) -> str:
+    """Create <parent>/<name>/ with AGENTS.md (« Type : UQAC »), 0Commun/correspondance and one folder per
+    phase, then register it in this agent's Projects Hub. Returns what was done, or why nothing was."""
+    name = " ".join(str(name or "").split())
+    folder = _folder_name(name)
+    if not folder:
+        return "Nothing created: give the project a name."
+    raw = str(parent or "").strip().strip('"')
+    if not raw:
+        return "Nothing created: give the full path of the folder in which to create the project."
+    base = Path(os.path.expandvars(raw)).expanduser()
+    if not base.is_absolute():
+        return f"Nothing created: « {raw} » is not a full path (for example C:\\Users\\me\\Documents\\UQAC-Projets)."
+    if not base.is_dir():
+        return f"Nothing created: the folder « {base} » does not exist. Give an existing folder."
+    root = base / folder
+    if root.exists():
+        return f"Nothing created: « {root} » already exists. Choose another name or folder."
+    try:
+        (root / "0Commun" / "correspondance").mkdir(parents=True)
+        for phase in PHASE_FOLDERS:
+            (root / phase).mkdir()
+        (root / "AGENTS.md").write_text(_agents_md(name), encoding="utf-8")
+    except OSError as exc:
+        return f"✗ Could not create « {root} »: {exc}"
+    lines = [f"✓ Project folder created: {root}",
+             f"  AGENTS.md (Type : UQAC), 0Commun/correspondance/, {', '.join(PHASE_FOLDERS)}"]
+    try:
+        from hermes_cli import projects_db as pdb
+        with pdb.connect_closing() as conn:
+            pid = pdb.create_project(conn, name=name, primary_path=str(root),
+                                     description="Projet UQAC (processus LGGRI)")
+        lines.append(f"✓ Registered in Projects Hub as « {name} » ({pid}).")
+    except Exception as exc:  # the folder is usable without it: report, never undo the folder
+        lines.append(f"✗ Not registered in Projects Hub ({exc}); add the folder there by hand.")
+    lines.append(f"Save the fiche d'initiative in {root / PHASE_FOLDERS[0]}.")
+    return "\n".join(lines)
+
+
+def project_tool(args: dict | None = None, **_: Any) -> str:
+    """The ``uqac_project`` tool: ``create`` makes the project folder the user named, in the folder they gave."""
+    args = args or {}
+    if str(args.get("action") or "create").lower() != "create":
+        return "Unknown action. Use « create »."
+    return create_project(str(args.get("name") or ""), str(args.get("parent") or ""))
+
+
+PROJECT_TOOL_SCHEMA = {
+    "name": PROJECT_TOOL,
+    "description": ("UQAC project, started by /uqac newProject. action « create »: create the project folder "
+                    "<parent>/<name>/ with AGENTS.md (Type : UQAC), 0Commun/correspondance and one folder per LGGRI "
+                    "phase, and register it in Projects Hub. Use only the name and the folder the user gave."),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "action": {"type": "string", "enum": ["create"]},
+            "name": {"type": "string", "description": "The project name the user gave."},
+            "parent": {"type": "string", "description": "Full path of the existing folder the user chose."},
+        },
+        "required": ["action", "name", "parent"],
+    },
+}
+
+
+def new_project(ctx, session_key: str) -> str:
+    """Start a new project in the calling chat (a bundled agent's): the agent asks the name and the folder."""
+    here = _current_home().resolve()
+    if not any(a.installed and a.home.resolve() == here for a in bundled_agents()):
+        return "Type /uqac newProject in a chat with a UQAC agent (Agents → uqac)."
+    inject = getattr(ctx, "inject_message", None)
+    if inject is None:
+        return "/uqac newProject works in a chat with a UQAC agent, not in a terminal."
+    try:
+        accepted = inject(_NEW_PROJECT_PROMPT, role="user", session_key=session_key or None)
+    except Exception as exc:
+        return f"Could not start the new project: {exc}"
+    if not accepted:
+        return "Could not start the new project in this chat. Run /uqac init and approve what it lists, then restart Hermes Desktop."
+    return "New UQAC project: the agent asks for its name and folder."
+
+
 def run(raw_args: str, *, session_key: str = "", ctx=None) -> str:
     action, _, rest = (raw_args or "").strip().partition(" ")
     action, rest = action.lower(), rest.strip()
     if action == "init":
         return init(rest, session_key=session_key, ctx=ctx)
+    if action == "newproject":
+        return new_project(ctx, session_key)
     if action == "status":
         return status()
     return USAGE

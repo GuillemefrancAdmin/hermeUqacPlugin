@@ -29,6 +29,7 @@ All commands are under `/uqac`:
 | `/uqac init` | Asks Yes / No about this agent and each plugin it needs; nothing installs without a yes. |
 | `/uqac init yes` / `no` | Answer the question: yes installs it, no skips it. |
 | `/uqac init <n> …` / `/uqac init all` | Approve those items, or every item marked ☐. |
+| `/uqac newProject` | Start a project: the agent asks its name and folder, creates it with one folder per phase, then writes the fiche d'initiative. |
 | `/uqac status` | The state of the UQAC plugins in every agent. |
 | `/uqac help` | The list above. |
 
@@ -36,9 +37,11 @@ All commands are under `/uqac`:
 
 | File | Purpose |
 |---|---|
-| `distribution.yaml` | Agent name, version, minimum Hermes version. |
+| `distribution.yaml` | Agent name, version, minimum Hermes version, and `distribution_owned`: the paths installing or updating the agent copies into it (`SOUL.md`, `config.yaml`, `templates`, `skills`). |
 | `SOUL.md` | The agent's instructions (French): the Cadrage procedure and working rules. |
 | `config.yaml` | Turns on the five required plugins. Model and provider are left to you. |
+| `skills/uqac/fiche-initiative/SKILL.md` | The skill the agent follows to write a fiche d'initiative: input (idea or existing fiche), grill-me rounds, writing from the template, saving as a new version, approval. |
+| `templates/fiche-initiative.md` | Template of the UQAC fiche d'initiative (form FO-STI-001), filled by the agent in the Fiche d'initiative phase. |
 
 ## Required plugins
 

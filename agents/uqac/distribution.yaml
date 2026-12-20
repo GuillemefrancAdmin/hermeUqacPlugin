@@ -1,6 +1,12 @@
 name: uqac
-version: 0.0.3
+version: 0.0.4
 description: "Agent UQAC : cadrage (grill) des projets UQAC avec le plugin uqac-project-management, Projects Hub, Kanban, Memory Wiki et SourceBook."
 hermes_requires: ">=0.23.0"
 author: "GuillemefrancAdmin"
 license: "MIT"
+# What installing or updating this agent copies into it. With this list, Hermes copies only these paths.
+distribution_owned:
+  - SOUL.md
+  - config.yaml
+  - templates
+  - skills

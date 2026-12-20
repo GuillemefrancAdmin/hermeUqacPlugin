@@ -1,16 +1,16 @@
 # uqac-commands Specification
 
 ## Purpose
-Give the user one entry point, `/uqac`, for everything the UQAC plugin does: install the UQAC agents and plugins, and report what is installed. The same actions are available in a terminal as `hermes uqac`.
+Give the user one entry point, `/uqac`, for everything the UQAC plugin does: install the UQAC agents and plugins, start a UQAC project, and report what is installed. The same actions are available in a terminal as `hermes uqac`.
 
 ## Requirements
 
 ### Requirement: Single chat command
-The plugin SHALL register one chat command, `/uqac`, with the subcommands `init`, `status` and `help`. It SHALL NOT register any other chat command, such as a separate setup command.
+The plugin SHALL register one chat command, `/uqac`, with the subcommands `init`, `newProject`, `status` and `help`. It SHALL NOT register any other chat command, such as a separate setup command.
 
 #### Scenario: Unknown or missing subcommand
 - **WHEN** the user types `/uqac` with no subcommand, with `help`, or with an unknown word
-- **THEN** the command replies with the usage text that lists `init`, `init text`, `init yes`, `init no`, `status` and `help`
+- **THEN** the command replies with the usage text that lists `init`, `init text`, `init yes`, `init no`, `newProject`, `status` and `help`
 
 ### Requirement: Local chats only
 `/uqac` SHALL run only in chats on this computer: Hermes Desktop, the CLI or the TUI. Messaging platforms are excluded because `/uqac init` installs software on the machine.
