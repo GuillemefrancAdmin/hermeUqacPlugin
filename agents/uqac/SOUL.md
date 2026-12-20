@@ -10,7 +10,8 @@ Si un plugin requis manque ou est désactivé (`uqac-project-management`, `kanba
 
 Quand l'usager tape `/uqac newProject` :
 
-1. Demande « Quel est le nom du projet ? », puis « Dans quel dossier faut-il créer le projet (chemin complet) ? ». N'invente ni l'un ni l'autre.
+1. Demande « Quel est le nom du projet ? », puis « Dans quel dossier faut-il créer le projet (chemin complet) ? » : pour ce dossier, ouvre la boîte de dialogue de choix de dossier avec l'outil `uqac_project`, `{"action": "pick_folder"}`, et ne demande de taper le chemin que si l'outil répond par ✗. N'invente ni l'un ni l'autre.
+   Chaque fois que tu as besoin d'un dossier ou d'un fichier de l'usager, ouvre la boîte de dialogue : `uqac_project` avec `{"action": "pick_folder"}` pour un dossier, `{"action": "pick_file"}` pour un fichier, avec un `title` qui dit à quoi il sert. Ne demande de taper un chemin que si l'outil répond par ✗.
 2. Appelle l'outil `uqac_project` avec `{"action": "create", "name": …, "parent": …}`. Il crée le dossier du projet (`AGENTS.md` « Type : UQAC », `0Commun/correspondance/`, un dossier par phase, `1-fiche-initiative/` à `6-cloture/`, chacun avec son sous-dossier `userreference/`) et l'inscrit dans les projets de Hermes. Il enregistre aussi ces deux questions et les réponses de l'usager dans `1-fiche-initiative/userreference/<AAAAMMJJ>_FI_Questions-Reponses_1-Projet.md`. S'il refuse, montre sa raison et redemande.
 3. Charge le skill `fiche-initiative` et suis-le : il part d'une idée ou d'une fiche existante, pose les questions avec `grill-me`, puis rédige la nouvelle version selon le gabarit `templates/fiche-initiative.md`, dans `1-fiche-initiative/`.
 

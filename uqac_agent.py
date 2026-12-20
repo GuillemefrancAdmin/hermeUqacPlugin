@@ -1189,13 +1189,57 @@ ASK_NAME = "Quel est le nom du projet ?"
 ASK_PARENT = "Dans quel dossier faut-il créer le projet (chemin complet) ?"
 
 _NEW_PROJECT_PROMPT = (
-    f"/uqac newProject — Nouveau projet UQAC. Demande-moi d'abord « {ASK_NAME} », puis « {ASK_PARENT} » "
-    "(par exemple C:\\Users\\moi\\Documents\\UQAC-Projets). Appelle ensuite l'outil "
+    f"/uqac newProject — Nouveau projet UQAC. Demande-moi d'abord « {ASK_NAME} ». Pour « {ASK_PARENT} », "
+    "ouvre la boîte de dialogue de choix de dossier : outil `uqac_project` avec {\"action\": \"pick_folder\"} ; "
+    "ne me demande de taper le chemin complet que si l'outil répond par ✗. "
+    "Appelle ensuite l'outil "
     "`uqac_project` avec {\"action\": \"create\", \"name\": …, \"parent\": …} (s'il n'est pas dans ta liste "
     "d'outils, appelle-le par `tool_call`) : il enregistre ces deux questions dans le thème 1-Projet des questions "
     "et réponses. Puis suis le skill `fiche-initiative` : enregistre chaque question suivante et ma réponse dans "
     "le fichier de son thème, et la fiche dans le dossier 1-fiche-initiative du projet."
 )
+
+
+PICK_PATH_SCRIPT = Path(__file__).resolve().parent / "scripts" / "pick-path.ps1"
+PICK_PATH_TIMEOUT_S = 300  # under Hermes's 420 s tool limit; the dialog closes after this
+_PICK_WORDS = ("folder", "file")
+
+
+def pick_path(kind: str = "folder", title: str = "", start: str = "") -> str:
+    """Open the system dialog on this computer to choose a folder (*kind* « folder ») or a file (« file ») and
+    return its full path. Returns a line starting with ✗ when the user cancels or no dialog can be shown."""
+    word = kind = kind if kind in _PICK_WORDS else "folder"
+    title = title.strip() or ("Dans quel dossier faut-il créer le projet ?" if kind == "folder" else "Choisir un fichier")
+    start = os.path.expandvars(start.strip().strip('"'))
+    typed = f"ask the user to type the {word}'s full path"
+    if sys.platform == "win32":
+        cmd = ["powershell.exe", "-NoProfile", "-NonInteractive", "-STA", "-ExecutionPolicy", "Bypass",
+               "-File", str(PICK_PATH_SCRIPT), "-Mode", kind, "-Title", title] + (["-Start", start] if start else [])
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    elif sys.platform == "darwin":
+        where = f" default location (POSIX file {json.dumps(start)})" if start and Path(start).is_dir() else ""
+        script = f"POSIX path of (choose {word} with prompt {json.dumps(title)}{where})"
+        cmd, flags = ["osascript", "-e", script], 0
+    else:
+        return f"✗ No {word} dialog on this computer: {typed}."
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                              timeout=PICK_PATH_TIMEOUT_S, stdin=subprocess.DEVNULL, creationflags=flags)
+    except subprocess.TimeoutExpired:
+        return f"✗ No {word} chosen: the dialog closed after 5 minutes. Ask the user again."
+    except OSError as exc:
+        return f"✗ Could not open the {word} dialog ({exc}): {typed}."
+    path = proc.stdout.strip()
+    cancelled = not path and (proc.returncode == 0 or "-128" in proc.stderr)  # -128: macOS « User canceled »
+    if cancelled:
+        return (f"✗ The user closed the {word} dialog without choosing a {word}. "
+                f"Ask whether to open it again or to type the path.")
+    if proc.returncode != 0 or not path:
+        log.warning("uqac: %s dialog failed: %s", word, _tail(proc.stderr, 6))
+        return f"✗ Could not open the {word} dialog: {typed}."
+    if kind == "folder" and len(path) > 3:
+        path = path.rstrip("\\/")
+    return f"✓ {word.capitalize()} chosen: {path}"
 
 
 def _folder_name(name: str) -> str:
@@ -1397,8 +1441,10 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
     action = str(args.get("action") or "create").lower()
     if action == "create":
         return create_project(str(args.get("name") or ""), str(args.get("parent") or ""))
+    if action in ("pick_folder", "pick_file"):
+        return pick_path(action[5:], str(args.get("title") or ""), str(args.get("start") or ""))
     if action not in ("start_phase", "card_done"):
-        return "Unknown action. Use « create », « start_phase » or « card_done »."
+        return "Unknown action. Use « create », « pick_folder », « pick_file », « start_phase » or « card_done »."
     root = _uqac_root(str(args.get("project") or ""))
     if root is None:
         return "✗ « project » must be the full path of a UQAC project folder (its AGENTS.md has « Type : UQAC »)."
@@ -1418,13 +1464,17 @@ PROJECT_TOOL_SCHEMA = {
     "description": ("UQAC project. action « create » (from /uqac newProject): create the project folder "
                     "<parent>/<name>/ with AGENTS.md (Type : UQAC), 0Commun/correspondance and one folder per LGGRI "
                     "phase, register it in Hermes projects and create the kanban board of phase 1; use only the name "
-                    "and the folder the user gave. action « start_phase »: when a phase is approved, move the "
+                    "and the folder the user gave. action « pick_folder » / « pick_file »: open the folder or file dialog "
+                    "on the user's computer and return the path they chose; use it whenever you need a folder or a "
+                    "file from the user, instead of asking them to type a path. action « start_phase »: when a phase is approved, move the "
                     "project to the next phase (AGENTS.md) and create that phase's kanban board. action « card_done »: "
                     "move a card of a phase's board to Done when its task is finished."),
     "parameters": {
         "type": "object",
         "properties": {
-            "action": {"type": "string", "enum": ["create", "start_phase", "card_done"]},
+            "action": {"type": "string", "enum": ["create", "pick_folder", "pick_file", "start_phase", "card_done"]},
+            "title": {"type": "string", "description": "pick_folder, pick_file: the question shown in the dialog's title bar."},
+            "start": {"type": "string", "description": "pick_folder, pick_file: optional folder the dialog opens in."},
             "name": {"type": "string", "description": "create: the project name the user gave."},
             "parent": {"type": "string", "description": "create: full path of the existing folder the user chose."},
             "project": {"type": "string", "description": "start_phase, card_done: full path of the project folder."},

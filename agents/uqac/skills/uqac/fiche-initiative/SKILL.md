@@ -28,6 +28,10 @@ Demande à l'usager : « Avez-vous une idée de projet à décrire, ou une fiche
 Enregistre cette question et sa réponse dans le fichier du thème **1-Projet** (voir « Journal des
 questions et réponses »), à la suite des questions de démarrage. Une fiche fournie en fichier : note son nom dans la réponse.
 
+Quand l'usager a une fiche existante en fichier, ouvre la boîte de dialogue de choix de fichier : outil
+`uqac_project` avec `{"action": "pick_file", "title": "Choisir la fiche d'initiative existante"}`. Ne lui
+demande de taper le chemin que si l'outil répond par ✗ (sauf s'il préfère coller le texte).
+
 - **Une idée** (texte libre) : garde ses mots. Tous les champs du gabarit restent à établir.
 - **Une fiche existante** (PDF, Word, Markdown ou texte collé) : lis-la en entier. Reporte chaque
   champ dans le gabarit. Dresse la liste des champs vides, vagues ou contradictoires : ce sont les

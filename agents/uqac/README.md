@@ -30,7 +30,7 @@ All commands are under `/uqac`:
 | `/uqac init yes` / `no` | Answer the question: yes installs it, no skips it. |
 | `/uqac init <n> …` / `/uqac init all` | Approve those items, or every item marked ☐. |
 | `/uqac update` | Update the UQAC plugin from GitHub in every agent, then this agent; restart Hermes afterwards. Without it, both update on their own within a day. |
-| `/uqac newProject` | Start a project: the agent asks its name and folder, creates it with one folder per phase, then writes the fiche d'initiative. |
+| `/uqac newProject` | Start a project: the agent asks its name and opens a folder dialog for its location, creates it with one folder per phase, then writes the fiche d'initiative. |
 | `/uqac status` | The state of the UQAC plugins in every agent. |
 | `/uqac help` | The list above. |
 
