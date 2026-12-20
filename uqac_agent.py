@@ -1073,7 +1073,7 @@ def update_plugin() -> str:
             lines.append(f"✓ {agent.label}: already up to date ({current or 'current'}).")
             continue
         _step(f"Updating the UQAC plugin in {agent.label} ({current} → {latest})…")
-        code, out = _run_hermes(["-p", agent.name, "plugins", "update", PLUGIN_NAME, "--yes"], INSTALL_TIMEOUT_S)
+        code, out = _run_hermes(["-p", agent.name, "plugins", "update", PLUGIN_NAME], INSTALL_TIMEOUT_S)  # --yes is refused with a name
         if code != 0:
             lines.append(f"✗ {agent.label}: update failed (exit {code}):\n{_tail(out, 6)}\n"
                          f"  If the security scan asked for a confirmation, run in a terminal: "
