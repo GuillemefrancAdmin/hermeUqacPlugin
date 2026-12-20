@@ -1,0 +1,4 @@
+# Skills each bundled agent needs, by agent name. `/uqac init` downloads them from the Hermes skills hub
+# (`hermes -p <agent> skills install <identifier>`) when the user approves that agent: no separate question.
+uqac:
+  - official/software-development/grill-me

@@ -1,8 +1,8 @@
 # uqac-project-management
 
-A Hermes plugin that manages the **Cadrage** (grill interview) of UQAC projects, following the
-kickoff grill rules: rounds of at most 5 numbered French questions, each with 2 to 4 lettered
-choices (A–D) and one recommended letter, asking until the fixed points are all clear.
+A Hermes plugin that manages the **Cadrage** (grill interview) of UQAC projects, asking its
+questions with the official Hermes skill `grill-me` (installed with the `uqac` agent): numbered rounds of
+French questions, each with a recommended answer, until the fixed points are all clear.
 
 ## Required plugins
 
@@ -27,10 +27,9 @@ Every UQAC command is under `/uqac`. Each runs only when you type it.
 | `/uqac init` | any chat on this computer | Starts an agent reply in which the agent asks, with **Yes / No buttons** (Hermes's `clarify` question form), about each missing item: each bundled agent ([`agents/`](agents/)) not installed or not up to date, then each other plugin the UQAC agents need that is missing or off in any agent of this Hermes (the default agent included). The UQAC plugin itself is on by default in every agent: `/uqac init` installs or turns it on wherever it is missing or off, without a question. It then calls the plugin's `uqac_setup` tool with the items answered Yes. Questions, answers and install results stay in the chat. At the end, the agent asks whether to restart Hermes Desktop: on Yes, a helper ([`desktop_panes/restart.cjs`](desktop_panes/restart.cjs), run by the app's own executable as Node) closes the app, turns on the panes of `kanban-empowered`, `memory-wiki`, `projects-hub` and `sourcebook` (Hermes Desktop keeps them off by default, in its own storage, which no plugin API can change), and opens the app again. |
 | `/uqac init restart` | any chat on this computer | The same restart, without questions. To start that reply, it turns on, in the agent it is typed in, the setting Hermes requires for a plugin to start an agent reply (`plugins.entries.uqac-project-management.allow_gateway_injection: true`); typing `/uqac init` is the request for it. |
 | `/uqac init text` | any chat | The same questions without the agent: typed in the chat, answered with `/uqac init yes` or `/uqac init no`. |
-| `/uqac init yes` / `/uqac init no` | the same chat | The answer to a typed question (`/uqac init text`). **Yes** installs it: an agent is installed or updated from `agents/` (a fresh install copies the current agent's model, provider and provider key, `key_env`, copied file to file, never shown; files it into a **uqac** section of Hermes Desktop's Agents list; lets `/uqac cadrage` start a turn there); a plugin is installed with its Python packages, or turned on, in every agent that lacks it. **No** skips it until the next round. |
+| `/uqac init yes` / `/uqac init no` | the same chat | The answer to a typed question (`/uqac init text`). **Yes** installs it: an agent is installed or updated from `agents/` (a fresh install copies the current agent's model, provider and provider key, `key_env`, copied file to file, never shown; files it into a **uqac** section of Hermes Desktop's Agents list; lets the UQAC plugin start an agent reply there, which `/uqac init` needs); a plugin is installed with its Python packages, or turned on, in every agent that lacks it. **No** skips it until the next round. |
 | `/uqac init <n> [<n> …]`, `/uqac init all` | any chat | Approve items by their number in the list, or every missing item, without questions. Only the list's items can be approved. |
 | `hermes uqac init` | a terminal | The same menu, asking `Approve? [y/N]` for each ☐ item. `hermes uqac init 2 5` or `hermes uqac init all` approve without asking. |
-| `/uqac cadrage [projet]` | a chat with a bundled agent | Starts the project's Cadrage in that chat. |
 | `/uqac status` | any chat, or `hermes uqac status` | For every agent of this Hermes, the state of each UQAC plugin (and the version of bundled agents). |
 | `/uqac help` | any chat | The list above. |
 
@@ -41,7 +40,7 @@ Every UQAC command is under `/uqac`. Each runs only when you type it.
 | Route | What it does |
 |---|---|
 | `GET /projects` | Lists projects flagged « Type : UQAC », each with its Cadrage summary. |
-| `GET /workspace/{id}/cadrage` | The project's Cadrage state: latest questions file, questions with lettered choices, saved answers, clarity report. |
+| `GET /workspace/{id}/cadrage` | The project's Cadrage state: latest questions file, its questions (`grill-me` rounds with a free-text recommendation, or earlier rounds with lettered choices), saved answers, clarity report. |
 | `POST /workspace/{id}/cadrage/answer` | Saves one answer (letter choice or free text ≤ 2000 chars), with input checks. |
 | `POST /workspace/{id}/cadrage/round` | Records a grill round (≤ 5 questions, lettered choices, one recommended letter) into the next version questions file. |
 
@@ -72,10 +71,11 @@ never shown. Buttons do show inside an agent reply, so `/uqac init` starts one a
 `clarify` form. The `uqac_setup` tool installs only items that are missing right now and only UQAC agents and plugins;
 which items the user approved is reported by the agent, so the model has to follow its instructions.
 
-## Grill rules enforced
+## Grill rules
 
-- At most **5 questions per round**, numbered, in French.
-- Each question has **2 to 4 lettered choices (A–D)**, one **recommended letter**.
+- The `uqac` agent asks with the **`grill-me`** skill, which `/uqac init` downloads from the Hermes skills hub with the agent ([`agents/skills.yaml`](agents/skills.yaml)):
+  numbered rounds, in French, each question with a recommended answer, in dependency order.
+- The dashboard API below still records rounds in the earlier format (≤ 5 questions, lettered choices A–D).
 - Keep asking until the fixed points (type, goal, in scope, out of scope, audience, constraints,
   deadline, deliverable, sources) are clear; « vas-y » adopts the recommendations (chat side).
 - Answers written where agents read them: `0Commun/correspondance/<yyyymmdd>ReponsesCadrage.md`

@@ -31,11 +31,22 @@ A freshly installed agent SHALL be set up as follows:
 - it gets the current agent's model, provider and key, copied from file to file and never printed;
 - it is filed in the Desktop section « uqac » (id `sec-uqac`);
 - the UQAC plugin is installed and enabled in it, as in every agent;
-- it is allowed to start the Cadrage turn (`allow_gateway_injection`).
+- the UQAC plugin may start an agent reply in it (`allow_gateway_injection`), which `/uqac init` needs.
 
 #### Scenario: Agent ready after install
 - **WHEN** the `uqac` agent is installed by `/uqac init`
-- **THEN** it answers with the same model as the agent that ran the command, appears in the « uqac » section, and `/uqac cadrage` works in it
+- **THEN** it answers with the same model as the agent that ran the command, appears in the « uqac » section, and `/uqac init` can start its setup reply in it
+
+### Requirement: Bundled skills
+`agents/skills.yaml` SHALL list, per bundled agent, the skills it needs as Hermes skills-hub identifiers; the `uqac` agent needs `official/software-development/grill-me`. The skills SHALL NOT be copied into the repository: when the user approves an agent in `/uqac init`, the plugin SHALL download each missing skill with `hermes -p <agent> skills install <identifier> --yes`, the way plugins are installed from their source. There SHALL be no separate question per skill, so a fresh setup still fits in one Yes / No form. An installed agent that lacks a required skill SHALL be a pending item.
+
+#### Scenario: Fresh install brings the skill
+- **WHEN** the `uqac` agent is installed by `/uqac init`
+- **THEN** `hermes -p uqac skills list` shows `grill-me` enabled
+
+#### Scenario: Skill removed later
+- **WHEN** `grill-me` is uninstalled from the installed, up-to-date `uqac` agent
+- **THEN** `/uqac init` lists the agent with "add the skill grill-me to « uqac », from the Hermes skills hub", and approving it installs the skill
 
 ### Requirement: Agent instructions
 The `uqac` agent's instructions (`SOUL.md`) SHALL be written in French. They SHALL name the `/uqac` commands. They SHALL tell the agent never to install on its own initiative and to follow the `uqac_setup` instructions when `/uqac init` asks.

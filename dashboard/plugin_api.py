@@ -53,7 +53,9 @@ CADRAGE_POINTS = (
 _Q_FILE_RE = re.compile(r"^(?P<base>.*CadrageQuestions.*?)V(?P<ver>\d+(?:\.\d+)*)\.md$", re.IGNORECASE)
 _Q_HEAD_RE = re.compile(r"^\*\*Q(?P<num>\d+)\.\s*(?P<text>.+?)\*\*\s*(?P<note>.*)$")
 _Q_CHOICE_RE = re.compile(r"^(?P<letter>[A-D])\.\s+(?P<label>.+)$")
-_Q_REC_RE = re.compile(r"Recommandation\s*:\s*(?P<letter>[A-D])")
+# grill-me rounds (the uqac agent's skill): « ❓ Q1 — title: body » then « ➡️ Recommandation : … » (free text)
+_Q_GRILL_RE = re.compile(r"^❓\s*Q(?P<num>\d+)\s*[—–-]\s*(?P<text>.+)$")
+_Q_REC_RE = re.compile(r"Recomm[ae]ndation\s*:\s*(?P<text>.+)$")
 _Q_ROW_RE = re.compile(r"^\|\s*Q(?P<num>\d+)\s*\|")
 _Q_SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build", ".hermes-project"}
 
@@ -153,8 +155,10 @@ def _cq_find_files(root: Path) -> list[Path]:
 
 
 def _cq_parse(text: str) -> dict[str, Any]:
-    """Parse a Cadrage questions file: questions **Qn. …** with lettered choices (A–D),
-    the recommended letter (« ➡️ Recommandation : B »), and the section (fixed point)."""
+    """Parse a Cadrage questions file, in either format:
+    - grill-me rounds: « ❓ Qn — question », then « ➡️ Recommandation : … » (a free-text recommendation);
+    - earlier rounds: « **Qn. …** » with lettered choices (A–D) and « ➡️ Recommandation : B ».
+    Each question keeps its section (fixed point) from the « ## » heading above it."""
     title = ""
     section = ""
     questions: list[dict[str, Any]] = []
@@ -168,15 +172,16 @@ def _cq_parse(text: str) -> dict[str, Any]:
             section = line[3:].strip()
             cur = None
             continue
-        m = _Q_HEAD_RE.match(line)
+        m = _Q_HEAD_RE.match(line) or _Q_GRILL_RE.match(line)
         if m:
             cur = {
                 "id": f"Q{m.group('num')}",
                 "section": section,
                 "text": m.group("text").strip(),
-                "note": m.group("note").strip(),
+                "note": (m.groupdict().get("note") or "").strip(),
                 "choices": [],
                 "recommended": None,
+                "recommendation": "",
             }
             questions.append(cur)
             continue
@@ -188,7 +193,11 @@ def _cq_parse(text: str) -> dict[str, Any]:
             continue
         m = _Q_REC_RE.search(line)
         if m:
-            cur["recommended"] = m.group("letter")
+            text = m.group("text").strip()
+            cur["recommendation"] = text
+            letter = re.match(r"([A-D])\b", text)
+            if letter and cur["choices"]:
+                cur["recommended"] = letter.group(1)
     return {"title": title, "questions": questions}
 
 

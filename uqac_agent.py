@@ -26,6 +26,7 @@ PLUGIN_NAME = "uqac-project-management"
 log = logging.getLogger("hermes_cli.plugins.uqac")
 AGENTS_DIR = Path(__file__).resolve().parent / "agents"
 PLUGIN_SOURCES_FILE = AGENTS_DIR / "plugins.yaml"
+SKILLS_FILE = AGENTS_DIR / "skills.yaml"  # agent name → skills to install from the Hermes skills hub
 
 # Chat surfaces on this computer. Messaging platforms (Telegram, Discord, ...) are refused: anyone in
 # such a chat could otherwise install software on this machine.
@@ -38,7 +39,7 @@ SECTION_NAME = "uqac"
 SECTION_ID = "sec-uqac"  # stable, so every run and every machine files the agents into the same section
 
 USAGE = (
-    "Usage: /uqac <init|cadrage|status|help>\n"
+    "Usage: /uqac <init|status|help>\n"
     "  init                 The agent asks Yes / No (buttons) about each missing agent and plugin, then\n"
     "                       installs what you approve.\n"
     "  init text            The same questions typed in the chat; answer /uqac init yes or /uqac init no.\n"
@@ -46,7 +47,6 @@ USAGE = (
     "  init restart         Restart Hermes Desktop and turn on the UQAC plugins' panes (left pane).\n"
     "                       An agent is installed with this agent's model, provider and key; a plugin is\n"
     "                       installed, or turned on, in every agent that lacks it.\n"
-    "  cadrage [projet]     Start the Cadrage of a UQAC project, in a chat with a UQAC agent.\n"
     "  status               The state of the UQAC plugins in every agent.\n"
     "  help                 Show this message."
 )
@@ -226,6 +226,17 @@ class Agent:
     def label(self) -> str:
         return f"« {self.name} »"
 
+    def required_skills(self) -> list[str]:
+        """Hub identifiers of the skills this agent needs (agents/skills.yaml)."""
+        ids = _read_yaml(SKILLS_FILE).get(self.name) or []
+        return [str(i).strip() for i in ids if str(i).strip()] if isinstance(ids, list) else []
+
+    def missing_skills(self) -> list[str]:
+        """The required skills not installed in this agent (a skill is skills/<category>/<name>/SKILL.md)."""
+        skills_dir = self.home / "skills"
+        return [i for i in self.required_skills()
+                if not any(skills_dir.glob(f"**/{i.rsplit('/', 1)[-1]}/SKILL.md"))]
+
     def required_plugins(self) -> list[str]:
         """The plugins listed in the bundled config.yaml, with this plugin always first."""
         cfg = _read_yaml(self.source / "config.yaml").get("plugins") or {}
@@ -389,19 +400,19 @@ def _plugin_states(home: Path, plugins: list[str]) -> list[tuple[str, str, str]]
     return states
 
 
-def _cadrage_allowed(home: Path) -> bool:
+def _replies_allowed(home: Path) -> bool:
     entries = ((_read_yaml(home / "config.yaml").get("plugins") or {}).get("entries") or {})
     return (entries.get(PLUGIN_NAME) or {}).get("allow_gateway_injection") is True
 
 
-def _allow_cadrage(agent_name: str, home: Path) -> str | None:
-    """Let /uqac cadrage start a turn in a bundled agent (Hermes allows it only with this setting)."""
-    if _cadrage_allowed(home):
+def _allow_replies(agent_name: str, home: Path) -> str | None:
+    """Let this plugin start an agent reply in a bundled agent (Hermes allows it only with this setting)."""
+    if _replies_allowed(home):
         return None
     path = f"plugins.entries.{PLUGIN_NAME}.allow_gateway_injection"
     code, out = _run_hermes(["-p", agent_name, "config", "set", path, "true"], CONFIG_TIMEOUT_S)
-    return ("/uqac cadrage: allowed to start a turn in this agent." if code == 0
-            else f"✗ could not allow /uqac cadrage to start a turn:\n{_tail(out, 4)}")
+    return ("The UQAC plugin may now start a reply in this agent." if code == 0
+            else f"✗ could not let the UQAC plugin start a reply in this agent:\n{_tail(out, 4)}")
 
 
 # --- Install / update a bundled agent -------------------------------------------------------------
@@ -430,8 +441,10 @@ def _agent_todo(agent: Agent) -> str | None:
     """What approving *agent* would do, or None when it is installed, current and set up."""
     if not agent.installed:
         bundled_version = _read_yaml(agent.source / "distribution.yaml").get("version") or ""
-        return (f"install the agent {agent.label} (version {bundled_version}) with the UQAC plugin, "
-                f"this agent's model, provider and key, in the « {SECTION_NAME} » section")
+        skills = ", ".join(i.rsplit("/", 1)[-1] for i in agent.required_skills())
+        return (f"install the agent {agent.label} (version {bundled_version}) with the UQAC plugin"
+                + (f", the skill {skills}" if skills else "")
+                + f", this agent's model, provider and key, in the « {SECTION_NAME} » section")
     bundled_version = str(_read_yaml(agent.source / "distribution.yaml").get("version") or "")
     recorded = str(_read_yaml(agent.home / "distribution.yaml").get("source") or "").strip()
     try:
@@ -442,9 +455,27 @@ def _agent_todo(agent: Agent) -> str | None:
         return f"update the agent {agent.label} from {agent.version or '?'} to {bundled_version} (its model, chats and settings are kept)"
     if not same_source:
         return f"make the agent {agent.label} ({agent.version}) update from this plugin from now on (its model, chats and settings are kept)"
-    if not _cadrage_allowed(agent.home):
-        return f"allow /uqac cadrage to start a turn in {agent.label}"
+    if not _replies_allowed(agent.home):
+        return f"let the UQAC plugin start a reply in {agent.label}"
+    missing = agent.missing_skills()
+    if missing:
+        return (f"add the skill {', '.join(i.rsplit('/', 1)[-1] for i in missing)} to {agent.label}, "
+                "from the Hermes skills hub")
     return None
+
+
+def _install_skills(agent: Agent) -> list[str]:
+    """Download the agent's missing skills from the Hermes skills hub. Runs only when the user approves
+    the agent in /uqac init."""
+    lines = []
+    for identifier in agent.missing_skills():
+        name = identifier.rsplit("/", 1)[-1]
+        _step(f"Adding the skill « {name} » to {agent.label} from the Hermes skills hub…")
+        code, out = _run_hermes(["-p", agent.name, "skills", "install", identifier, "--yes"], INSTALL_TIMEOUT_S)
+        lines.append(f"✓ {agent.label}: skill {name} — installed from {identifier}"
+                     if code == 0 and name not in [m.rsplit("/", 1)[-1] for m in agent.missing_skills()]
+                     else f"✗ {agent.label}: skill {name} — failed (exit {code}):\n{_tail(out, 6)}")
+    return lines
 
 
 def _install_agent(agent: Agent) -> str:
@@ -473,7 +504,8 @@ def _install_agent(agent: Agent) -> str:
         code, out = _run_hermes(args, INSTALL_TIMEOUT_S)
         lines.append(f"✓ {agent.label}: {PLUGIN_NAME} — installed and turned on" if code == 0
                      else f"✗ {agent.label}: {PLUGIN_NAME} — failed (exit {code}):\n{_tail(out, 6)}")
-    note = _allow_cadrage(agent.name, agent.home)
+    note = _allow_replies(agent.name, agent.home)
+    lines.extend(_install_skills(agent))
     return "\n".join([*lines, *([note] if note else [])])
 
 
@@ -497,7 +529,7 @@ def _install_plugin(plugin: str, sources: dict[str, str]) -> str:
         lines.append(f"✓ {agent.label}: {plugin} — {verb}" if code == 0
                      else f"✗ {agent.label}: {plugin} — failed (exit {code}):\n{_tail(out, 6)}")
         if code == 0 and plugin == PLUGIN_NAME and agent.name in bundled:
-            note = _allow_cadrage(agent.name, agent.home)
+            note = _allow_replies(agent.name, agent.home)
             if note:
                 lines.append(note)
     return "\n".join(lines) or f"{plugin} is already on in every agent."
@@ -719,8 +751,7 @@ def _next_question(session_key: str) -> str:
         left = ", ".join(n for _k, n, todo in items if todo)
         return f"No more questions. Not installed (you answered no): {left}. Type /uqac init to be asked again."
     return ("✓ Everything is installed and on. Type /uqac init restart to restart Hermes Desktop: it loads the "
-            "plugins and shows their panes in the left pane. Then open Agents → uqac, start a chat and type "
-            "/uqac cadrage.")
+            "plugins and shows their panes in the left pane. Then open Agents → uqac and start a chat.")
 
 
 def _current_item(session_key: str) -> tuple[str, str, str] | None:
@@ -765,7 +796,7 @@ def _current_agent_name() -> str:
 
 
 def _agent_may_start_replies(home: Path) -> bool:
-    return _cadrage_allowed(home)  # the same setting: plugins.entries.<plugin>.allow_gateway_injection
+    return _replies_allowed(home)  # the same setting: plugins.entries.<plugin>.allow_gateway_injection
 
 
 def _start_agent_setup(ctx, session_key: str) -> str | None:
@@ -975,36 +1006,13 @@ def status() -> str:
     return "\n\n".join(blocks)
 
 
-def cadrage(project: str, inject, session_key: str) -> str:
-    """Start the Cadrage in the calling chat (a bundled agent's) by queuing a user turn there."""
-    here = _current_home().resolve()
-    if not any(a.installed and a.home.resolve() == here for a in bundled_agents()):
-        return "Type /uqac cadrage in a chat with a UQAC agent (Agents → uqac)."
-    project = project.strip()
-    text = ("Lance le cadrage (grill) du projet UQAC « " + project + " », selon la procédure de cadrage de tes instructions."
-            if project else
-            "Lance le cadrage (grill) d'un projet UQAC selon la procédure de cadrage de tes instructions. "
-            "Commence par me demander de quel projet il s'agit, en me proposant les projets UQAC que tu trouves.")
-    try:
-        accepted = inject(text, role="user", session_key=session_key or None)
-    except Exception as exc:
-        return f"Could not start the Cadrage: {exc}"
-    if not accepted:
-        return "Could not start the Cadrage in this chat. Run /uqac init and approve what it lists, then restart Hermes Desktop."
-    return "Cadrage started."
-
-
-def run(raw_args: str, *, inject=None, session_key: str = "", ctx=None) -> str:
+def run(raw_args: str, *, session_key: str = "", ctx=None) -> str:
     action, _, rest = (raw_args or "").strip().partition(" ")
     action, rest = action.lower(), rest.strip()
     if action == "init":
         return init(rest, session_key=session_key, ctx=ctx)
     if action == "status":
         return status()
-    if action == "cadrage":
-        if inject is None:
-            return "/uqac cadrage works in a chat with a UQAC agent, not in a terminal."
-        return cadrage(rest, inject, session_key)
     return USAGE
 
 
@@ -1017,7 +1025,7 @@ def make_chat_command(ctx):
             return "/uqac only works in a chat on this computer (Hermes Desktop, CLI or TUI)."
         # /uqac init asks with Yes / No buttons on a background thread, so this command returns at once:
         # Hermes Desktop closes its connection when a command blocks for more than 60 s.
-        return run(raw_args, inject=getattr(ctx, "inject_message", None), session_key=session_key, ctx=ctx)
+        return run(raw_args, session_key=session_key, ctx=ctx)
     return chat_command
 
 

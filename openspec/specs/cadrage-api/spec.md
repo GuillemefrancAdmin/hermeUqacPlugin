@@ -14,11 +14,18 @@ A dashboard API, mounted by Hermes at `/api/plugins/uqac-project-management`, st
 
 ### Requirement: Cadrage state
 `GET /workspace/{id}/cadrage` SHALL return the latest version of the project's questions file (`*CadrageQuestions*V<n>.md`). The response SHALL include:
-- the questions, with their lettered choices, the recommended letter and the section (fixed point);
+- the questions, with the section (fixed point) of each. The file may hold rounds in two formats, and both SHALL be read:
+  - `grill-me` rounds (the `uqac` agent's skill): `❓ Qn — question`, then `➡️ Recommandation : …` as free text, returned as `recommendation`, with no choices;
+  - earlier rounds: `**Qn. …**` with lettered choices A–D and `➡️ Recommandation : B`, returned as `choices` and `recommended`;
 - the latest saved answer for each question;
 - a clarity report.
 
 In the clarity report, a fixed point is « clair » when every question of its section has an answer, and « ouvert » otherwise.
+
+#### Scenario: grill-me round
+- **WHEN** the latest questions file holds `❓ Q1 — Échéance : pour quand ?` followed by `➡️ Recommandation : automne 2027.`
+- **THEN** Q1 is returned with no choices, `recommended` null and `recommendation` "automne 2027."
+- **AND** an answer to Q1 is saved from free text (`other`)
 
 #### Scenario: Unknown project
 - **WHEN** the project id does not exist

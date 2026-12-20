@@ -3,7 +3,7 @@
 The dashboard API is served from ``dashboard/manifest.json`` and ``dashboard/plugin_api.py``.
 ``register`` adds the ``/uqac`` commands; each runs only when the user types it:
 
-- ``/uqac init|cadrage|status|help`` in a chat on this computer;
+- ``/uqac init|status|help`` in a chat on this computer;
 - ``hermes uqac init|status`` in a terminal.
 
 ``/uqac init`` starts an agent reply (``ctx.inject_message``) in which the agent asks Yes / No with
@@ -18,8 +18,8 @@ def register(ctx) -> None:
     ctx.register_command(
         "uqac",
         handler=uqac_agent.make_chat_command(ctx),
-        description="UQAC: init | cadrage | status | help",
-        args_hint="init | init text | init yes | init no | cadrage [projet] | status | help",
+        description="UQAC: init | status | help",
+        args_hint="init | init text | init yes | init no | status | help",
     )
     ctx.register_tool(
         name=uqac_agent.SETUP_TOOL,

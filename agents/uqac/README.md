@@ -29,7 +29,6 @@ All commands are under `/uqac`:
 | `/uqac init` | Asks Yes / No about this agent and each plugin it needs; nothing installs without a yes. |
 | `/uqac init yes` / `no` | Answer the question: yes installs it, no skips it. |
 | `/uqac init <n> …` / `/uqac init all` | Approve those items, or every item marked ☐. |
-| `/uqac cadrage [projet]` | Start a project's Cadrage, in a chat with this agent. |
 | `/uqac status` | The state of the UQAC plugins in every agent. |
 | `/uqac help` | The list above. |
 
@@ -45,6 +44,10 @@ All commands are under `/uqac`:
 
 `uqac-project-management`, `projects-hub`, `kanban-empowered`, `memory-wiki` (installed as `hermes-memory-wiki`),
 `sourcebook`. `/uqac init` lists them in its menu; approve each one there.
+
+## Required skills
+
+`grill-me` (official Hermes skill, `official/software-development/grill-me`): the agent asks its questions with it. Listed in [`../skills.yaml`](../skills.yaml); `/uqac init` downloads it from the Hermes skills hub when you approve this agent.
 
 ## Not included
 
