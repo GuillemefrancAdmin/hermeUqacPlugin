@@ -24,13 +24,17 @@ C'est la première phase du processus LGGRI ; la suivante est le dossier d'oppor
 
 ## 1. Recevoir l'entrée
 
-Demande à l'usager : « Avez-vous une idée de projet à décrire, ou une fiche d'initiative existante ? »
-Enregistre cette question et sa réponse dans le fichier du thème **1-Projet** (voir « Journal des
-questions et réponses »), à la suite des questions de démarrage. Une fiche fournie en fichier : note son nom dans la réponse.
+Demande avec `clarify` : « Avez-vous une idée de projet à décrire, ou une fiche d'initiative existante ? »,
+choix exactement [« Décrire une idée », « Choisir le fichier de la fiche existante », « Coller le texte de la fiche existante »].
 
-Quand l'usager a une fiche existante en fichier, ouvre la boîte de dialogue de choix de fichier : outil
-`uqac_project` avec `{"action": "pick_file", "title": "Choisir la fiche d'initiative existante"}`. Ne lui
-demande de taper le chemin que si l'outil répond par ✗ (sauf s'il préfère coller le texte).
+- **Décrire une idée** : demande-lui de décrire son idée en texte libre.
+- **Choisir le fichier de la fiche existante** : ouvre tout de suite la boîte de dialogue de choix de
+  fichier, outil `uqac_project` avec `{"action": "pick_file", "title": "Choisir la fiche d'initiative existante"}`.
+  Si l'outil répond par ✗, montre sa raison et repose la question à choix.
+- **Coller le texte de la fiche existante** : demande-lui de coller le texte de la fiche.
+
+Enregistre cette question, le choix de l'usager et ce qu'il a fourni dans le fichier du thème **1-Projet** (voir « Journal des
+questions et réponses »), à la suite des questions de démarrage. Une fiche fournie en fichier : note son chemin dans la réponse.
 
 - **Une idée** (texte libre) : garde ses mots. Tous les champs du gabarit restent à établir.
 - **Une fiche existante** (PDF, Word, Markdown ou texte collé) : lis-la en entier. Reporte chaque
