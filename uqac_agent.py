@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
 import unicodedata
 import time
 from datetime import datetime
@@ -1242,6 +1243,30 @@ def pick_path(kind: str = "folder", title: str = "", start: str = "") -> str:
     return f"✓ {word.capitalize()} chosen: {path}"
 
 
+def save_file(root: Path, phase: int, source: str) -> str:
+    """Copy a file the user gave (chosen in the dialog or attached in the chat) into the phase's
+    ``userreference/`` folder of the project at *root*. Never overwrites: a taken name gets « (2) », « (3) »…"""
+    src = Path(os.path.expandvars(str(source or "").strip().strip('"'))).expanduser()
+    if not src.is_absolute():
+        src = Path.cwd() / src
+    if not src.is_file():
+        return f"✗ No file « {src} ». Give the full path of the file the user chose or attached."
+    folder = root / PHASE_FOLDERS[phase - 1] / USER_REF
+    target = folder / src.name
+    n = 2
+    while target.exists():
+        if target.read_bytes() == src.read_bytes():
+            return f"✓ Already in the project: {target}"
+        target = folder / f"{src.stem} ({n}){src.suffix}"
+        n += 1
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, target)
+    except OSError as exc:
+        return f"✗ Could not copy « {src} » into the project: {exc}"
+    return f"✓ Saved in the project: {target} (copy of {src}). Read this copy."
+
+
 def _folder_name(name: str) -> str:
     """The project's folder name: its name without characters Windows refuses, and without end dots or spaces."""
     cleaned = "".join("-" if c in _BAD_NAME_CHARS or ord(c) < 32 else c for c in name)
@@ -1441,19 +1466,26 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
     action = str(args.get("action") or "create").lower()
     if action == "create":
         return create_project(str(args.get("name") or ""), str(args.get("parent") or ""))
-    if action in ("pick_folder", "pick_file"):
+    if action == "pick_folder" or (action == "pick_file" and not args.get("project")):
         return pick_path(action[5:], str(args.get("title") or ""), str(args.get("start") or ""))
-    if action not in ("start_phase", "card_done"):
-        return "Unknown action. Use « create », « pick_folder », « pick_file », « start_phase » or « card_done »."
+    if action not in ("pick_file", "save_file", "start_phase", "card_done"):
+        return ("Unknown action. Use « create », « pick_folder », « pick_file », « save_file », « start_phase » "
+                "or « card_done ».")
     root = _uqac_root(str(args.get("project") or ""))
     if root is None:
         return "✗ « project » must be the full path of a UQAC project folder (its AGENTS.md has « Type : UQAC »)."
     try:
-        phase = int(args.get("phase"))
+        phase = int(args.get("phase") or (1 if action in ("pick_file", "save_file") else 0))
     except (TypeError, ValueError):
         phase = 0
     if not 1 <= phase <= len(PHASE_FOLDERS):
         return f"✗ « phase » must be a number from 1 to {len(PHASE_FOLDERS)}."
+    if action == "pick_file":  # with a project: the chosen file is copied into it at once
+        picked = pick_path("file", str(args.get("title") or ""), str(args.get("start") or ""))
+        prefix = "✓ File chosen: "
+        return picked if not picked.startswith(prefix) else picked + "\n" + save_file(root, phase, picked[len(prefix):])
+    if action == "save_file":
+        return save_file(root, phase, str(args.get("path") or ""))
     if action == "start_phase":
         return start_phase(root, phase)
     return complete_card(root, phase, str(args.get("card") or "").strip(), str(args.get("summary") or "").strip())
@@ -1466,19 +1498,23 @@ PROJECT_TOOL_SCHEMA = {
                     "phase, register it in Hermes projects and create the kanban board of phase 1; use only the name "
                     "and the folder the user gave. action « pick_folder » / « pick_file »: open the folder or file dialog "
                     "on the user's computer and return the path they chose; use it whenever you need a folder or a "
-                    "file from the user, instead of asking them to type a path. action « start_phase »: when a phase is approved, move the "
+                    "file from the user, instead of asking them to type a path. pick_file with « project » (and "
+                    "« phase », default 1) also copies the chosen file into <phase folder>/userreference/ of the "
+                    "project. action « save_file »: copy a file the user attached in the chat (« path ») into the "
+                    "same folder; always do it for a document the user gives you. action « start_phase »: when a phase is approved, move the "
                     "project to the next phase (AGENTS.md) and create that phase's kanban board. action « card_done »: "
                     "move a card of a phase's board to Done when its task is finished."),
     "parameters": {
         "type": "object",
         "properties": {
-            "action": {"type": "string", "enum": ["create", "pick_folder", "pick_file", "start_phase", "card_done"]},
+            "action": {"type": "string", "enum": ["create", "pick_folder", "pick_file", "save_file", "start_phase", "card_done"]},
+            "path": {"type": "string", "description": "save_file: full path of the file the user attached."},
             "title": {"type": "string", "description": "pick_folder, pick_file: the question shown in the dialog's title bar."},
             "start": {"type": "string", "description": "pick_folder, pick_file: optional folder the dialog opens in."},
             "name": {"type": "string", "description": "create: the project name the user gave."},
             "parent": {"type": "string", "description": "create: full path of the existing folder the user chose."},
-            "project": {"type": "string", "description": "start_phase, card_done: full path of the project folder."},
-            "phase": {"type": "integer", "description": "start_phase, card_done: the phase number, 1 to 6."},
+            "project": {"type": "string", "description": "pick_file, save_file, start_phase, card_done: full path of the project folder."},
+            "phase": {"type": "integer", "description": "pick_file, save_file (default 1), start_phase, card_done: the phase number, 1 to 6."},
             "card": {"type": "string", "description": "card_done: the card's key (agents/phases.yaml), e.g. « redaction »."},
             "summary": {"type": "string", "description": "card_done: one line on what was done."},
         },

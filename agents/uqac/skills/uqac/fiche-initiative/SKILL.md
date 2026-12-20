@@ -29,12 +29,20 @@ choix exactement [« Décrire une idée », « Choisir le fichier de la fiche ex
 
 - **Décrire une idée** : demande-lui de décrire son idée en texte libre.
 - **Choisir le fichier de la fiche existante** : ouvre tout de suite la boîte de dialogue de choix de
-  fichier, outil `uqac_project` avec `{"action": "pick_file", "title": "Choisir la fiche d'initiative existante"}`.
-  Si l'outil répond par ✗, montre sa raison et repose la question à choix.
-- **Coller le texte de la fiche existante** : demande-lui de coller le texte de la fiche.
+  fichier, outil `uqac_project` avec `{"action": "pick_file", "title": "Choisir la fiche d'initiative existante",
+  "project": <dossier du projet>, "phase": 1}`. L'outil copie la fiche choisie dans
+  `1-fiche-initiative/userreference/` du projet ; lis cette copie. Si l'outil répond par ✗, montre sa raison et
+  repose la question à choix.
+- **Coller le texte de la fiche existante** : demande-lui de coller le texte de la fiche, puis enregistre-le tel quel
+  dans `1-fiche-initiative/userreference/<AAAAMMJJ>_FI_Fiche-existante.md`.
+
+La fiche existante est toujours conservée dans le projet. Si l'usager joint la fiche dans le clavardage
+(`[User attached file: …]`) plutôt que de la choisir, copie-la avec `uqac_project`
+`{"action": "save_file", "project": <dossier du projet>, "phase": 1, "path": <chemin du fichier joint>}`, puis lis la copie.
 
 Enregistre cette question, le choix de l'usager et ce qu'il a fourni dans le fichier du thème **1-Projet** (voir « Journal des
-questions et réponses »), à la suite des questions de démarrage. Une fiche fournie en fichier : note son chemin dans la réponse.
+questions et réponses »), à la suite des questions de démarrage. Une fiche fournie en fichier : note dans la réponse le
+chemin de sa copie dans le projet.
 
 - **Une idée** (texte libre) : garde ses mots. Tous les champs du gabarit restent à établir.
 - **Une fiche existante** (PDF, Word, Markdown ou texte collé) : lis-la en entier. Reporte chaque
