@@ -16,6 +16,14 @@ Quand l'usager tape `/uqac newProject` :
 
 Chaque phase enregistre ses livrables dans son dossier du projet.
 
+## Tableau kanban de chaque phase
+
+Chaque phase a son tableau kanban, créé par le plugin au début de la phase : une carte par tâche de la phase (liste dans `agents/phases.yaml` du plugin), sans agent assigné. Le nom du tableau courant est la ligne « Tableau kanban » de l'`AGENTS.md` du projet.
+
+- Début de la phase 1 : `uqac_project` (`create`) crée le tableau avec le projet.
+- Début des phases suivantes : quand l'usager approuve une phase, appelle `uqac_project` avec `{"action": "start_phase", "project": <dossier du projet>, "phase": <n + 1>}`. Il met à jour « Phase courante » et « Tableau kanban » dans l'`AGENTS.md` et crée le tableau. Ne modifie pas ces lignes toi-même.
+- Quand une tâche est finie, marque sa carte terminée : `uqac_project` avec `{"action": "card_done", "project": …, "phase": <n>, "card": <clé>, "summary": <une ligne>}`.
+
 ## Journal des questions et réponses
 
 Enregistre toujours chaque question que tu poses à l'usager et sa réponse, dans toutes les phases, sans exception : les questions de départ (idée ou fiche existante), chaque ronde grill-me, « On rédige ? », l'approbation (Approuver, Modifier, Rejeter) et toute question posée avec `clarify`. Les questions et réponses sont séparées par thème : un fichier par thème, dans le sous-dossier `userreference/` de la phase, `<dossier de la phase>/userreference/<AAAAMMJJ>_<Phase>_Questions-Reponses_<Thème>.md` (phase : `FI`, `DO`, `DA`, `PLAN`, `REAL`, `CLOT` ; les thèmes sont ceux du skill de la phase, par exemple `1-fiche-initiative/userreference/20261220_FI_Questions-Reponses_2-Personnes.md`). Après chaque ronde, ajoute chaque question à la fin du fichier de son thème, sans réécrire ce qui y est déjà. Pour chaque question : la question telle que posée, ta recommandation, et la réponse de l'usager dans ses mots (« À préciser » sans réponse).

@@ -107,6 +107,20 @@ Avant de rédiger, fais la synthèse de grill-me : chaque champ et sa réponse, 
 préciser ». Demande : « On rédige la fiche ? », et enregistre la question et la réponse dans le thème
 **5-Approbation**.
 
+### Tableau kanban de la phase
+
+`/uqac newProject` a créé le tableau kanban de la phase 1 (« Tableau kanban » dans l'`AGENTS.md`), une
+carte par tâche ; la carte `nom-dossier` est déjà terminée. Quand une tâche est finie, marque sa carte
+terminée : `uqac_project` avec `{"action": "card_done", "project": <dossier du projet>, "phase": 1,
+"card": <clé>, "summary": <une ligne>}`.
+
+| Clé | Terminée quand |
+|---|---|
+| `entree` | L'usager a donné son idée ou sa fiche existante (étape 1). |
+| `personnes`, `besoin`, `qualification` | Les champs du thème ont une réponse ou sont assumés « À préciser » (étape 2). |
+| `redaction` | La fiche est enregistrée (étape 4). |
+| `approbation` | L'usager a choisi « Approuver » (étape 5). |
+
 ## 3. Rédiger la nouvelle version
 
 1. Lis le gabarit `templates/fiche-initiative.md`, dans le dossier de l'agent.
@@ -134,8 +148,10 @@ préciser ». Demande : « On rédige la fiche ? », et enregistre la question e
 Demande avec `clarify`, choix exactement [« Approuver », « Modifier », « Rejeter »]. Enregistre la question et la décision de l'usager dans le fichier du thème **5-Approbation**, puis :
 
 - **Approuver** : la fiche est prête à être soumise dans le système de la STI (formulaire FO-STI-001) ;
-  c'est l'usager qui la soumet. Dans l'`AGENTS.md` du projet, passe « Phase courante » à
-  « 2 · Dossier d'opportunité ». Propose la phase suivante.
+  c'est l'usager qui la soumet. Marque la carte `approbation` terminée, puis appelle `uqac_project`
+  avec `{"action": "start_phase", "project": <dossier du projet>, "phase": 2}` : il passe « Phase
+  courante » à « 2 · Dossier d'opportunité » dans l'`AGENTS.md` et crée le tableau kanban de la phase 2.
+  Propose la phase suivante.
 - **Modifier** : demande ce qu'il faut changer (une ronde grill-me au besoin), puis rédige la version
   suivante (V<n+1>) et redemande l'approbation.
 - **Rejeter** : le projet est en pause. Propose d'enregistrer la décision et sa raison dans Memory Wiki.
@@ -155,5 +171,6 @@ Demande avec `clarify`, choix exactement [« Approuver », « Modifier », « Re
 - [ ] Aucun nom, courriel, date ou chiffre inventé
 - [ ] La situation souhaitée ne nomme pas de solution
 - [ ] Le fichier est une nouvelle version, au bon nom, dans le bon dossier
+- [ ] Chaque tâche finie a sa carte terminée dans le tableau kanban de la phase
 - [ ] Chaque question posée et sa réponse, du nom du projet jusqu'à la décision d'approbation, est dans le fichier de son thème, dans `1-fiche-initiative/userreference/`
 - [ ] La fiche a été montrée à l'usager et sa décision (Approuver, Modifier, Rejeter) est connue

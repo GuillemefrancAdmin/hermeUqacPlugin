@@ -1,0 +1,65 @@
+# The LGGRI phases of a UQAC project. At the start of each phase, the plugin creates a Hermes kanban board
+# for it (`<project>-<phase folder>`, workspace: the phase folder) with one card per task below.
+# Edit this file to change a phase's name or cards.
+#
+# <phase folder>:          one of 1-fiche-initiative … 6-cloture
+#   name: <phase name>     shown in the board's name and in AGENTS.md (« Phase courante »)
+#   cards:
+#     - key: <key>         stable id of the card (lowercase, -): the agent marks it done with it
+#       title: <title>     the card's title
+#       who: usager|agent  who does the task: the cards have no assignee, so no agent runs them on its own
+
+1-fiche-initiative:
+  name: Fiche d'initiative
+  cards:
+    - {key: nom-dossier, title: "Nom du projet et dossier", who: usager}
+    - {key: entree, title: "Idée du projet ou fiche d'initiative existante", who: usager}
+    - {key: personnes, title: "Questions : personnes promotrice, mandataire, initiatrice", who: usager}
+    - {key: besoin, title: "Questions : besoin (situations, difficultés, bénéfices, parties prenantes)", who: usager}
+    - {key: qualification, title: "Questions : qualification (cartographie, actif, obligation légale)", who: usager}
+    - {key: redaction, title: "Rédiger la fiche d'initiative (gabarit FO-STI-001)", who: agent}
+    - {key: approbation, title: "Approuver la fiche d'initiative", who: usager}
+
+2-dossier-opportunite:
+  name: Dossier d'opportunité
+  cards:
+    - {key: faisabilite, title: "Analyser la faisabilité et l'alignement stratégique", who: agent}
+    - {key: valider-analyse, title: "Valider l'analyse", who: usager}
+    - {key: options, title: "Proposer les options de solution", who: agent}
+    - {key: evaluer-options, title: "Évaluer les options", who: usager}
+    - {key: redaction, title: "Rédiger le dossier d'opportunité", who: agent}
+    - {key: approbation, title: "Valider la recommandation de poursuite", who: usager}
+
+3-dossier-affaires:
+  name: Dossier d'affaires
+  cards:
+    - {key: details, title: "Détailler options, coûts, bénéfices, risques et échéancier", who: agent}
+    - {key: valider-details, title: "Fournir et valider les détails", who: usager}
+    - {key: redaction, title: "Rédiger le dossier d'affaires allégé (gabarit SCT)", who: agent}
+    - {key: approbation, title: "Approuver le dossier d'affaires", who: usager}
+
+4-planification:
+  name: Planification
+  cards:
+    - {key: charte, title: "Élaborer la charte de projet et les plans de gestion", who: agent}
+    - {key: valider-charte, title: "Valider la charte et les plans", who: usager}
+    - {key: architecture, title: "Préparer l'analyse détaillée et l'architecture", who: agent}
+    - {key: valider-architecture, title: "Valider l'analyse et l'architecture", who: usager}
+    - {key: backlog, title: "Générer le backlog initial", who: agent}
+    - {key: approbation, title: "Donner l'accord pour démarrer", who: usager}
+
+5-realisation:
+  name: Réalisation
+  cards:
+    - {key: travaux, title: "Guider les travaux de la phase", who: agent}
+    - {key: rapport, title: "Produire le rapport d'avancement", who: agent}
+    - {key: valider-rapport, title: "Valider le rapport d'avancement", who: usager}
+    - {key: decisions, title: "Décider : enjeux, risques, demandes de changement", who: usager}
+    - {key: approbation, title: "Approuver les livrables du jalon", who: usager}
+
+6-cloture:
+  name: Clôture et bilan
+  cards:
+    - {key: livrables, title: "Approuver les livrables finaux", who: usager}
+    - {key: redaction, title: "Rédiger le rapport de fermeture et le bilan (modèle SCT)", who: agent}
+    - {key: approbation, title: "Valider et clore officiellement le projet", who: usager}

@@ -42,4 +42,14 @@ The tool SHALL create nothing, and say why, when the name is empty, the folder i
 After creating the folder, the tool SHALL register it as a project of the calling agent (`hermes_cli.projects_db.create_project`, name = the project name, primary path = the folder). If registration fails, the folder SHALL stay and the tool SHALL say so.
 
 ### Requirement: Deliverables saved by phase
-Each phase SHALL save its deliverables in its own folder, as new versions (V1, V2…), never overwriting one. The fiche d'initiative goes in `1-fiche-initiative/`. When the user approves it, the agent SHALL set « Phase courante » in `AGENTS.md` to « 2 · Dossier d'opportunité ».
+Each phase SHALL save its deliverables in its own folder, as new versions (V1, V2…), never overwriting one. The fiche d'initiative goes in `1-fiche-initiative/`. When the user approves it, the agent SHALL call `uqac_project` `start_phase` with phase 2, which sets « Phase courante » in `AGENTS.md` to « 2 · Dossier d'opportunité ».
+
+### Requirement: One kanban board per phase
+At the start of each LGGRI phase, the plugin SHALL create a Hermes kanban board for it, named `<project slug>-<phase folder>` (for example `evaluation-vmware-1-fiche-initiative`), with the phase folder as its default workspace. It SHALL hold one card per task listed for that phase in `agents/phases.yaml`. The cards SHALL have no assignee, so no agent runs them on its own. Creating a board again SHALL NOT duplicate its cards. `AGENTS.md` SHALL name the current board (« Tableau kanban : … »).
+- `uqac_project` `create` SHALL create the board of phase 1 and mark its card `nom-dossier` done.
+- `uqac_project` `start_phase` (`project`, `phase`) SHALL set « Phase courante » and « Tableau kanban » in `AGENTS.md` and create that phase's board. The agent SHALL call it when the user approves the previous phase.
+- `uqac_project` `card_done` (`project`, `phase`, `card`, `summary`) SHALL move that card to Done.
+
+#### Scenario: Fiche d'initiative approved
+- **WHEN** the user approves the fiche d'initiative
+- **THEN** the card `approbation` of phase 1 is done, `AGENTS.md` shows « Phase courante : 2 · Dossier d'opportunité », and the board `<project>-2-dossier-opportunite` exists with the six cards of phase 2

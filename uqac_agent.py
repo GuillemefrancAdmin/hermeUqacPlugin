@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import os
 import re
+import unicodedata
 import time
 from datetime import datetime
 import contextvars
@@ -30,6 +31,7 @@ PLUGIN_NAME = "uqac-project-management"
 log = logging.getLogger("hermes_cli.plugins.uqac")
 AGENTS_DIR = Path(__file__).resolve().parent / "agents"
 REQUIREMENTS_FILE = AGENTS_DIR / "requirements.yaml"  # agent name → the plugins and skills it needs
+PHASES_FILE = AGENTS_DIR / "phases.yaml"  # LGGRI phase folder → its name and its kanban cards
 
 # Chat surfaces on this computer. Messaging platforms (Telegram, Discord, ...) are refused: anyone in
 # such a chat could otherwise install software on this machine.
@@ -1201,7 +1203,8 @@ def _folder_name(name: str) -> str:
 def _agents_md(name: str) -> str:
     today = datetime.now().strftime("%Y-%m-%d")
     phases = "\n".join(f"- `{f}/` (questions et réponses : `{f}/{USER_REF}/`)" for f in PHASE_FOLDERS)
-    return (f"# {name}\n\nType : UQAC\nPhase courante : 1 · Fiche d'initiative\nCréé le : {today}\n\n"
+    return (f"# {name}\n\nType : UQAC\nPhase courante : 1 · {_phase_name(1)}\nTableau kanban : {_board_slug_for(name, 1)}\n"
+            f"Créé le : {today}\n\n"
             "## Dossiers\n\n- `0Commun/correspondance/` : correspondance du projet\n"
             f"{phases}\n\nChaque livrable est enregistré dans le dossier de sa phase, en nouvelle version (V1, V2…), "
             f"et les questions posées à l'usager avec ses réponses dans `{USER_REF}/`, un fichier par thème "
@@ -1263,31 +1266,169 @@ def create_project(name: str, parent: str) -> str:
         lines.append(f"✓ Registered in Projects Hub as « {name} » ({pid}).")
     except Exception as exc:  # the folder is usable without it: report, never undo the folder
         lines.append(f"✗ Not registered in Projects Hub ({exc}); add the folder there by hand.")
+    lines.append(create_phase_board(root, 1))
+    lines.append(complete_card(root, 1, "nom-dossier", f"{name} — {root}"))
     lines.append(f"Save the fiche d'initiative in {root / PHASE_FOLDERS[0]}.")
     return "\n".join(lines)
 
 
+# --- Kanban: one board per phase ------------------------------------------------------------------
+
+def _phase_spec(phase: int) -> dict[str, Any]:
+    entry = _read_yaml(PHASES_FILE).get(PHASE_FOLDERS[phase - 1]) if 1 <= phase <= len(PHASE_FOLDERS) else None
+    return entry if isinstance(entry, dict) else {}
+
+
+def _phase_name(phase: int) -> str:
+    return str(_phase_spec(phase).get("name") or PHASE_FOLDERS[phase - 1].split("-", 1)[1].replace("-", " ").capitalize())
+
+
+def _phase_cards(phase: int) -> list[dict[str, str]]:
+    cards = []
+    for card in _phase_spec(phase).get("cards") or []:
+        if isinstance(card, dict) and str(card.get("key") or "").strip() and str(card.get("title") or "").strip():
+            cards.append({"key": str(card["key"]).strip(), "title": str(card["title"]).strip(),
+                          "who": str(card.get("who") or "").strip()})
+    return cards
+
+
+def _slug(text: str) -> str:
+    ascii_text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
+    return re.sub(r"[^a-z0-9]+", "-", ascii_text.lower()).strip("-")[:40].strip("-") or "projet"
+
+
+def _board_slug_for(project_name: str, phase: int) -> str:
+    return f"{_slug(project_name)}-{PHASE_FOLDERS[phase - 1]}"
+
+
+def _boards() -> set[str]:
+    code, out = _run_hermes(["kanban", "boards", "list", "--json"], CONFIG_TIMEOUT_S)
+    start = out.find("[")
+    try:
+        return {str(b.get("slug")) for b in json.JSONDecoder().raw_decode(out[start:])[0]} if code == 0 and start >= 0 else set()
+    except ValueError:
+        return set()
+
+
+def create_phase_board(root: Path, phase: int) -> str:
+    """The kanban board of *phase* for the project at *root*: one card per task of agents/phases.yaml, no
+    assignee (so no agent runs a card on its own), the phase folder as workspace. Safe to repeat."""
+    slug, name = _board_slug_for(_project_name(root), phase), _phase_name(phase)
+    if slug not in _boards():
+        code, out = _run_hermes(["kanban", "boards", "create", slug, "--name", f"{_project_name(root)} · {phase} · {name}",
+                                 "--description", f"Projet UQAC {_project_name(root)} : phase {phase} · {name} (LGGRI)",
+                                 "--default-workdir", str(root / PHASE_FOLDERS[phase - 1])], CONFIG_TIMEOUT_S)
+        if code != 0:
+            return f"✗ Kanban board « {slug} » not created (exit {code}):\n{_tail(out, 4)}"
+    failed = []
+    for card in _phase_cards(phase):
+        body = f"Responsable : {card['who'] or 'à préciser'}\nPhase {phase} · {name}\nProjet : {root}\nCarte : {card['key']}"
+        code, out = _run_hermes(["kanban", "--board", slug, "create", card["title"], "--body", body,
+                                 "--idempotency-key", f"{slug}:{card['key']}", "--created-by", "uqac"], CONFIG_TIMEOUT_S)
+        if code != 0:
+            failed.append(card["key"])
+    cards = len(_phase_cards(phase))
+    return (f"✓ Kanban board « {slug} » for phase {phase} · {name}: {cards - len(failed)} card(s)"
+            + (f"; not created: {', '.join(failed)}" if failed else "") + ".")
+
+
+def complete_card(root: Path, phase: int, key: str, summary: str = "") -> str:
+    """Move the card *key* of the phase's board to Done."""
+    slug = _board_slug_for(_project_name(root), phase)
+    title = next((c["title"] for c in _phase_cards(phase) if c["key"] == key), None)
+    if title is None:
+        return f"✗ Phase {phase} has no card « {key} ». Its cards: {', '.join(c['key'] for c in _phase_cards(phase))}."
+    code, out = _run_hermes(["kanban", "--board", slug, "list", "--json"], CONFIG_TIMEOUT_S)
+    start = out.find("[")
+    try:
+        tasks = json.JSONDecoder().raw_decode(out[start:])[0] if code == 0 and start >= 0 else []
+    except ValueError:
+        tasks = []
+    task = next((t for t in tasks if t.get("title") == title and t.get("status") != "archived"), None)
+    if task is None:
+        return f"✗ No card « {title} » on the board « {slug} »."
+    if task.get("status") == "done":
+        return f"✓ « {title} » was already done."
+    code, out = _run_hermes(["kanban", "--board", slug, "complete", str(task["id"]),
+                             "--result", summary or "Terminé"], CONFIG_TIMEOUT_S)
+    return f"✓ « {title} » is done." if code == 0 else f"✗ Could not complete « {title} » (exit {code}):\n{_tail(out, 4)}"
+
+
+def _project_name(root: Path) -> str:
+    """The project name: the « # » title of its AGENTS.md, else the folder name."""
+    try:
+        first = (root / "AGENTS.md").read_text(encoding="utf-8").splitlines()[0]
+    except (OSError, IndexError):
+        first = ""
+    return first[2:].strip() if first.startswith("# ") else root.name
+
+
+def _uqac_root(path: str) -> Path | None:
+    root = Path(os.path.expandvars(str(path or "").strip().strip('"'))).expanduser()
+    try:
+        text = (root / "AGENTS.md").read_text(encoding="utf-8")
+    except OSError:
+        return None
+    return root if root.is_absolute() and "Type : UQAC" in text else None
+
+
+def start_phase(root: Path, phase: int) -> str:
+    """Move the project to *phase*: « Phase courante » and « Tableau kanban » in AGENTS.md, and its board."""
+    path = root / "AGENTS.md"
+    text = path.read_text(encoding="utf-8")
+    current = f"Phase courante : {phase} · {_phase_name(phase)}"
+    board = f"Tableau kanban : {_board_slug_for(_project_name(root), phase)}"
+    text = re.sub(r"(?m)^Phase courante : .*$", current, text, count=1)
+    text = (re.sub(r"(?m)^Tableau kanban : .*$", board, text, count=1) if re.search(r"(?m)^Tableau kanban : ", text)
+            else text.replace(current, f"{current}\n{board}", 1))
+    path.write_text(text, encoding="utf-8")
+    return f"✓ AGENTS.md: {current}.\n" + create_phase_board(root, phase)
+
+
 def project_tool(args: dict | None = None, **_: Any) -> str:
-    """The ``uqac_project`` tool: ``create`` makes the project folder the user named, in the folder they gave."""
+    """The ``uqac_project`` tool. ``create``: the project folder the user named, in the folder they gave, and
+    the board of phase 1. ``start_phase``: move a project to a phase and create its board. ``card_done``:
+    move a card of a phase's board to Done."""
     args = args or {}
-    if str(args.get("action") or "create").lower() != "create":
-        return "Unknown action. Use « create »."
-    return create_project(str(args.get("name") or ""), str(args.get("parent") or ""))
+    action = str(args.get("action") or "create").lower()
+    if action == "create":
+        return create_project(str(args.get("name") or ""), str(args.get("parent") or ""))
+    if action not in ("start_phase", "card_done"):
+        return "Unknown action. Use « create », « start_phase » or « card_done »."
+    root = _uqac_root(str(args.get("project") or ""))
+    if root is None:
+        return "✗ « project » must be the full path of a UQAC project folder (its AGENTS.md has « Type : UQAC »)."
+    try:
+        phase = int(args.get("phase"))
+    except (TypeError, ValueError):
+        phase = 0
+    if not 1 <= phase <= len(PHASE_FOLDERS):
+        return f"✗ « phase » must be a number from 1 to {len(PHASE_FOLDERS)}."
+    if action == "start_phase":
+        return start_phase(root, phase)
+    return complete_card(root, phase, str(args.get("card") or "").strip(), str(args.get("summary") or "").strip())
 
 
 PROJECT_TOOL_SCHEMA = {
     "name": PROJECT_TOOL,
-    "description": ("UQAC project, started by /uqac newProject. action « create »: create the project folder "
+    "description": ("UQAC project. action « create » (from /uqac newProject): create the project folder "
                     "<parent>/<name>/ with AGENTS.md (Type : UQAC), 0Commun/correspondance and one folder per LGGRI "
-                    "phase, and register it in Projects Hub. Use only the name and the folder the user gave."),
+                    "phase, register it in Projects Hub and create the kanban board of phase 1; use only the name "
+                    "and the folder the user gave. action « start_phase »: when a phase is approved, move the "
+                    "project to the next phase (AGENTS.md) and create that phase's kanban board. action « card_done »: "
+                    "move a card of a phase's board to Done when its task is finished."),
     "parameters": {
         "type": "object",
         "properties": {
-            "action": {"type": "string", "enum": ["create"]},
-            "name": {"type": "string", "description": "The project name the user gave."},
-            "parent": {"type": "string", "description": "Full path of the existing folder the user chose."},
+            "action": {"type": "string", "enum": ["create", "start_phase", "card_done"]},
+            "name": {"type": "string", "description": "create: the project name the user gave."},
+            "parent": {"type": "string", "description": "create: full path of the existing folder the user chose."},
+            "project": {"type": "string", "description": "start_phase, card_done: full path of the project folder."},
+            "phase": {"type": "integer", "description": "start_phase, card_done: the phase number, 1 to 6."},
+            "card": {"type": "string", "description": "card_done: the card's key (agents/phases.yaml), e.g. « redaction »."},
+            "summary": {"type": "string", "description": "card_done: one line on what was done."},
         },
-        "required": ["action", "name", "parent"],
+        "required": ["action"],
     },
 }
 
