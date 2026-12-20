@@ -27,15 +27,26 @@ The plugin SHALL register the terminal command `hermes uqac` with the subcommand
 - **THEN** the command asks a y/N question for each pending item and installs only the items answered yes
 
 ### Requirement: Plugin update
-`/uqac update` and `hermes uqac update` SHALL update this plugin from its GitHub repository in every agent that has it. For each such agent, the command SHALL check with `hermes -p <agent> plugins check-updates --json`. It SHALL run `hermes -p <agent> plugins update uqac-project-management` only when that check reports an update. It SHALL NOT change any agent, chat or setting, nor pass `--force` or `--yes` (Hermes refuses `--yes` with a plugin name). In a chat, the command SHALL start an agent reply that calls `uqac_setup` with `{"action": "update"}`, so the update is not cut off by the command time limit. When anything was updated, the reply SHALL tell the user to restart Hermes Desktop, then type `/uqac init` to update the bundled agents.
+`/uqac update` and `hermes uqac update` SHALL update this plugin from its GitHub repository in every agent that has it. For each such agent, the command SHALL check with `hermes -p <agent> plugins check-updates --json`. It SHALL run `hermes -p <agent> plugins update uqac-project-management` only when that check reports an update. It SHALL NOT change any agent, chat or setting, nor pass `--force` or `--yes` (Hermes refuses `--yes` with a plugin name). In a chat, the command SHALL start an agent reply that calls `uqac_setup` with `{"action": "update"}`, so the update is not cut off by the command time limit. It SHALL then update the installed bundled agents in a new process (`hermes -p <agent> uqac update-agents`), so the new plugin code and files are used. When anything was updated, the reply SHALL tell the user to restart Hermes Desktop.
 
 #### Scenario: A new commit on GitHub
 - **WHEN** the user types `/uqac update` and the repository has a newer commit than an agent's copy of the plugin
-- **THEN** that agent's copy is updated, the reply shows the old and new commits, and it asks for a restart followed by `/uqac init`
+- **THEN** that agent's copy is updated, the reply shows the old and new commits, the bundled agents are updated, and it asks for a restart
 
 #### Scenario: Already up to date
 - **WHEN** every agent's copy matches the repository
 - **THEN** nothing is updated and each agent is reported as up to date
+
+### Requirement: Automatic agent update
+The plugin SHALL register an idle task, `agent-update` (every hour at most, no minimum idle time, first run at once), that updates each installed bundled agent whose version is older than the version shipped in that copy of the plugin, the way `/uqac init` updates it (model, chats and settings kept). It SHALL NOT install an agent that is not installed, nor take an agent back to an older version. Only one agent update SHALL run at a time on the computer (a lock file in the Hermes root, ignored after 30 minutes).
+
+#### Scenario: Plugin auto-updated
+- **WHEN** Hermes's plugin auto-update has installed a plugin version that ships `uqac` 0.0.5 and the installed `uqac` agent is 0.0.3
+- **THEN** within the hour the `uqac` agent is updated to 0.0.5, without a command
+
+#### Scenario: Older plugin copy
+- **WHEN** an agent's copy of the plugin ships an older `uqac` version than the one installed
+- **THEN** the task changes nothing
 
 ### Requirement: Status report
 `/uqac status` and `hermes uqac status` SHALL list:

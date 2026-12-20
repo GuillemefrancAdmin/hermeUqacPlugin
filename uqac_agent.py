@@ -11,6 +11,8 @@ to install each plugin from, come from ``agents/requirements.yaml``.
 from __future__ import annotations
 
 import os
+import re
+import time
 from datetime import datetime
 import contextvars
 import json
@@ -49,7 +51,7 @@ USAGE = (
     "                       An agent is installed with this agent's model, provider and key; a plugin is\n"
     "                       installed, or turned on, in every agent that lacks it.\n"
     "  update               Update the UQAC plugin from its GitHub repository, in every agent that has it.\n"
-    "                       Then restart Hermes Desktop and type /uqac init to update the uqac agent.\n"
+    "                       It then updates the uqac agent (also done automatically, within the hour).\n"
     "  newProject           Start a UQAC project, in a chat with a UQAC agent: the agent asks its name and\n"
     "                       folder, creates it (one folder per phase), then writes the fiche d'initiative.\n"
     "  status               The state of the UQAC plugins in every agent.\n"
@@ -1083,10 +1085,72 @@ def update_plugin() -> str:
         lines.append(f"✓ {agent.label}: updated {current} → {latest} (version {version or '?'}).")
         updated = True
         _report(lines[-1])
+    # The agents ship inside the plugin: bring them up to the version just downloaded. A new process runs
+    # it, so the new plugin code and files are the ones used.
+    _step("Updating the UQAC agents to the version shipped in the plugin…")
+    code, out = _run_hermes(["-p", agents[0].name, "uqac", "update-agents"], INSTALL_TIMEOUT_S)
+    kept = [ln for ln in out.splitlines() if ln[:1] in ("✓", "✗", "–") or ln.startswith("Every")]
+    lines.extend(kept if code == 0 and kept else
+                 [f"✗ Could not update the UQAC agents (exit {code}):\n{_tail(out, 6)}"] if code != 0 else [])
     if updated:
-        lines.append("\nRestart Hermes Desktop to load the new version (/uqac init restart), then type /uqac init: "
-                     "it updates the uqac agent when its version changed.")
+        lines.append("\nRestart Hermes Desktop to load the new version (/uqac init restart).")
     return "\n".join(lines)
+
+
+# --- Automatic agent update -------------------------------------------------------------------------
+
+AGENT_UPDATE_TASK = "agent-update"  # idle task: the gateway runs it at most once an hour
+_UPDATE_LOCK = "uqac-agent-update.lock"
+_UPDATE_LOCK_STALE_S = 30 * 60
+
+
+def _version_key(version: str) -> tuple[int, ...]:
+    return tuple(int(n) for n in re.findall(r"\d+", str(version or "")))
+
+
+def _agent_behind(agent: Agent) -> bool:
+    """Installed, and older than the version shipped in this copy of the plugin. Never true for a newer
+    agent: an older copy of the plugin (in another agent) must not take it back."""
+    bundled = str(_read_yaml(agent.source / "distribution.yaml").get("version") or "")
+    return agent.installed and bool(bundled) and _version_key(agent.version) < _version_key(bundled)
+
+
+@contextmanager
+def _update_lock() -> Iterator[bool]:
+    """One agent update at a time on this computer: every agent's copy of the plugin runs the task."""
+    path = _root_home() / _UPDATE_LOCK
+    try:
+        if path.exists() and time.time() - path.stat().st_mtime > _UPDATE_LOCK_STALE_S:
+            path.unlink()
+        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+    except OSError:
+        yield False
+        return
+    try:
+        os.close(fd)
+        yield True
+    finally:
+        try:
+            path.unlink()
+        except OSError:
+            pass
+
+
+def update_agents() -> str:
+    """Bring every installed bundled agent up to the version shipped in this plugin, keeping its model,
+    chats and settings. Never installs an agent that is not there, never goes back to an older version."""
+    behind = [a for a in bundled_agents() if _agent_behind(a)]
+    if not behind:
+        return "Every UQAC agent is up to date."
+    with _update_lock() as locked:
+        if not locked:
+            return "– Another UQAC agent update is running."
+        return "\n".join(_install_agent(a) for a in bundled_agents() if _agent_behind(a))
+
+
+def agent_update_task(_run: Any = None) -> str:
+    """The idle task: after Hermes updated this plugin (plugin auto-update), update the agents too."""
+    return update_agents()
 
 
 def update(ctx=None, session_key: str = "") -> str:
@@ -1254,6 +1318,8 @@ def run(raw_args: str, *, session_key: str = "", ctx=None) -> str:
         return new_project(ctx, session_key)
     if action == "update":
         return update(ctx, session_key)
+    if action == "update-agents":
+        return update_agents()
     if action == "status":
         return status()
     return USAGE
@@ -1277,6 +1343,7 @@ def setup_cli(subparser) -> None:
     p = subs.add_parser("init", help="Install the UQAC agents and plugins: asks before each one")
     p.add_argument("words", nargs="*", default=[], help="numbers or names to approve, or `all` (no prompt)")
     subs.add_parser("update", help="Update the UQAC plugin from its GitHub repository, in every agent")
+    subs.add_parser("update-agents", help="Update the installed UQAC agents to the version shipped in the plugin")
     subs.add_parser("status", help="The state of the UQAC plugins in every agent")
     subparser.set_defaults(func=cli_command)
 

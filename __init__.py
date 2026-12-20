@@ -35,6 +35,15 @@ def register(ctx) -> None:
         handler=uqac_agent.project_tool,
         description=uqac_agent.PROJECT_TOOL_SCHEMA["description"],
     )
+    # After Hermes updates this plugin (plugin auto-update), the agents it ships are updated too: an idle
+    # task, at most once an hour. It only updates an installed agent to a newer version.
+    register_idle_task = getattr(ctx, "register_idle_task", None)
+    if register_idle_task is not None:
+        try:
+            register_idle_task(uqac_agent.AGENT_UPDATE_TASK, uqac_agent.agent_update_task,
+                               interval_hours=1, min_idle_hours=0, first_run="immediate")
+        except Exception:
+            uqac_agent.log.warning("uqac: could not register the agent update task", exc_info=True)
     ctx.register_cli_command(
         name="uqac",
         help="Install the UQAC agents and plugins, each with your approval",
