@@ -587,9 +587,7 @@ def _desktop_halves() -> list[str]:
     the app runs: `/uqac init restart` closes the app, turns them on, and starts it again."""
     root = _root_home()
     ids = []
-    for name in all_required_plugins():
-        if name == PLUGIN_NAME:
-            continue
+    for name in all_required_plugins():  # this plugin too: its « UQAC » page (desktop/plugin.js)
         source = next((f for f in (root / "plugins" / name / "desktop" / "plugin.js",
                                    root / "desktop-plugins" / name / "plugin.js") if f.is_file()), None)
         if source is not None:

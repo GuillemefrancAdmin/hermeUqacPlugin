@@ -54,6 +54,7 @@ Every UQAC command is under `/uqac`. Each runs only when you type it.
 - `dashboard/manifest.json` — dashboard manifest (API-only, hidden tab; no desktop page yet).
 - `dashboard/plugin_api.py` — FastAPI router with the routes above.
 - `__init__.py`, `uqac_agent.py` — the `/uqac` commands and the `uqac_setup` tool.
+- [`desktop/plugin.js`](desktop/plugin.js) — the **UQAC** page of Hermes Desktop (sidebar, `/uqac`): the UQAC projects, each with one tab per LGGRI phase showing its status (done, current, upcoming) and the cards of its kanban board. To show more in every phase tab, add a component to `PHASE_SECTIONS`. Like other plugins' panes, it is off until `/uqac init restart` turns it on.
 - `agents/<name>/` — one Hermes agent distribution per folder (`distribution.yaml`, `SOUL.md`, `config.yaml`). Today: [`agents/uqac/`](agents/uqac/). `/uqac init` installs them from here, so the plugin and its agents always update together.
 - [`agents/phases.yaml`](agents/phases.yaml) — the LGGRI phases: each one's name and the cards of its kanban board. Edit it to change a phase's cards.
 - [`agents/requirements.yaml`](agents/requirements.yaml) — the plugins and skills `/uqac init` installs for each agent, and where to install each plugin from. Edit this file to add or remove one.

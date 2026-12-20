@@ -4,6 +4,7 @@ Mounted by Hermes at /api/plugins/uqac-project-management.
 
 Routes:
 - GET /projects — projects flagged « Type : UQAC », each with its Cadrage summary.
+- GET /workspace/{id}/phases — the six LGGRI phases: name, status and kanban cards (the UQAC page's tabs).
 - GET /workspace/{id}/cadrage — latest Cadrage questions file, questions with lettered choices,
   saved answers, clarity report over the fixed points.
 - POST /workspace/{id}/cadrage/answer — one answer (letter choice or free text), with input checks.
@@ -266,8 +267,9 @@ def list_uqac_projects():
         if not _is_uqac(proj):
             continue
         root = _project_root(proj)
-        summary: dict[str, Any] = {"id": proj.get("id"), "slug": proj.get("slug"),
-                                   "folder": str(root) if root else None}
+        summary: dict[str, Any] = {"id": proj.get("id"), "slug": proj.get("slug"), "name": proj.get("name"),
+                                   "folder": str(root) if root else None,
+                                   "phase": _current_phase(root) if root else 0}
         if root:
             files = _cq_find_files(root)
             summary["questions_files"] = [
@@ -285,6 +287,78 @@ def list_uqac_projects():
                 summary["answered"] = _cq_clarity(parsed, answers)["answered"]
         out.append(summary)
     return {"projects": out}
+
+
+# --- LGGRI phases: the UQAC page's tabs ------------------------------------------------------------
+
+def _uqac_agent():
+    """The plugin's uqac_agent module (phase names, cards and board slugs live there)."""
+    import importlib.util
+    import sys
+    name = "uqac_project_management_agent"
+    if name not in sys.modules:
+        spec = importlib.util.spec_from_file_location(name, Path(__file__).resolve().parent.parent / "uqac_agent.py")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        spec.loader.exec_module(module)
+    return sys.modules[name]
+
+
+def _current_phase(root: Path) -> int:
+    try:
+        text = (root / "AGENTS.md").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return 0
+    m = re.search(r"(?m)^Phase courante\s*:\s*(\d+)", text)
+    return int(m.group(1)) if m else 0
+
+
+def _board_cards(slug: str) -> list[dict[str, Any]] | None:
+    """The cards of a kanban board, or None when the board does not exist (never creates one)."""
+    try:
+        from hermes_constants import get_default_hermes_root
+        from hermes_cli import kanban_db as kdb
+        from hermes_cli import kanban_db_connect as kdbc
+    except Exception:
+        return None
+    if not (Path(get_default_hermes_root()) / "kanban" / "boards" / slug / "kanban.db").is_file():
+        return None
+    try:
+        with kdbc.connect_closing(board=slug) as conn:
+            tasks = kdb.list_tasks(conn, limit=500, order_by="created-asc")
+    except Exception:
+        return None
+    return [{"id": t.id, "title": t.title, "status": t.status} for t in tasks]
+
+
+@router.get("/workspace/{project_id}/phases")
+def get_phases(project_id: str):
+    """The six LGGRI phases of a UQAC project: name, status (done, current, upcoming) and kanban cards.
+    Each phase is a tab of the UQAC page; more can be added to it later."""
+    proj = _get_project(project_id)
+    if not proj:
+        return JSONResponse({"error": {"code": "not_found", "message": "Project not found"}}, status_code=404)
+    root = _project_root(proj)
+    if not root or not _is_uqac(proj):
+        return JSONResponse({"error": {"code": "not_uqac", "message": "Not a UQAC project"}}, status_code=400)
+    ua = _uqac_agent()
+    current = _current_phase(root)
+    name = ua._project_name(root)
+    phases = []
+    for number, folder in enumerate(ua.PHASE_FOLDERS, 1):
+        slug = ua._board_slug_for(name, number)
+        cards = _board_cards(slug)
+        phases.append({
+            "number": number,
+            "folder": folder,
+            "name": ua._phase_name(number),
+            "status": "done" if number < current else "current" if number == current else "upcoming",
+            "board": slug,
+            "board_exists": cards is not None,
+            "cards": cards or [],
+            "planned_cards": [c["title"] for c in ua._phase_cards(number)],
+        })
+    return {"project": {"id": proj.get("id"), "name": name, "folder": str(root)}, "current": current, "phases": phases}
 
 
 @router.get("/workspace/{project_id}/cadrage")

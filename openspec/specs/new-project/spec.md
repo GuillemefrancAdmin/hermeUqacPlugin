@@ -53,3 +53,10 @@ At the start of each LGGRI phase, the plugin SHALL create a Hermes kanban board 
 #### Scenario: Fiche d'initiative approved
 - **WHEN** the user approves the fiche d'initiative
 - **THEN** the card `approbation` of phase 1 is done, `AGENTS.md` shows « Phase courante : 2 · Dossier d'opportunité », and the board `<project>-2-dossier-opportunite` exists with the six cards of phase 2
+
+### Requirement: UQAC page with one tab per phase
+The plugin SHALL add a « UQAC » page to the Hermes Desktop sidebar (`desktop/plugin.js`, route `/uqac`). It SHALL list the UQAC projects; a project SHALL open on one tab per LGGRI phase, the current phase first. Each tab SHALL show the phase's status (done, current or upcoming, from « Phase courante » in `AGENTS.md`) and the cards of its kanban board with their status. A phase whose board does not exist yet SHALL say how many cards it will get. The data SHALL come from `GET /workspace/{id}/phases`, which SHALL never create a board. New content SHALL be addable to every tab as one more section, without changing the tabs.
+
+#### Scenario: Project in phase 1
+- **WHEN** the user opens the UQAC page on a project in phase 1
+- **THEN** the tab « 1 · Fiche d'initiative » is selected, marked current, with the cards of its board; the tabs 2 to 6 are marked upcoming
