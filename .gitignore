@@ -1,2 +1,5 @@
 __pycache__/
 *.pyc
+
+# Reference documents: personal and internal files, never published (public repo)
+referencedocument/
