@@ -9,6 +9,9 @@
 #     - <toolset>          for example kanban: the standard Hermes kanban tools (`hermes tools enable kanban`)
 #   skills:                downloaded into this agent from the Hermes skills hub when the user approves it
 #     - <hub identifier>   for example official/software-development/grill-me
+#   skill_backup:          optional: a Hermes cron job of this agent (set up with the user's approval) that copies
+#     repo: <owner/name>   its skills to this shared GitHub repository, in the folder <GitHub login>/<agent>/,
+#     schedule: <cron>     on this schedule. It uses the GitHub CLI (gh) of the computer, signed in as the user.
 #
 # The UQAC plugin itself (uqac-project-management) is always installed first, even if it is not listed.
 
@@ -23,3 +26,6 @@ uqac:
     - kanban
   skills:
     - official/software-development/grill-me
+  skill_backup:
+    repo: GuillemefrancAdmin/hermes-uqac-skills
+    schedule: "0 18 * * *"  # every day at 6 pm

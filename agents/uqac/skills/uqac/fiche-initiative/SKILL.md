@@ -1,7 +1,7 @@
 ---
 name: fiche-initiative
 description: "Rédiger la nouvelle version de la fiche d'initiative d'un projet UQAC (formulaire FO-STI-001), en document Word, à partir des documents de référence de l'usager, d'une idée ou d'une fiche existante, après des rondes grill-me."
-version: 0.9.0
+version: 0.9.1
 author: "GuillemefrancAdmin"
 license: MIT
 platforms: [linux, macos, windows]
@@ -307,7 +307,9 @@ l'outil `uqac_project`, qui remplit le gabarit.
    Un texte de plusieurs paragraphes : sépare-les par un saut de ligne. **benefices** et **parties_prenantes** sont
    des listes, un élément par bénéfice ou par service.
 4. **historique** : pour une fiche existante, garde ses lignes et ajoute la tienne ; pour une idée, une seule
-   ligne : `{"acteur": "agent uqac", "action": "Rédaction de la version V<n> par l'agent uqac", "date": <JJ/MM/AAAA>}`.
+   ligne : `{"version": "V<n>", "acteur": "agent uqac", "action": "Rédaction de la version V<n> par l'agent uqac",
+   "date": <JJ/MM/AAAA>}`. Chaque ligne a sa colonne **version** : celle de la fiche produite par cette action ;
+   une ligne reprise du système de la STI sans version garde une version vide (« — » dans la fiche).
 5. **obligation_legale** : « Non », ou « Oui — <loi ou règlement> ».
 
 ## 4. Enregistrer (document Word)
@@ -431,7 +433,7 @@ Enregistre la question et la décision de l'usager dans le fichier du thème **5
 7. Rédige la version suivante avec `write_fiche` : tous les champs, révisés selon les décisions ; un
    commentaire « Ne pas intégrer » ne change rien ; « À préciser » laisse ou met « À préciser ». Le texte des
    commentaires n'est pas recopié dans la fiche. Ajoute à **historique** la ligne « Révision V<n+1> selon les
-   commentaires de <auteur(s)> », avec la date du jour. La version commentée reste telle quelle : c'est la trace
+   commentaires de <auteur(s)> », avec la version « V<n+1> » et la date du jour. La version commentée reste telle quelle : c'est la trace
    de la relecture.
 8. Dans ta réponse, résume en quelques lignes : chaque commentaire, la décision et ce qui a changé. Puis redemande
    l'approbation de la nouvelle version (étape 5 : le lien, le dossier, puis le formulaire).

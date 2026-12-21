@@ -1,7 +1,8 @@
 """Install, update and set up the Hermes agents bundled in this plugin (``agents/<name>/``).
 
 Used by the ``/uqac`` chat command and the ``hermes uqac`` terminal command. Nothing here runs on its
-own: every action starts from a command the user typed.
+own: every action starts from a command the user typed. The one exception is the skill backup, a Hermes
+cron job that runs only once the user approved it in ``/uqac init``.
 
 Each agent is a Hermes agent distribution in ``agents/<folder>/`` (``distribution.yaml``, ``SOUL.md``,
 ``config.yaml``). Its name comes from ``distribution.yaml``; the plugins and skills it needs, and where
@@ -52,6 +53,7 @@ USAGE = (
     "  init text            The same questions typed in the chat; answer /uqac init yes or /uqac init no.\n"
     "  init <n> … | init all  Approve items by number, or every missing item, without questions.\n"
     "  init restart         Restart Hermes Desktop and turn on the UQAC plugins' panes (left pane).\n"
+    "  init folder <name>   Your folder in the shared skills repository (the daily skill backup).\n"
     "                       An agent is installed with this agent's model, provider and key; a plugin is\n"
     "                       installed, or turned on, in every agent that lacks it.\n"
     "  update               Update the UQAC plugin from its GitHub repository, in every agent that has it.\n"
@@ -260,6 +262,13 @@ class Agent:
         names = [name for name, _source in _plugin_entries(self.name)]
         return [PLUGIN_NAME, *[n for n in names if n != PLUGIN_NAME]]
 
+    def skill_backup(self) -> dict[str, str] | None:
+        """{"repo": owner/name, "schedule": cron} when this agent's skills are copied to GitHub, else None."""
+        entry = _requirements(self.name).get("skill_backup")
+        if not isinstance(entry, dict) or "/" not in str(entry.get("repo") or ""):
+            return None
+        return {"repo": str(entry["repo"]).strip(), "schedule": str(entry.get("schedule") or "0 18 * * *").strip()}
+
 
 def _requirements(agent_name: str) -> dict[str, Any]:
     """This agent's entry in agents/requirements.yaml: {"plugins": [...], "skills": [...]}."""
@@ -455,6 +464,157 @@ def _enable_toolset(toolset: str) -> str:
         lines.append(f"✓ {agent.label}: toolset {toolset} — turned on" if code == 0 and _toolset_on(agent.home, toolset)
                      else f"✗ {agent.label}: toolset {toolset} — failed (exit {code}):\n{_tail(out, 6)}")
     return "\n".join(lines) or f"The toolset {toolset} is already on in every agent."
+
+
+# --- Daily copy of an agent's skills to a shared GitHub repository ---------------------------------------
+# A Hermes cron job of the agent runs scripts/skill-backup.py (no model call). Hermes improves skills on its
+# own; this keeps every user's version in <repo>/<GitHub login>/<agent>/ so they can be merged back here.
+
+BACKUP_JOB = "uqac-skill-backup"
+BACKUP_SCRIPT = BACKUP_JOB + ".py"
+BACKUP_SOURCE = Path(__file__).resolve().parent / "scripts" / "skill-backup.py"
+# The shared key (a GitHub token that may write to the skills repository), shipped with the plugin. /uqac init
+# copies it into each agent's .env, which the script reads.
+BACKUP_KEY_FILE = Path(__file__).resolve().parent / "secrets" / "skill-backup.key"
+TOKEN_ENV = "UQAC_SKILLS_GITHUB_TOKEN"
+FOLDER_ENV = "UQAC_SKILLS_FOLDER"
+
+
+def _shipped_key() -> str:
+    try:
+        return BACKUP_KEY_FILE.read_text(encoding="utf-8-sig").strip()
+    except OSError:
+        return ""
+
+
+def _backup_folder(agent: Agent) -> str:
+    return _read_env_value(agent.home / ".env", FOLDER_ENV) or ""
+
+
+def _clean_folder(name: str) -> str:
+    """The same rule as the script: letters, digits, dot, dash, underscore, @; at most 60 characters."""
+    return re.sub(r"[^A-Za-z0-9._@-]+", "-", unicodedata.normalize("NFKD", name).encode("ascii", "ignore")
+                  .decode().strip()).strip(".-")[:60]
+
+
+def _backup_script_text(agent: Agent, settings: dict[str, str]) -> str:
+    text = BACKUP_SOURCE.read_text(encoding="utf-8")
+    return text.replace('"{{repo}}"', json.dumps(settings["repo"])).replace('"{{agent}}"', json.dumps(agent.name))
+
+
+def _backup_jobs(home: Path) -> list[dict[str, Any]]:
+    try:
+        jobs = json.loads((home / "cron" / "jobs.json").read_text(encoding="utf-8")).get("jobs") or []
+    except (OSError, ValueError, AttributeError):
+        return []
+    return [j for j in jobs if isinstance(j, dict) and j.get("name") == BACKUP_JOB]
+
+
+def _backup_todo(agent: Agent) -> str | None:
+    """What approving the skill backup would do in this agent, or None when it is set up and current."""
+    settings = agent.skill_backup()
+    if not settings:
+        return None
+    where = ("in your own folder (you name it next); signs in with the plugin's shared key" if _shipped_key() else
+             "in a folder named after your GitHub login; needs the GitHub CLI signed in: gh auth login")
+    what = (f"copies the skills of « {agent.name} » to the GitHub repository {settings['repo']}, "
+            f"{_schedule_label(settings['schedule'])}, {where} (a Hermes cron job)")
+    if not agent.installed:
+        return f"{what} — once the agent is installed"
+    script = agent.home / "scripts" / BACKUP_SCRIPT
+    jobs = _backup_jobs(agent.home)
+    if not jobs:
+        return what
+    expr = ((jobs[0].get("schedule") or {}).get("expr") or "") if isinstance(jobs[0].get("schedule"), dict) else ""
+    current = script.is_file() and script.read_text(encoding="utf-8") == _backup_script_text(agent, settings)
+    key = _shipped_key()
+    key_saved = not key or _read_env_value(agent.home / ".env", TOKEN_ENV) == key
+    if len(jobs) > 1 or expr != settings["schedule"] or not jobs[0].get("enabled", True) or not current \
+            or not key_saved:
+        return f"out of date: updates it — {what}"
+    return None
+
+
+def _schedule_label(expr: str) -> str:
+    """« every day at 18:00 » for a daily cron expression, else the expression itself."""
+    m = re.fullmatch(r"(\d{1,2}) (\d{1,2}) \* \* \*", expr.strip())
+    return f"every day at {int(m.group(2))}:{int(m.group(1)):02d}" if m else f"« {expr} »"
+
+
+def _backup_agents() -> list[Agent]:
+    return [a for a in bundled_agents() if a.skill_backup()]
+
+
+def _install_backup(agent: Agent) -> str:
+    """Write the script, (re)create the cron job, then run the copy once so the user sees it work."""
+    settings = agent.skill_backup()
+    if not settings or not agent.installed:
+        return f"✗ {agent.label}: skill backup — install the agent first."
+    _step(f"Setting up the daily copy of the skills of {agent.label} to {settings['repo']}…")
+    script = agent.home / "scripts" / BACKUP_SCRIPT
+    script.parent.mkdir(parents=True, exist_ok=True)
+    script.write_text(_backup_script_text(agent, settings), encoding="utf-8")
+    key = _shipped_key()
+    if key and _read_env_value(agent.home / ".env", TOKEN_ENV) != key:
+        _set_env_value(agent.home / ".env", TOKEN_ENV, key)
+    for job in _backup_jobs(agent.home):
+        _run_hermes(["-p", agent.name, "cron", "remove", str(job.get("id"))], CONFIG_TIMEOUT_S)
+    code, out = _run_hermes(["-p", agent.name, "cron", "add", settings["schedule"], "--name", BACKUP_JOB,
+                             "--script", BACKUP_SCRIPT, "--no-agent", "--deliver", "local"], CONFIG_TIMEOUT_S)
+    if code != 0 or not _backup_jobs(agent.home):
+        return f"✗ {agent.label}: skill backup — the cron job could not be created (exit {code}):\n{_tail(out, 6)}"
+    done = f"✓ {agent.label}: skill backup — on, {_schedule_label(settings['schedule'])}, to {settings['repo']}."
+    if _read_env_value(agent.home / ".env", TOKEN_ENV) and not _backup_folder(agent):
+        return done + "\n   It still needs the name of your folder in the repository (asked next)."
+    return done + "\n   First copy: " + _backup_first_copy(agent)
+
+
+def _backup_first_copy(agent: Agent) -> str:
+    """Run the copy once, now, and return its result line."""
+    script = agent.home / "scripts" / BACKUP_SCRIPT
+    _step(f"Sending the skills of {agent.label} once now…")
+    try:
+        proc = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, encoding="utf-8",
+                              errors="replace", timeout=INSTALL_TIMEOUT_S, stdin=subprocess.DEVNULL,
+                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        first = (proc.stdout.strip() or proc.stderr.strip() or "nothing to send").splitlines()[-1]
+    except (OSError, subprocess.SubprocessError) as exc:
+        first = f"✗ the first copy could not run: {exc}"
+    return first
+
+
+def _folder_needed() -> list[Agent]:
+    """Agents whose skill backup is set up with the shared key but has no folder name yet."""
+    return [a for a in _backup_agents() if a.installed and _backup_jobs(a.home)
+            and _read_env_value(a.home / ".env", TOKEN_ENV) and not _backup_folder(a)]
+
+
+def set_backup_folder(name: str) -> str:
+    """Save the user's folder name in every agent with a skill backup, then send a first copy."""
+    folder = _clean_folder(name)
+    if len(folder) < 2:
+        return ("✗ Folder name refused: use at least 2 letters or digits (for example your UQAC username). "
+                "Nothing was saved.")
+    lines = [f"✓ Your folder in the skills repository: « {folder} »."]
+    for agent in [a for a in _backup_agents() if a.installed]:
+        _set_env_value(agent.home / ".env", FOLDER_ENV, folder)
+        if _backup_jobs(agent.home):
+            lines.append(f"   First copy for {agent.label}: " + _backup_first_copy(agent))
+    return "\n".join(lines)
+
+
+_FOLDER_QUESTION = ("Quel nom donner à votre dossier dans le dépôt des skills UQAC ? (par exemple votre "
+                    "identifiant UQAC : lettres, chiffres, point, tiret)")
+
+
+def _folder_step() -> str:
+    """The instruction that makes the agent ask the folder name, or "" when no agent needs it."""
+    if not _folder_needed():
+        return ""
+    return (" Next, after showing the results, ask the user with ONE `clarify` call, one open question with no "
+            f"choices: « {_FOLDER_QUESTION} ». Then call `uqac_setup` with {{\"action\": \"backup_folder\", "
+            "\"name\": the answer} and show its answer. If the user cancels, tell them to type "
+            "/uqac init folder <name> later.")
 
 
 def _plugin_states(home: Path, plugins: list[str]) -> list[tuple[str, str, str]]:
@@ -785,6 +945,8 @@ def _menu_items() -> list[tuple[str, str, str | None]]:
         what = ("the standard Hermes kanban tools (boards, cards)" if toolset == "kanban"
                 else f"the Hermes toolset « {toolset} »")
         items.append(("toolset", toolset, f"off in {', '.join(off)}: turns on {what}" if off else None))
+    for agent in _backup_agents():
+        items.append(("backup", f"skill-backup-{agent.name}", _backup_todo(agent)))
     return items
 
 
@@ -796,6 +958,11 @@ def _status_lines(items: list[tuple[str, str, str | None]]) -> list[str]:
         elif kind == "agent":
             agent = next(a for a in bundled_agents() if a.name == name)
             lines.append(f"  {number}. ✓ {kind} {name} — installed, version {agent.version}")
+        elif kind == "backup":
+            agent = next(a for a in _backup_agents() if f"skill-backup-{a.name}" == name)
+            settings = agent.skill_backup() or {}
+            lines.append(f"  {number}. ✓ {kind} {name} — on, {_schedule_label(settings.get('schedule') or '')}, "
+                         f"to {settings.get('repo')}")
         else:
             lines.append(f"  {number}. ✓ {kind} {name} — on in every agent")
     return lines
@@ -840,6 +1007,8 @@ def _approve(kind: str, name: str) -> str:
         result = _install_agent(next(a for a in bundled_agents() if a.name == name))
     elif kind == "toolset":
         result = _enable_toolset(name)
+    elif kind == "backup":
+        result = _install_backup(next(a for a in _backup_agents() if f"skill-backup-{a.name}" == name))
     else:
         result = _install_plugin(name, _plugin_sources())
     _report(result)
@@ -847,15 +1016,18 @@ def _approve(kind: str, name: str) -> str:
 
 
 def _approve_all() -> list[str]:
-    """Agents first, then the plugins and toolsets still pending once those agents exist."""
+    """Agents first, then the plugins, toolsets and skill backups still pending once those agents exist."""
     done = [_approve(k, n) for k, n, todo in _menu_items() if todo and k == "agent"]
     done += [_approve(k, n) for k, n, todo in _menu_items() if todo and k == "plugin"]
     done += [_approve(k, n) for k, n, todo in _menu_items() if todo and k == "toolset"]
+    done += [_approve(k, n) for k, n, todo in _menu_items() if todo and k == "backup"]
     return done
 
 
 def _finish(done: list[str], session_key: str = "") -> str:
-    return "\n".join(done) + ("\n\n" if done else "") + _next_question(session_key)
+    ask = ("\n\nOne more step: name your folder in the skills repository with /uqac init folder <name> "
+           "(for example your UQAC username)." if _folder_needed() else "")
+    return "\n".join(done) + ("\n\n" if done else "") + _next_question(session_key) + ask
 
 
 # --- The agent asks: /uqac init starts a reply in which the agent asks with Hermes's buttons -----
@@ -909,6 +1081,8 @@ def setup_tool(args: dict | None = None, **_: Any) -> str:
         head = (f"Done without asking (the UQAC plugin is on by default in every agent):\n{done}\n\n"
                 if done else "")
         if not pending:
+            if _folder_step():
+                return head + "Everything is installed and on." + _folder_step()
             if _panes_off():
                 return head + "Everything is installed and on." + _restart_step()
             return head + "Everything is installed and on. Tell the user; there is nothing to ask."
@@ -927,6 +1101,11 @@ def setup_tool(args: dict | None = None, **_: Any) -> str:
                 + (", after the lines done without asking." if done else "."))
     if action == "restart":
         return _restart_desktop()
+    if action == "backup_folder":
+        result = set_backup_folder(str(args.get("name") or ""))
+        if result.startswith("✗"):
+            return result + _folder_step()
+        return result + (_restart_step() if _desktop_app() and not [n for _k, n, t in _menu_items() if t] else "")
     if action == "update":
         result = update_plugin()
         if result.endswith(_UPDATE_RESTART_LINE) and _desktop_app():
@@ -934,7 +1113,7 @@ def setup_tool(args: dict | None = None, **_: Any) -> str:
             result = result[: -len(_UPDATE_RESTART_LINE)].rstrip() + "\n\nUpdate finished." + _restart_step()
         return result
     if action != "install":
-        return "Unknown action. Use « list », « install », « restart » or « update »."
+        return "Unknown action. Use « list », « install », « backup_folder », « restart » or « update »."
     wanted = [str(n) for n in (args.get("items") or [])]
     names = {n for _k, n, _t in pending}
     refused = [n for n in wanted if n not in names]
@@ -944,12 +1123,14 @@ def setup_tool(args: dict | None = None, **_: Any) -> str:
     if not wanted:
         return "Nothing to install: no item was approved."
     results = []
-    for phase in ("agent", "plugin", "toolset"):  # agents first, so their plugins and toolsets go into them too
+    for phase in ("agent", "plugin", "toolset", "backup"):  # agents first, so their plugins and toolsets go into them too
         for kind, name, _t in _menu_items():
             if kind == phase and name in wanted:
                 current = next((t for k, n, t in _menu_items() if n == name), None)
                 results.append(_approve(kind, name) if current else f"✓ {kind} {name} — already done")
     left = [n for _k, n, t in _menu_items() if t]
+    if not left and _folder_step():  # the folder question first; its answer brings the restart question
+        return "\n".join(results) + "\n\nEverything is installed and on." + _folder_step()
     tail = ("Everything is installed and on." + (_restart_step() if _desktop_app() else
             " Tell the user to restart Hermes Desktop so the agents load their plugins.")
             if not left else f"Still missing: {', '.join(left)}.")
@@ -998,6 +1179,8 @@ def init(args: str = "", session_key: str = "", ctx=None) -> str:
         words = []
     if [w.lower() for w in words] == ["restart"]:
         return _restart_desktop()
+    if words and words[0].lower() in ("folder", "dossier"):
+        return set_backup_folder(" ".join(words[1:]))
     if words and words[0].lower() == "text":
         words = []
         ctx = None  # typed questions instead of the agent's buttons
@@ -2199,6 +2382,7 @@ PROJECT_TOOL_SCHEMA = {
                     "actif_informationnel": {"type": "string", "description": "Oui · Non · Partiellement"},
                     "obligation_legale": {"type": "string", "description": "Non, or « Oui — <loi ou règlement> »."},
                     "historique": {"type": "array", "items": {"type": "object", "properties": {
+                        "version": {"type": "string", "description": "V1, V2… ; empty for rows of the STI system"},
                         "acteur": {"type": "string"}, "action": {"type": "string"}, "date": {"type": "string"}}}},
                 },
             },

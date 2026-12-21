@@ -54,6 +54,22 @@ All commands are under `/uqac`:
 
 `kanban`: the standard Hermes kanban tools, off by default in Hermes. `/uqac init` asks to turn it on in every agent (`hermes -p <agent> tools enable kanban`). The phase boards are standard Hermes kanban boards.
 
+## Skill backup
+
+Hermes improves the agent's skills on its own while it works (for example `fiche-initiative/references/`).
+`/uqac init` asks to set up a Hermes cron job of the `uqac` agent that copies its `skills/` folder, every day at
+18:00, to the private GitHub repository `GuillemefrancAdmin/hermes-uqac-skills`, in the folder
+`<your folder>/uqac/`. It sends nothing when no skill changed.
+
+Access: the plugin ships a shared key, `secrets/skill-backup.key` (a fine-grained GitHub token with write access
+to that one repository only). `/uqac init` copies it into the agent's `.env` as `UQAC_SKILLS_GITHUB_TOKEN`, then
+asks the user for a folder name, saved as `UQAC_SKILLS_FOLDER` (or type `/uqac init folder <name>`). git gets
+the key through environment variables only: it is never on a command line nor in the clone's `.git/config`.
+Without the key file, the job falls back to the GitHub CLI signed in on the computer (`gh auth login`) and to the
+GitHub login as folder name. The
+repository and schedule are in [`../requirements.yaml`](../requirements.yaml) (`skill_backup`); the script is
+[`../../scripts/skill-backup.py`](../../scripts/skill-backup.py). See the job with `hermes -p uqac cron list`.
+
 ## Required skills
 
 `grill-me` (official Hermes skill, `official/software-development/grill-me`): the agent asks its questions with it. Listed in [`../requirements.yaml`](../requirements.yaml); `/uqac init` downloads it from the Hermes skills hub when you approve this agent.

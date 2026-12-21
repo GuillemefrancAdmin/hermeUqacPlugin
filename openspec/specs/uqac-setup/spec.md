@@ -16,17 +16,36 @@ Installing or updating agents and plugins SHALL happen only through `/uqac init`
 `/uqac init` SHALL compute the pending items in a fixed order:
 1. Each bundled agent that is not installed, is out of date, or is linked to another source.
 2. Each required plugin that is missing or disabled in at least one existing Hermes agent, including the default agent.
+3. Each required toolset that is off in at least one existing Hermes agent.
+4. Each skill backup (`skill_backup` in `agents/requirements.yaml`) that is not set up, or out of date, in its agent.
 
 The required plugins are the plugins listed for each bundled agent in `agents/requirements.yaml`. The UQAC plugin is never a question: it is on by default (see below).
 
 #### Scenario: Fresh machine
 - **WHEN** no UQAC agent is installed and none of the required plugins is present
-- **THEN** the items are the `uqac` agent followed by `memory-wiki`, `sourcebook` and the `kanban` toolset (the standard Hermes kanban tools, turned on in every agent with `hermes tools enable kanban`): 4 questions in all
+- **THEN** the items are the `uqac` agent followed by `memory-wiki`, `sourcebook` and the `kanban` toolset (the standard Hermes kanban tools, turned on in every agent with `hermes tools enable kanban`), then the `uqac` skill backup: 5 questions in all
 
 #### Scenario: Plugins of an agent not installed yet
 - **WHEN** a bundled agent is not installed yet
 - **THEN** each plugin it needs is listed as missing in that agent "(once installed)"
 - **AND** the UQAC plugin is not listed
+
+### Requirement: Daily copy of the agent's skills to GitHub
+When the user approves the skill backup item, `/uqac init` SHALL write `scripts/uqac-skill-backup.py` into the agent's home and create a Hermes cron job `uqac-skill-backup` in that agent (`--no-agent`, on the schedule of `agents/requirements.yaml`), then run the copy once and show its result. Each run copies the agent's `skills/` folder (without Hermes's dot files) into `<folder>/<agent>/` of the shared repository, commits and pushes only when something changed, and prints nothing then.
+
+When the plugin ships the shared key `secrets/skill-backup.key`, `/uqac init` SHALL copy it into the agent's `.env` (`UQAC_SKILLS_GITHUB_TOKEN`) and, after the install results, ask the user one open question for the folder name, saved as `UQAC_SKILLS_FOLDER` through `uqac_setup` `backup_folder` (typed flow: `/uqac init folder <name>`). The key SHALL never appear on a command line, in an error line or in the clone's git config. Without the key file, the job uses the GitHub CLI signed in on the computer and the GitHub login as folder; when the repository does not exist and belongs to that login, it is created private.
+
+#### Scenario: Shared key, folder not named yet
+- **WHEN** the user approves the skill backup and a key is shipped
+- **THEN** no copy is sent until the user names the folder, and the agent asks for it right after the install results
+
+#### Scenario: Nothing changed
+- **WHEN** the job runs and no skill changed since the last copy
+- **THEN** nothing is committed and the job output is empty
+
+#### Scenario: Key refused
+- **WHEN** the shared key has expired or lost write access
+- **THEN** the job output says the key was refused by GitHub, without showing the key
 
 ### Requirement: The UQAC plugin is on by default in every agent
 `/uqac init` SHALL install or turn on the UQAC plugin in every existing Hermes agent where it is missing or off, including the default agent, without a question: the user chose it by installing it. In the agent flow, this happens when the `uqac_setup` tool lists the items, and the results come before the questions. In the typed and terminal flows, it happens when the round starts. A freshly installed bundled agent gets the plugin too.

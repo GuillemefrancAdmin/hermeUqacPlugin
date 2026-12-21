@@ -10,7 +10,8 @@ each one points at, and the tracked changes; the agent writes the next version f
 ``fill`` copies the template and replaces the placeholders with the agent's answers:
 
 - a text with line breaks becomes one paragraph per line; a list becomes one bullet (« • ») per item;
-- the table row holding ``{{historique.acteur}}`` is repeated for each entry of ``historique``;
+- the table row holding ``{{historique.acteur}}`` is repeated for each entry of ``historique`` (columns
+  Version, Acteur, Action, Date; a row without a version shows « — »);
 - a missing or empty field becomes « À préciser ».
 
 A paragraph that holds a placeholder is rebuilt with the formatting of the run where the placeholder
@@ -35,7 +36,7 @@ FIELDS = (
     "situation_actuelle", "difficultes", "situation_souhaitee", "benefices", "parties_prenantes",
     "cartographie", "actif_informationnel", "obligation_legale",
 )
-HISTORY_FIELDS = ("acteur", "action", "date")
+HISTORY_FIELDS = ("version", "acteur", "action", "date")
 
 NAVY, INK, TEXT, PALE, VALUE_INK, GREY = "2C3E6B", "111111", "333333", "EEF2F7", "1A3060", "888888"
 
@@ -103,7 +104,7 @@ def _document_xml() -> str:
     two = [3400, 6800]
     three = [3400, 3600, 3200]
     q = [7200, 3000]
-    hist = [3400, 4600, 2200]
+    hist = [1200, 2800, 4200, 2000]
     body = [
         _p("Fiche d'initiative", style="Title", para_shade=PALE),
         _p("{{date}}", color=NAVY, size=20, para_shade=PALE, after=300),
@@ -154,9 +155,9 @@ def _document_xml() -> str:
         ]),
         _p("Historique du flux", style="Heading1"),
         _table(hist, [
-            _header_row(["Acteur", "Action", "Date"], hist),
-            _row([_cell(_value("{{historique.acteur}}"), hist[0]), _cell(_value("{{historique.action}}"), hist[1]),
-                  _cell(_value("{{historique.date}}"), hist[2])]),
+            _header_row(["Version", "Acteur", "Action", "Date"], hist),
+            _row([_cell(_value("{{historique.version}}"), hist[0]), _cell(_value("{{historique.acteur}}"), hist[1]),
+                  _cell(_value("{{historique.action}}"), hist[2]), _cell(_value("{{historique.date}}"), hist[3])]),
         ]),
         _p(after=0),
     ]
@@ -326,6 +327,7 @@ def _history_rows(row: str, entries: Any) -> str:
     for entry in entries:
         entry = entry if isinstance(entry, dict) else {"action": str(entry)}
         values = {f"historique.{k}": entry.get(k) for k in HISTORY_FIELDS}
+        values["historique.version"] = entry.get("version") or "—"  # rows from the STI system have no version
         out.append(_PARA.sub(lambda m: _fill_paragraph(m.group(0), values), row))
     return "".join(out)
 

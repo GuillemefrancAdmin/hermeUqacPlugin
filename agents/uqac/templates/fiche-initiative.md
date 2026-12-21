@@ -59,9 +59,9 @@ alignement stratégique, etc.}}
 
 ## Historique du flux
 
-| Acteur | Action | Date |
-|---|---|---|
-| {{courriel}} | {{Soumission de la fiche · Approbation · Notification envoyée…}} | {{jour JJ mois AAAA}} |
+| Version | Acteur | Action | Date |
+|---|---|---|---|
+| {{V1 · V2… ; vide pour une ligne du système de la STI}} | {{courriel}} | {{Soumission de la fiche · Approbation · Notification envoyée…}} | {{jour JJ mois AAAA}} |
 
 > Agent : l'historique est tenu par le système de la STI. Dans une version rédigée par l'agent, inscrire
 > une seule ligne : la rédaction de la nouvelle version, avec la date du jour.
