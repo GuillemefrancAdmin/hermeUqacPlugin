@@ -22,14 +22,18 @@ contradictions) stays with the agent.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
+import sqlite3
 import time
 from pathlib import Path
 from typing import Any
 
 from fastapi import APIRouter, Body, Query
 from fastapi.responses import JSONResponse
+
+log = logging.getLogger("hermes_plugins.uqac_project_management.dashboard")
 
 router = APIRouter()
 
@@ -92,6 +96,80 @@ def _list_projects() -> list[dict[str, Any]]:
     from hermes_cli import projects_db as pdb
     with pdb.connect_closing() as conn:
         return [p.to_dict() for p in pdb.list_projects(conn, include_archived=True)]
+
+
+# --- A UQAC project missing from Hermes's projects comes back ----------------------------------------
+# Hermes's project list can lose an entry (seen on 2026-12-21, cause unknown) while the project's folder and
+# kanban boards are intact. Every card of a UQAC board records the project's folder (« Projet : <folder> »),
+# so the page finds the UQAC projects through the boards and adds back those Hermes lost. The page's
+# « Supprimer » removes the boards too, so a project deleted there never comes back.
+
+_PROJECT_LINE_RE = re.compile(r"^Projet\s*:\s*(?P<path>.+?)\s*$", re.MULTILINE)
+_RECOVER_EVERY_S = 30.0
+_last_recover = 0.0
+
+
+def _board_project_folders() -> set[str]:
+    """The project folders named on the cards of every kanban board of this Hermes."""
+    try:
+        from hermes_constants import get_default_hermes_root
+        boards = Path(get_default_hermes_root()) / "kanban" / "boards"
+    except Exception:
+        return set()
+    folders: set[str] = set()
+    for db in boards.glob("*/kanban.db"):
+        try:
+            conn = sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True, timeout=2)
+            try:
+                rows = conn.execute("SELECT body FROM tasks WHERE body LIKE '%Projet :%' LIMIT 1").fetchall()
+            finally:
+                conn.close()
+        except sqlite3.Error:
+            continue
+        for (body,) in rows:
+            match = _PROJECT_LINE_RE.search(body or "")
+            if match:
+                folders.add(match.group("path"))
+    return folders
+
+
+def _recover_projects() -> list[str]:
+    """Add back to Hermes's projects each UQAC project that has a board but no entry. Returns their names."""
+    global _last_recover
+    if time.monotonic() - _last_recover < _RECOVER_EVERY_S:
+        return []
+    _last_recover = time.monotonic()
+    try:
+        from hermes_cli import projects_db as pdb
+        from hermes_cli.sqlite_util import write_txn
+    except Exception:
+        return []
+    added = []
+    try:
+        with pdb.connect_closing() as conn:
+            for folder in sorted(_board_project_folders()):
+                root = Path(folder)
+                agents_md = root / "AGENTS.md"
+                if not agents_md.is_file() or pdb.find_by_primary_path(conn, folder, include_archived=True):
+                    continue
+                text = agents_md.read_text(encoding="utf-8", errors="replace")
+                if not re.search(r"Type\s*:\s*UQAC", text):
+                    continue
+                title = re.search(r"^#\s+(.+?)\s*$", text, re.MULTILINE)
+                name = title.group(1) if title else root.name
+                pid = pdb.create_project(conn, name=name, primary_path=folder,
+                                         description="Projet UQAC (processus LGGRI)")
+                try:  # the agent the project belongs to (a table older Hermes versions lack)
+                    with write_txn(conn):
+                        conn.execute("INSERT OR IGNORE INTO project_agents (project_id, profile, added_at) "
+                                     "VALUES (?, ?, ?)", (pid, "uqac", int(time.time())))
+                except sqlite3.Error:
+                    pass
+                log.warning("uqac: project « %s » (%s) was missing from Hermes's projects; added back.", name, folder)
+                added.append(name)
+    except Exception as exc:  # the page still lists what Hermes has
+        log.warning("uqac: could not check for lost projects: %s", exc)
+    return added
 
 
 def _project_root(proj: dict[str, Any]) -> Path | None:
@@ -264,6 +342,7 @@ def _cq_clarity(parsed: dict[str, Any], answers: dict[str, dict[str, str]]) -> d
 
 @router.get("/projects")
 def list_uqac_projects():
+    _recover_projects()
     projects = _list_projects()
     out: list[dict[str, Any]] = []
     for proj in projects:
