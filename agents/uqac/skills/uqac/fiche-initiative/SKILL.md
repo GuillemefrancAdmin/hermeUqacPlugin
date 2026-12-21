@@ -1,7 +1,7 @@
 ---
 name: fiche-initiative
-description: "Rédiger la nouvelle version de la fiche d'initiative d'un projet UQAC (formulaire FO-STI-001), à partir d'une idée ou d'une fiche existante, après des rondes grill-me."
-version: 0.2.0
+description: "Rédiger la nouvelle version de la fiche d'initiative d'un projet UQAC (formulaire FO-STI-001), en document Word, à partir d'une idée ou d'une fiche existante, après des rondes grill-me."
+version: 0.3.0
 author: "GuillemefrancAdmin"
 license: MIT
 platforms: [linux, macos, windows]
@@ -201,26 +201,41 @@ terminée : `uqac_project` avec `{"action": "card_done", "project": <dossier du 
 
 ## 3. Rédiger la nouvelle version
 
-1. Lis le gabarit `templates/fiche-initiative.md` de l'agent : dans le profil uqac, il est sous
+La fiche est un document **Microsoft Word** (`.docx`), produit à partir du gabarit Word de l'UQAC
+(`templates/fiche-initiative.docx`). Tu ne crées pas le fichier toi-même : tu donnes le contenu des champs à
+l'outil `uqac_project`, qui remplit le gabarit.
+
+1. Le gabarit `templates/fiche-initiative.md` décrit chaque champ et ses consignes (lignes « > Agent : ») :
+   lis-le pour savoir quoi écrire. Dans le profil uqac, il est sous
    `plugins/uqac-project-management/agents/uqac/templates/` (copie aussi à `templates/` à la racine du profil).
-2. Remplace chaque `{{…}}`. Supprime le commentaire d'en-tête et les lignes « > Agent : ».
-3. En-tête :
-   - **Date** : la date du jour (JJ/MM/AAAA).
-   - **Numéro** : celui de la fiche existante ; sinon « À attribuer » (le système de la STI l'attribue).
-   - **Statut du flux de travail** : « Brouillon ».
-4. Texte : en français, phrases courtes, uniquement ce que l'usager a dit ou ce que tu as trouvé dans
-   une source réelle. Un fait de ta mémoire est marqué [non vérifié].
-5. **Historique du flux** : pour une fiche existante, garde ses lignes et ajoute la tienne ; pour une
-   idée, une seule ligne : « Rédaction de la version V<n> par l'agent uqac », avec la date du jour.
+2. En-tête :
+   - **date** : la date du jour (JJ/MM/AAAA).
+   - **numero** : celui de la fiche existante ; sinon « À attribuer » (le système de la STI l'attribue).
+   - **statut** : « Brouillon ».
+3. Texte : en français, phrases courtes, uniquement ce que l'usager a dit ou ce que tu as trouvé dans
+   une source réelle. Un fait de ta mémoire est marqué [non vérifié]. Ce qui reste inconnu : « À préciser ».
+   Un texte de plusieurs paragraphes : sépare-les par un saut de ligne. **benefices** et **parties_prenantes** sont
+   des listes, un élément par bénéfice ou par service.
+4. **historique** : pour une fiche existante, garde ses lignes et ajoute la tienne ; pour une idée, une seule
+   ligne : `{"acteur": "agent uqac", "action": "Rédaction de la version V<n> par l'agent uqac", "date": <JJ/MM/AAAA>}`.
+5. **obligation_legale** : « Non », ou « Oui — <loi ou règlement> ».
 
-## 4. Enregistrer
+## 4. Enregistrer (document Word)
 
-- Nom : `FI_<AAAAMMJJ>_<Titre-court>_V<n>.md`, par exemple `FI_20261220_Evaluation-VMware_V1.md`.
-  `<n>` est la version suivante ; n'écrase jamais une version précédente.
-- Dossier : `1-fiche-initiative/` du projet UQAC (le dossier dont l'`AGENTS.md` porte « Type : UQAC »).
+- Appelle `uqac_project` avec `{"action": "write_fiche", "project": <dossier du projet>, "short_title": <2 à 4 mots,
+  par exemple « Evaluation VMware »>, "fiche": {"date": …, "numero": …, "titre": …, "statut": "Brouillon",
+  "promotrice_nom": …, "promotrice_courriel": …, "promotrice_service": …, "mandataire_nom": …,
+  "mandataire_courriel": …, "initiatrice_nom": …, "initiatrice_courriel": …, "situation_actuelle": …,
+  "difficultes": …, "situation_souhaitee": …, "benefices": [ … ], "parties_prenantes": [ … ],
+  "cartographie": …, "actif_informationnel": …, "obligation_legale": …, "historique": [ … ]}}`.
+- L'outil enregistre `1-fiche-initiative/FI_<AAAAMMJJ>_<Titre-court>_V<n>.docx`, par exemple
+  `FI_20261220_Evaluation-VMware_V1.docx`. Il choisit lui-même la version suivante et n'écrase jamais une
+  version précédente. Si l'outil répond par ✗, corrige ce qu'il dit et rappelle-le.
+- N'écris pas de fiche en Markdown : le livrable est le document Word.
+- Dossier : celui du projet UQAC (le dossier dont l'`AGENTS.md` porte « Type : UQAC »).
   Après `/uqac newProject`, c'est le projet qui vient d'être créé. Sans projet, propose `/uqac newProject`.
 - Les fichiers de questions et réponses, un par thème, sont à jour dans `1-fiche-initiative/userreference/` (voir l'étape 2).
-- Montre la fiche complète dans la conversation.
+- Montre la fiche complète dans la conversation (en texte, champ par champ) et donne le chemin du fichier Word.
 
 ## 5. Faire approuver
 
@@ -247,6 +262,7 @@ Demande avec `clarify`, choix exactement [« Approuver », « Modifier », « Re
    **S'arrêter à la surface** : remplir les champs sans savoir l'ampleur, le déclencheur, la façon de faire
    actuelle, le coût du problème et les critères de réussite.
 4. **Écraser** une version : chaque rédaction est un nouveau fichier V<n>.
+   **Écrire la fiche en Markdown** ou créer le `.docx` toi-même : utilise `write_fiche`.
 5. **Rédiger trop tôt** : pas de fiche tant qu'un champ reste flou sans être « À préciser ».
    **Demander s'il faut une autre ronde ou s'il faut rédiger** : enchaîne les rondes, puis rédige.
 6. **Changer le statut** au-delà de « Brouillon » : l'approbation officielle se fait dans le système de la STI.
@@ -259,7 +275,7 @@ Demande avec `clarify`, choix exactement [« Approuver », « Modifier », « Re
 - [ ] Aucune question n'a seulement fait confirmer une information déjà connue
 - [ ] Aucun nom, courriel, date ou chiffre inventé
 - [ ] La situation souhaitée ne nomme pas de solution
-- [ ] Le fichier est une nouvelle version, au bon nom, dans le bon dossier
+- [ ] La fiche est un document Word (`.docx`) écrit par `write_fiche` : une nouvelle version, au bon nom, dans le bon dossier
 - [ ] Chaque tâche finie a sa carte terminée dans le tableau kanban de la phase
 - [ ] Chaque question posée et sa réponse, du nom du projet jusqu'à la décision d'approbation, est dans le fichier de son thème, dans `1-fiche-initiative/userreference/`
 - [ ] La fiche a été montrée à l'usager et sa décision (Approuver, Modifier, Rejeter) est connue

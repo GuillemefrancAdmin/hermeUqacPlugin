@@ -1632,6 +1632,39 @@ def complete_card(root: Path, phase: int, key: str, summary: str = "") -> str:
     return f"✓ « {title} » is done." if code == 0 else f"✗ Could not complete « {title} » (exit {code}):\n{_tail(out, 4)}"
 
 
+def _title_slug(title: str) -> str:
+    """« Évaluation de VMware » → « Evaluation-VMware »: ASCII words joined by « - », short words dropped."""
+    plain = unicodedata.normalize("NFKD", title).encode("ascii", "ignore").decode()
+    words = [w for w in re.split(r"[^A-Za-z0-9]+", plain) if w]
+    kept = [w for w in words if len(w) > 3 or w.isupper() or w.isdigit()] or words
+    return "-".join(kept[:5]) or "Fiche"
+
+
+def write_fiche(root: Path, fiche: Any, short_title: str = "") -> str:
+    """Fill the Word template of the fiche d'initiative and save it as the next version in 1-fiche-initiative/."""
+    from . import fiche_docx
+    if isinstance(fiche, str):
+        try:
+            fiche = json.loads(fiche)
+        except ValueError:
+            fiche = None
+    if not isinstance(fiche, dict) or not fiche:
+        return ("✗ « fiche » must be an object with the fields of the fiche: "
+                + ", ".join(fiche_docx.FIELDS) + ", historique.")
+    unknown = sorted(set(fiche) - set(fiche_docx.FIELDS) - {"historique"})
+    folder = root / PHASE_FOLDERS[0]
+    versions = [int(m.group(1)) for f in folder.glob("FI_*_V*.*")
+                if (m := re.search(r"_V(\d+)\.(?:docx|md)$", f.name, re.I))]
+    version = max(versions, default=0) + 1
+    name = f"FI_{datetime.now():%Y%m%d}_{_title_slug(short_title or str(fiche.get('titre') or ''))}_V{version}.docx"
+    try:
+        out = fiche_docx.fill(fiche, folder / name)
+    except (OSError, KeyError, ValueError) as exc:
+        return f"✗ Could not write the Word fiche: {exc}"
+    return (f"✓ Fiche d'initiative V{version} saved (Word): {out}"
+            + (f"\n⚠ Ignored fields (not in the template): {', '.join(unknown)}." if unknown else ""))
+
+
 def _project_name(root: Path) -> str:
     """The project name: the « # » title of its AGENTS.md, else the folder name."""
     try:
@@ -1673,14 +1706,14 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
         return create_project(str(args.get("name") or ""), str(args.get("parent") or ""))
     if action in ("pick_folder", "pick_file") and not args.get("project"):
         return pick_path(action[5:], str(args.get("title") or ""), str(args.get("start") or ""))
-    if action not in ("pick_folder", "pick_file", "save_file", "start_phase", "card_done"):
-        return ("Unknown action. Use « create », « pick_folder », « pick_file », « save_file », « start_phase » "
-                "or « card_done ».")
+    if action not in ("pick_folder", "pick_file", "save_file", "start_phase", "card_done", "write_fiche"):
+        return ("Unknown action. Use « create », « pick_folder », « pick_file », « save_file », « start_phase », "
+                "« card_done » or « write_fiche ».")
     root = _uqac_root(str(args.get("project") or ""))
     if root is None:
         return "✗ « project » must be the full path of a UQAC project folder (its AGENTS.md has « Type : UQAC »)."
     try:
-        phase = int(args.get("phase") or (1 if action in ("pick_folder", "pick_file", "save_file") else 0))
+        phase = int(args.get("phase") or (1 if action in ("pick_folder", "pick_file", "save_file", "write_fiche") else 0))
     except (TypeError, ValueError):
         phase = 0
     if not 1 <= phase <= len(PHASE_FOLDERS):
@@ -1692,6 +1725,8 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
         return picked if not picked.startswith(prefix) else picked + "\n" + save_file(root, phase, picked[len(prefix):])
     if action == "save_file":
         return save_file(root, phase, str(args.get("path") or ""))
+    if action == "write_fiche":
+        return write_fiche(root, args.get("fiche"), str(args.get("short_title") or ""))
     if action == "start_phase":
         return start_phase(root, phase)
     return complete_card(root, phase, str(args.get("card") or "").strip(), str(args.get("summary") or "").strip())
@@ -1711,11 +1746,13 @@ PROJECT_TOOL_SCHEMA = {
                     "project. action « save_file »: copy a file or folder the user attached in the chat (« path ») "
                     "into the same folder; always do it for documents the user gives you. action « start_phase »: when a phase is approved, move the "
                     "project to the next phase (AGENTS.md) and create that phase's kanban board. action « card_done »: "
-                    "move a card of a phase's board to Done when its task is finished."),
+                    "move a card of a phase's board to Done when its task is finished. action « write_fiche »: write the "
+                    "fiche d'initiative as a Microsoft Word document (.docx) from the UQAC Word template, saved as the "
+                    "next version FI_<AAAAMMJJ>_<Titre-court>_V<n>.docx in 1-fiche-initiative/ (never overwrites)."),
     "parameters": {
         "type": "object",
         "properties": {
-            "action": {"type": "string", "enum": ["create", "pick_folder", "pick_file", "save_file", "start_phase", "card_done"]},
+            "action": {"type": "string", "enum": ["create", "pick_folder", "pick_file", "save_file", "start_phase", "card_done", "write_fiche"]},
             "path": {"type": "string", "description": "save_file: full path of the file or folder the user attached."},
             "title": {"type": "string", "description": "pick_folder, pick_file: the question shown in the dialog's title bar."},
             "start": {"type": "string", "description": "pick_folder, pick_file: optional folder the dialog opens in."},
@@ -1725,6 +1762,31 @@ PROJECT_TOOL_SCHEMA = {
             "phase": {"type": "integer", "description": "pick_folder, pick_file, save_file (default 1), start_phase, card_done: the phase number, 1 to 6."},
             "card": {"type": "string", "description": "card_done: the card's key (agents/phases.yaml), e.g. « redaction »."},
             "summary": {"type": "string", "description": "card_done: one line on what was done."},
+            "short_title": {"type": "string", "description": "write_fiche: 2 to 4 words for the file name, e.g. « Evaluation VMware » (default: from titre)."},
+            "fiche": {
+                "type": "object",
+                "description": ("write_fiche: the fields of the fiche, in French. A text with line breaks gives one "
+                                "paragraph per line; a list gives one bullet per item. A field left out is « À préciser »."),
+                "properties": {
+                    "date": {"type": "string", "description": "JJ/MM/AAAA, today."},
+                    "numero": {"type": "string", "description": "FI-NNNNN of the existing fiche, else « À attribuer »."},
+                    "titre": {"type": "string"},
+                    "statut": {"type": "string", "description": "« Brouillon »."},
+                    "promotrice_nom": {"type": "string"}, "promotrice_courriel": {"type": "string"},
+                    "promotrice_service": {"type": "string"},
+                    "mandataire_nom": {"type": "string"}, "mandataire_courriel": {"type": "string"},
+                    "initiatrice_nom": {"type": "string"}, "initiatrice_courriel": {"type": "string"},
+                    "situation_actuelle": {"type": "string"}, "difficultes": {"type": "string"},
+                    "situation_souhaitee": {"type": "string"},
+                    "benefices": {"type": "array", "items": {"type": "string"}},
+                    "parties_prenantes": {"type": "array", "items": {"type": "string"}},
+                    "cartographie": {"type": "string", "description": "Oui · Non"},
+                    "actif_informationnel": {"type": "string", "description": "Oui · Non · Partiellement"},
+                    "obligation_legale": {"type": "string", "description": "Non, or « Oui — <loi ou règlement> »."},
+                    "historique": {"type": "array", "items": {"type": "object", "properties": {
+                        "acteur": {"type": "string"}, "action": {"type": "string"}, "date": {"type": "string"}}}},
+                },
+            },
         },
         "required": ["action"],
     },

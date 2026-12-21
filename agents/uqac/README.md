@@ -42,7 +42,8 @@ All commands are under `/uqac`:
 | `SOUL.md` | The agent's instructions (French): the Cadrage procedure and working rules. |
 | `config.yaml` | The agent's own settings. Model and provider are left to you. Its plugins and skills are listed in [`../requirements.yaml`](../requirements.yaml). |
 | `skills/uqac/fiche-initiative/SKILL.md` | The skill the agent follows to write a fiche d'initiative: input (idea or existing fiche), grill-me rounds, writing from the template, saving as a new version, approval. |
-| `templates/fiche-initiative.md` | Template of the UQAC fiche d'initiative (form FO-STI-001), filled by the agent in the Fiche d'initiative phase. |
+| `templates/fiche-initiative.docx` | Word template of the UQAC fiche d'initiative (form FO-STI-001). The `uqac_project` action `write_fiche` fills its `{{champ}}` placeholders and saves `FI_<AAAAMMJJ>_<Titre-court>_V<n>.docx`. You can restyle it in Word: keep each placeholder alone in its paragraph or cell. Rebuild the default with `python fiche_docx.py`. |
+| `templates/fiche-initiative.md` | The fields of the fiche and the agent's instructions for each one. |
 
 ## Required plugins
 
