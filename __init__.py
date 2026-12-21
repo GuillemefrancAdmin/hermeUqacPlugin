@@ -19,7 +19,7 @@ def register(ctx) -> None:
         "uqac",
         handler=uqac_agent.make_chat_command(ctx),
         description="UQAC: init | update | newProject | resume | status | help",
-        args_hint="init | init text | init yes | init no | update | newProject | resume | status | help",
+        args_hint="init | newProject | resume | update | status | help",
     )
     ctx.register_tool(
         name=uqac_agent.SETUP_TOOL,

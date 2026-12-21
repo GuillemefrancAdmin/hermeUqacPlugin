@@ -13,7 +13,7 @@ hermes plugins install GuillemefrancAdmin/hermeUqacPlugin --enable
 
 Then, in a Hermes chat: `/uqac init`. The agent asks about this agent,
 then about each plugin it needs, with Yes / No buttons, and installs what you approve; questions, answers and results
-stay in the chat. `/uqac init text` asks typed questions instead, answered with `/uqac init yes` or `/uqac init no`. Approving the agent installs it from
+stay in the chat. `/uqac init text` asks typed questions instead, answered with `/uqac init oui` or `/uqac init non`. Approving the agent installs it from
 the plugin's `agents/uqac/` folder, copies your model and provider to it and files it into a **uqac** section of the
 Agents list. In a terminal, `hermes uqac init` asks yes/no for each item.
 
@@ -27,12 +27,13 @@ All commands are under `/uqac`:
 | Command | What it does |
 |---|---|
 | `/uqac init` | Asks Yes / No about this agent and each plugin it needs; nothing installs without a yes. |
-| `/uqac init yes` / `no` | Answer the question: yes installs it, no skips it. |
+| `/uqac init oui` / `non` | Answer the question: oui installs it, non skips it. |
 | `/uqac init <n> …` / `/uqac init all` | Approve those items, or every item marked ☐. |
 | `/uqac update` | Update the UQAC plugin from GitHub in every agent, then this agent; restart Hermes afterwards. Without it, both update on their own within a day. |
 | `/uqac newProject` | Start a project: the agent asks its name and opens a folder dialog for its location, creates it with one folder per phase, then writes the fiche d'initiative. |
+| `/uqac resume` | Continue a project where you stopped. |
 | `/uqac status` | The state of the UQAC plugins in every agent. |
-| `/uqac help` | The list above. |
+| `/uqac help` | The five everyday commands (init, newProject, resume, update, status), in French. |
 
 ## Contents
 
@@ -63,7 +64,7 @@ Hermes improves the agent's skills on its own while it works (for example `fiche
 
 Access: the plugin ships a shared key, `secrets/skill-backup.key` (a fine-grained GitHub token with write access
 to that one repository only). `/uqac init` copies it into the agent's `.env` as `UQAC_SKILLS_GITHUB_TOKEN`, then
-asks the user for a folder name, saved as `UQAC_SKILLS_FOLDER` (or type `/uqac init folder <name>`). git gets
+asks the user for a folder name, saved as `UQAC_SKILLS_FOLDER` (or type `/uqac init dossier <nom>`). git gets
 the key through environment variables only: it is never on a command line nor in the clone's `.git/config`.
 Without the key file, the job falls back to the GitHub CLI signed in on the computer (`gh auth login`) and to the
 GitHub login as folder name. The

@@ -6,18 +6,18 @@ Give the user one entry point, `/uqac`, for everything the UQAC plugin does: ins
 ## Requirements
 
 ### Requirement: Single chat command
-The plugin SHALL register one chat command, `/uqac`, with the subcommands `init`, `update`, `newProject`, `status` and `help`. It SHALL NOT register any other chat command, such as a separate setup command.
+The plugin SHALL register one chat command, `/uqac`, with the subcommands `init`, `update`, `newProject`, `resume`, `status` and `help`. Every reply the user reads SHALL be in French and every error line SHALL say what to do next; the answers of the agent-facing `uqac_project` tool MAY stay in English. French aliases SHALL be accepted: `nouveau` / `nouveauprojet` (newProject), `maj` (update), `etat` / `état` (status), `aide` (help). It SHALL NOT register any other chat command, such as a separate setup command.
 
 #### Scenario: Unknown or missing subcommand
 - **WHEN** the user types `/uqac` with no subcommand, with `help`, or with an unknown word
-- **THEN** the command replies with the usage text that lists `init`, `init text`, `init yes`, `init no`, `update`, `newProject`, `status` and `help`
+- **THEN** the command replies with the French usage text that lists only `init`, `newProject`, `resume`, `update`, `status` and `help` (the `init` variants still work but are not listed)
 
 ### Requirement: Local chats only
 `/uqac` SHALL run only in chats on this computer: Hermes Desktop, the CLI or the TUI. Messaging platforms are excluded because `/uqac init` installs software on the machine.
 
 #### Scenario: Command from a messaging platform
 - **WHEN** `/uqac` arrives from a messaging platform
-- **THEN** the command refuses with "/uqac only works in a chat on this computer (Hermes Desktop, CLI or TUI)." and changes nothing
+- **THEN** the command refuses with "/uqac fonctionne seulement dans une conversation sur cet ordinateur (Hermes Desktop, CLI ou TUI)." and changes nothing
 
 ### Requirement: Terminal command
 The plugin SHALL register the terminal command `hermes uqac` with the subcommands `init`, `update` and `status`. Progress SHALL print line by line in the terminal.

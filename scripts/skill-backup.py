@@ -72,7 +72,7 @@ def env_value(name: str) -> str:
 def find_gh() -> str:
     found = shutil.which("gh") or next((p for p in GH_PLACES if Path(p).is_file()), "")
     if not found:
-        raise BackupError("no key and no GitHub CLI: run /uqac init to save the skill backup key.")
+        raise BackupError("ni clé ni GitHub CLI : installez GitHub CLI (https://cli.github.com), puis lancez « gh auth login ».")
     return found
 
 
@@ -90,10 +90,10 @@ def run(cmd: list[str], cwd: Path | None = None, check: bool = True,
         proc = subprocess.run(cmd, cwd=cwd, env=env, capture_output=True, text=True, encoding="utf-8",
                               errors="replace", timeout=TIMEOUT_S, creationflags=flags)
     except FileNotFoundError:
-        raise BackupError(f"« {Path(cmd[0]).name} » is not installed on this computer.") from None
+        raise BackupError(f"« {Path(cmd[0]).name} » n'est pas installé sur cet ordinateur.") from None
     if check and proc.returncode != 0:
         detail = (proc.stderr or proc.stdout).strip().splitlines()
-        raise BackupError(f"« {label or ' '.join(cmd[:3])} » failed: {detail[-1] if detail else proc.returncode}")
+        raise BackupError(f"« {label or ' '.join(cmd[:3])} » a échoué : {detail[-1] if detail else proc.returncode}")
     return proc
 
 
@@ -101,7 +101,7 @@ def login(gh: str) -> str:
     proc = run([gh, "api", "user", "--jq", ".login"], check=False)
     name = proc.stdout.strip()
     if proc.returncode != 0 or not name:
-        raise BackupError("the GitHub CLI is not signed in: run « gh auth login ».")
+        raise BackupError("GitHub CLI n'est pas connecté : lancez « gh auth login ».")
     return name
 
 
@@ -111,7 +111,7 @@ def ensure_repo(gh: str, user: str) -> None:
         return
     owner = REPO.split("/")[0]
     if owner.lower() != user.lower():
-        raise BackupError(f"cannot reach the repository {REPO}: ask {owner} to add « {user} » as a collaborator.")
+        raise BackupError(f"dépôt {REPO} inaccessible : demandez à {owner} d'ajouter « {user} » comme collaborateur.")
     run([gh, "repo", "create", REPO, "--private",
          "--description", "Skills of the UQAC Hermes agents, one folder per user"])
 
@@ -193,22 +193,22 @@ def push(gh: Access, work: Path, user: str) -> str:
     git(gh, "commit", "-m", message, cwd=work)
     for attempt in range(3):
         if git(gh, "push", "origin", f"HEAD:{BRANCH}", cwd=work, check=False).returncode == 0:
-            return f"✓ Skills of {AGENT} sent to {REPO} ({user}/{AGENT}): {len(changed)} file(s) changed."
+            return f"✓ Skills de {AGENT} envoyés à {REPO} ({user}/{AGENT}) : {len(changed)} fichier(s) modifié(s)."
         # Someone else pushed their folder meanwhile: put this commit on top of theirs and try again.
         git(gh, "pull", "--rebase", "origin", BRANCH, cwd=work)
-    raise BackupError("the push was refused three times.")
+    raise BackupError("l'envoi a été refusé trois fois ; il sera retenté à la prochaine copie.")
 
 
 def main() -> int:
     if "{{" in REPO or "{{" in AGENT:
-        print("✗ Skill backup: this file was not set up by /uqac init.")
+        print("✗ Copie des skills : ce fichier n'a pas été préparé par /uqac init. Tapez /uqac init.")
         return 1
     try:
         token, user = env_value(TOKEN_KEY), clean_folder(env_value(FOLDER_KEY))
         if token:
             access = Access(token=token)
             if not user:
-                raise BackupError("no folder name: run /uqac init to choose it.")
+                raise BackupError("pas de nom de dossier : tapez /uqac init dossier <nom>.")
         else:
             gh = find_gh()
             access = Access(gh=gh)
@@ -218,7 +218,7 @@ def main() -> int:
         mirror(work, user)
         result = push(access, work, user)
     except (BackupError, OSError, subprocess.SubprocessError) as exc:
-        print(f"✗ Skill backup of {AGENT} to {REPO} failed: {exc}")
+        print(f"✗ La copie des skills de {AGENT} vers {REPO} a échoué : {exc}")
         return 1
     if result:
         print(result)

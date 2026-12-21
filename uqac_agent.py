@@ -47,24 +47,21 @@ SECTION_NAME = "uqac"
 SECTION_ID = "sec-uqac"  # stable, so every run and every machine files the agents into the same section
 
 USAGE = (
-    "Usage: /uqac <init|update|newProject|resume|status|help>\n"
-    "  init                 The agent asks Yes / No (buttons) about each missing agent and plugin, then\n"
-    "                       installs what you approve.\n"
-    "  init text            The same questions typed in the chat; answer /uqac init yes or /uqac init no.\n"
-    "  init <n> … | init all  Approve items by number, or every missing item, without questions.\n"
-    "  init restart         Restart Hermes Desktop and turn on the UQAC plugins' panes (left pane).\n"
-    "  init folder <name>   Your folder in the shared skills repository (the daily skill backup).\n"
-    "                       An agent is installed with this agent's model, provider and key; a plugin is\n"
-    "                       installed, or turned on, in every agent that lacks it.\n"
-    "  update               Update the UQAC plugin from its GitHub repository, in every agent that has it.\n"
-    "                       It then updates the uqac agent (also done automatically, within the hour).\n"
-    "  newProject           Start a UQAC project, in a chat with a UQAC agent: the agent asks its name and\n"
-    "                       folder, creates it (one folder per phase), then writes the fiche d'initiative.\n"
-    "  resume               Continue a UQAC project where you stopped, in a chat with a UQAC agent: pick the\n"
-    "                       project, the agent reads its files and asks the next questions.\n"
-    "  status               The state of the UQAC plugins in every agent.\n"
-    "  help                 Show this message."
+    "Commandes UQAC :\n"
+    "  /uqac init         Installer ou réparer l'agent UQAC : l'agent vous pose ses questions (boutons Oui / Non)\n"
+    "                     et installe seulement ce que vous approuvez.\n"
+    "  /uqac newProject   Démarrer un projet UQAC : l'agent demande son nom et son dossier, puis rédige\n"
+    "                     la fiche d'initiative avec vous (dans une conversation avec l'agent uqac).\n"
+    "  /uqac resume       Reprendre un projet UQAC là où vous l'avez laissé.\n"
+    "  /uqac update       Mettre le plugin UQAC à jour depuis GitHub (l'agent uqac suit).\n"
+    "  /uqac status       Voir l'état de l'agent et des plugins UQAC.\n"
+    "  /uqac help         Afficher cette aide."
 )
+
+# The kinds of /uqac init items, as the user reads them.
+_KIND = {"agent": "agent", "plugin": "plugin", "toolset": "outils", "backup": "copie"}
+# Plugin states (_plugin_states), as the user reads them.
+_STATE = {"enabled": "activé", "disabled": "désactivé", "missing": "absent"}
 
 
 # --- Small helpers --------------------------------------------------------------------------------
@@ -170,7 +167,7 @@ class _Progress:
         if self._echo:
             return
         if head is not None or self._handle is not None:
-            self._render(None, head=head or f"UQAC setup — finished ({len(self._done)} step(s)).")
+            self._render(None, head=head or f"Installation UQAC — terminée ({len(self._done)} étape(s)).")
 
 
 _PROGRESS: ContextVar[_Progress | None] = ContextVar("uqac_progress", default=None)
@@ -330,7 +327,7 @@ def _file_into_section(agent: Agent) -> str:
     ui_meta = data.get("ui_meta") if isinstance(data.get("ui_meta"), dict) else {}
     bots = ui_meta.get("hermes-bots") if isinstance(ui_meta.get("hermes-bots"), dict) else {}
     if str(bots.get("sectionId") or "").strip():
-        return f"Section: left in « {bots.get('sectionName') or bots['sectionId']} », where it already is."
+        return f"Section : laissé dans « {bots.get('sectionName') or bots['sectionId']} », où il se trouve déjà."
 
     ui_meta["hermes-bots"] = {**bots, "sectionId": _section_id_in_use(), "sectionName": SECTION_NAME}
     data["ui_meta"] = ui_meta
@@ -341,8 +338,8 @@ def _file_into_section(agent: Agent) -> str:
     try:
         _write_yaml(path, data)
     except Exception as exc:  # the agent works without a section: report, never fail the install
-        return f"Section: could not file the agent into « {SECTION_NAME} » ({exc})."
-    return f"Section: filed into « {SECTION_NAME} » in Hermes Desktop's Agents list."
+        return f"Section : impossible de classer l'agent dans « {SECTION_NAME} » ({exc})."
+    return f"Section : classé dans « {SECTION_NAME} » de la liste Agents de Hermes Desktop."
 
 
 # --- Copying the model setup ----------------------------------------------------------------------
@@ -351,13 +348,13 @@ def _copy_model_setup(agent: Agent) -> list[str]:
     """Copy the calling agent's model, provider and provider key to *agent*."""
     src_home = _current_home()
     if src_home.resolve() == agent.home.resolve():
-        return [f"Model: not copied (this command ran inside {agent.label} itself)."]
+        return [f"Modèle : non copié (cette commande a été lancée dans {agent.label} lui-même)."]
 
     src = _read_yaml(src_home / "config.yaml")
     model = src.get("model") if isinstance(src.get("model"), dict) else {}
     provider = str(model.get("provider") or "").strip()
     if not provider:
-        return [f"Model: not copied (this agent has no model set). Pick one for {agent.label} in Hermes Desktop."]
+        return [f"Modèle : non copié (cet agent n'a pas de modèle). Choisissez-en un pour {agent.label} dans Hermes Desktop."]
 
     settings: list[tuple[str, str]] = []
     notes: list[str] = []
@@ -368,12 +365,12 @@ def _copy_model_setup(agent: Agent) -> list[str]:
         entry = providers.get(name) if isinstance(providers.get(name), dict) else {}
         for field, value in entry.items():
             if field == "api_key":
-                notes.append(f"the provider's inline api_key was not copied; set it for {agent.label} yourself")
+                notes.append(f"la clé api_key du fournisseur n'a pas été copiée ; ajoutez-la vous-même pour {agent.label}")
                 continue
             if isinstance(value, (str, int, float, bool)):
                 settings.append((f"providers.{name}.{field}", str(value)))
             else:
-                notes.append(f"providers.{name}.{field} was not copied (not a single value)")
+                notes.append(f"providers.{name}.{field} n'a pas été copié (pas une valeur simple)")
         key_env = str(entry.get("key_env") or "").strip()
     settings.append(("model.provider", provider))
     for field in ("default", "base_url"):
@@ -384,17 +381,17 @@ def _copy_model_setup(agent: Agent) -> list[str]:
     for path, value in settings:
         code, out = _run_hermes(["-p", agent.name, "config", "set", path, value], CONFIG_TIMEOUT_S)
         if code != 0:
-            return [f"Model: copy failed at {path}.", _tail(out)]
+            return [f"Modèle : échec de la copie à {path}. Choisissez le modèle de {agent.label} dans Hermes Desktop.", _tail(out)]
 
-    report = [f"Model: copied provider « {provider} » and model « {model.get('default', '')} »."]
+    report = [f"Modèle : fournisseur « {provider} » et modèle « {model.get('default', '')} » copiés."]
     if key_env:
         value = os.environ.get(key_env) or _read_env_value(src_home / ".env", key_env)
         if value:
             _set_env_value(agent.home / ".env", key_env, value)
-            report.append(f"Key: copied {key_env} to {agent.label}'s .env.")
+            report.append(f"Clé : {key_env} copiée dans le .env de {agent.label}.")
         else:
-            report.append(f"Key: {key_env} was not found in this agent; add it to {agent.label}'s .env.")
-    report.extend(f"Note: {n}." for n in notes)
+            report.append(f"Clé : {key_env} introuvable dans cet agent ; ajoutez-la au .env de {agent.label}.")
+    report.extend(f"Note : {n}." for n in notes)
     return report
 
 
@@ -459,11 +456,11 @@ def _enable_toolset(toolset: str) -> str:
     todo = [a for a in existing_agents() if not _toolset_on(a.home, toolset)]
     lines = []
     for count, agent in enumerate(todo, 1):
-        _step(f"Turning on the toolset « {toolset} » in {agent.label} ({count} of {len(todo)})…")
+        _step(f"Activation des outils « {toolset} » dans {agent.label} ({count} sur {len(todo)})…")
         code, out = _run_hermes(["-p", agent.name, "tools", "enable", toolset], CONFIG_TIMEOUT_S)
-        lines.append(f"✓ {agent.label}: toolset {toolset} — turned on" if code == 0 and _toolset_on(agent.home, toolset)
-                     else f"✗ {agent.label}: toolset {toolset} — failed (exit {code}):\n{_tail(out, 6)}")
-    return "\n".join(lines) or f"The toolset {toolset} is already on in every agent."
+        lines.append(f"✓ {agent.label} : outils {toolset} — activés" if code == 0 and _toolset_on(agent.home, toolset)
+                     else f"✗ {agent.label} : outils {toolset} — échec (code {code}) :\n{_tail(out, 6)}")
+    return "\n".join(lines) or f"Les outils {toolset} sont déjà activés dans tous les agents."
 
 
 # --- Daily copy of an agent's skills to a shared GitHub repository ---------------------------------------
@@ -515,12 +512,13 @@ def _backup_todo(agent: Agent) -> str | None:
     settings = agent.skill_backup()
     if not settings:
         return None
-    where = ("in your own folder (you name it next); signs in with the plugin's shared key" if _shipped_key() else
-             "in a folder named after your GitHub login; needs the GitHub CLI signed in: gh auth login")
-    what = (f"copies the skills of « {agent.name} » to the GitHub repository {settings['repo']}, "
-            f"{_schedule_label(settings['schedule'])}, {where} (a Hermes cron job)")
+    where = ("dans votre propre dossier (vous le nommez ensuite) ; se connecte avec la clé partagée du plugin"
+             if _shipped_key() else
+             "dans un dossier au nom de votre compte GitHub ; demande GitHub CLI connecté : gh auth login")
+    what = (f"copie les skills de « {agent.name} » dans le dépôt GitHub {settings['repo']}, "
+            f"{_schedule_label(settings['schedule'])}, {where} (une tâche planifiée Hermes)")
     if not agent.installed:
-        return f"{what} — once the agent is installed"
+        return f"{what} — une fois l'agent installé"
     script = agent.home / "scripts" / BACKUP_SCRIPT
     jobs = _backup_jobs(agent.home)
     if not jobs:
@@ -531,14 +529,14 @@ def _backup_todo(agent: Agent) -> str | None:
     key_saved = not key or _read_env_value(agent.home / ".env", TOKEN_ENV) == key
     if len(jobs) > 1 or expr != settings["schedule"] or not jobs[0].get("enabled", True) or not current \
             or not key_saved:
-        return f"out of date: updates it — {what}"
+        return f"pas à jour : la met à jour — {what}"
     return None
 
 
 def _schedule_label(expr: str) -> str:
-    """« every day at 18:00 » for a daily cron expression, else the expression itself."""
+    """« chaque jour à 18:00 » for a daily cron expression, else the expression itself."""
     m = re.fullmatch(r"(\d{1,2}) (\d{1,2}) \* \* \*", expr.strip())
-    return f"every day at {int(m.group(2))}:{int(m.group(1)):02d}" if m else f"« {expr} »"
+    return f"chaque jour à {int(m.group(2))}:{int(m.group(1)):02d}" if m else f"« {expr} »"
 
 
 def _backup_agents() -> list[Agent]:
@@ -549,8 +547,8 @@ def _install_backup(agent: Agent) -> str:
     """Write the script, (re)create the cron job, then run the copy once so the user sees it work."""
     settings = agent.skill_backup()
     if not settings or not agent.installed:
-        return f"✗ {agent.label}: skill backup — install the agent first."
-    _step(f"Setting up the daily copy of the skills of {agent.label} to {settings['repo']}…")
+        return f"✗ {agent.label} : copie des skills — installez d'abord l'agent (/uqac init)."
+    _step(f"Mise en place de la copie quotidienne des skills de {agent.label} vers {settings['repo']}…")
     script = agent.home / "scripts" / BACKUP_SCRIPT
     script.parent.mkdir(parents=True, exist_ok=True)
     script.write_text(_backup_script_text(agent, settings), encoding="utf-8")
@@ -562,24 +560,25 @@ def _install_backup(agent: Agent) -> str:
     code, out = _run_hermes(["-p", agent.name, "cron", "add", settings["schedule"], "--name", BACKUP_JOB,
                              "--script", BACKUP_SCRIPT, "--no-agent", "--deliver", "local"], CONFIG_TIMEOUT_S)
     if code != 0 or not _backup_jobs(agent.home):
-        return f"✗ {agent.label}: skill backup — the cron job could not be created (exit {code}):\n{_tail(out, 6)}"
-    done = f"✓ {agent.label}: skill backup — on, {_schedule_label(settings['schedule'])}, to {settings['repo']}."
+        return (f"✗ {agent.label} : copie des skills — la tâche planifiée n'a pas pu être créée (code {code}) :\n"
+                f"{_tail(out, 6)}\n   Réessayez /uqac init.")
+    done = f"✓ {agent.label} : copie des skills — activée, {_schedule_label(settings['schedule'])}, vers {settings['repo']}."
     if _read_env_value(agent.home / ".env", TOKEN_ENV) and not _backup_folder(agent):
-        return done + "\n   It still needs the name of your folder in the repository (asked next)."
-    return done + "\n   First copy: " + _backup_first_copy(agent)
+        return done + "\n   Il reste à nommer votre dossier dans le dépôt (question suivante)."
+    return done + "\n   Première copie : " + _backup_first_copy(agent)
 
 
 def _backup_first_copy(agent: Agent) -> str:
     """Run the copy once, now, and return its result line."""
     script = agent.home / "scripts" / BACKUP_SCRIPT
-    _step(f"Sending the skills of {agent.label} once now…")
+    _step(f"Envoi des skills de {agent.label} une première fois…")
     try:
         proc = subprocess.run([sys.executable, str(script)], capture_output=True, text=True, encoding="utf-8",
                               errors="replace", timeout=INSTALL_TIMEOUT_S, stdin=subprocess.DEVNULL,
                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        first = (proc.stdout.strip() or proc.stderr.strip() or "nothing to send").splitlines()[-1]
+        first = (proc.stdout.strip() or proc.stderr.strip() or "rien à envoyer").splitlines()[-1]
     except (OSError, subprocess.SubprocessError) as exc:
-        first = f"✗ the first copy could not run: {exc}"
+        first = f"✗ la première copie n'a pas pu s'exécuter : {exc}"
     return first
 
 
@@ -593,13 +592,13 @@ def set_backup_folder(name: str) -> str:
     """Save the user's folder name in every agent with a skill backup, then send a first copy."""
     folder = _clean_folder(name)
     if len(folder) < 2:
-        return ("✗ Folder name refused: use at least 2 letters or digits (for example your UQAC username). "
-                "Nothing was saved.")
-    lines = [f"✓ Your folder in the skills repository: « {folder} »."]
+        return ("✗ Nom de dossier refusé : utilisez au moins 2 lettres ou chiffres (par exemple votre "
+                "identifiant UQAC). Rien n'a été enregistré.")
+    lines = [f"✓ Votre dossier dans le dépôt des skills : « {folder} »."]
     for agent in [a for a in _backup_agents() if a.installed]:
         _set_env_value(agent.home / ".env", FOLDER_ENV, folder)
         if _backup_jobs(agent.home):
-            lines.append(f"   First copy for {agent.label}: " + _backup_first_copy(agent))
+            lines.append(f"   Première copie pour {agent.label} : " + _backup_first_copy(agent))
     return "\n".join(lines)
 
 
@@ -614,7 +613,7 @@ def _folder_step() -> str:
     return (" Next, after showing the results, ask the user with ONE `clarify` call, one open question with no "
             f"choices: « {_FOLDER_QUESTION} ». Then call `uqac_setup` with {{\"action\": \"backup_folder\", "
             "\"name\": the answer} and show its answer. If the user cancels, tell them to type "
-            "/uqac init folder <name> later.")
+            "/uqac init dossier <nom> later.")
 
 
 def _plugin_states(home: Path, plugins: list[str]) -> list[tuple[str, str, str]]:
@@ -643,8 +642,8 @@ def _allow_replies(agent_name: str, home: Path) -> str | None:
         return None
     path = f"plugins.entries.{PLUGIN_NAME}.allow_gateway_injection"
     code, out = _run_hermes(["-p", agent_name, "config", "set", path, "true"], CONFIG_TIMEOUT_S)
-    return ("The UQAC plugin may now start a reply in this agent." if code == 0
-            else f"✗ could not let the UQAC plugin start a reply in this agent:\n{_tail(out, 4)}")
+    return ("Le plugin UQAC peut maintenant lancer une réponse dans cet agent." if code == 0
+            else f"✗ impossible d'autoriser le plugin UQAC à lancer une réponse dans cet agent :\n{_tail(out, 4)}")
 
 
 # --- Install / update a bundled agent -------------------------------------------------------------
@@ -666,7 +665,7 @@ def _point_at_bundled_source(agent: Agent) -> str | None:
         pass
     data["source"] = str(agent.source)
     _write_yaml(path, data)
-    return f"Source: now updated from this plugin (was {recorded or 'unknown'})."
+    return f"Source : désormais mis à jour depuis ce plugin (avant : {recorded or 'inconnue'})."
 
 
 def _agent_todo(agent: Agent) -> str | None:
@@ -674,9 +673,9 @@ def _agent_todo(agent: Agent) -> str | None:
     if not agent.installed:
         bundled_version = _read_yaml(agent.source / "distribution.yaml").get("version") or ""
         skills = ", ".join(i.rsplit("/", 1)[-1] for i in agent.required_skills())
-        return (f"install the agent {agent.label} (version {bundled_version}) with the UQAC plugin"
-                + (f", the skill {skills}" if skills else "")
-                + f", this agent's model, provider and key, in the « {SECTION_NAME} » section")
+        return (f"installe l'agent {agent.label} (version {bundled_version}) avec le plugin UQAC"
+                + (f", le skill {skills}" if skills else "")
+                + f", le modèle, le fournisseur et la clé de cet agent, dans la section « {SECTION_NAME} »")
     bundled_version = str(_read_yaml(agent.source / "distribution.yaml").get("version") or "")
     recorded = str(_read_yaml(agent.home / "distribution.yaml").get("source") or "").strip()
     try:
@@ -684,15 +683,17 @@ def _agent_todo(agent: Agent) -> str | None:
     except (OSError, ValueError):
         same_source = False
     if agent.version != bundled_version:
-        return f"update the agent {agent.label} from {agent.version or '?'} to {bundled_version} (its model, chats and settings are kept)"
+        return (f"met à jour l'agent {agent.label} de {agent.version or '?'} à {bundled_version} "
+                "(son modèle, ses conversations et ses réglages sont gardés)")
     if not same_source:
-        return f"make the agent {agent.label} ({agent.version}) update from this plugin from now on (its model, chats and settings are kept)"
+        return (f"fait que l'agent {agent.label} ({agent.version}) se mette désormais à jour depuis ce plugin "
+                "(son modèle, ses conversations et ses réglages sont gardés)")
     if not _replies_allowed(agent.home):
-        return f"let the UQAC plugin start a reply in {agent.label}"
+        return f"autorise le plugin UQAC à lancer une réponse dans {agent.label}"
     missing = agent.missing_skills()
     if missing:
-        return (f"add the skill {', '.join(i.rsplit('/', 1)[-1] for i in missing)} to {agent.label}, "
-                "from the Hermes skills hub")
+        return (f"ajoute le skill {', '.join(i.rsplit('/', 1)[-1] for i in missing)} à {agent.label}, "
+                "depuis le hub des skills Hermes")
     return None
 
 
@@ -702,40 +703,42 @@ def _install_skills(agent: Agent) -> list[str]:
     lines = []
     for identifier in agent.missing_skills():
         name = identifier.rsplit("/", 1)[-1]
-        _step(f"Adding the skill « {name} » to {agent.label} from the Hermes skills hub…")
+        _step(f"Ajout du skill « {name} » à {agent.label} depuis le hub des skills Hermes…")
         code, out = _run_hermes(["-p", agent.name, "skills", "install", identifier, "--yes"], INSTALL_TIMEOUT_S)
-        lines.append(f"✓ {agent.label}: skill {name} — installed from {identifier}"
+        lines.append(f"✓ {agent.label} : skill {name} — installé depuis {identifier}"
                      if code == 0 and name not in [m.rsplit("/", 1)[-1] for m in agent.missing_skills()]
-                     else f"✗ {agent.label}: skill {name} — failed (exit {code}):\n{_tail(out, 6)}")
+                     else f"✗ {agent.label} : skill {name} — échec (code {code}) :\n{_tail(out, 6)}\n   Réessayez /uqac init.")
     return lines
 
 
 def _install_agent(agent: Agent) -> str:
     """Install or update one bundled agent. Runs only when the user approves it in /uqac init."""
     if agent.installed:
-        _step(f"Updating the agent {agent.label}…")
+        _step(f"Mise à jour de l'agent {agent.label}…")
         switched = _point_at_bundled_source(agent)
         code, out = _run_hermes(["profile", "update", agent.name, "-y"], INSTALL_TIMEOUT_S)
         if code != 0 or "cancelled" in out.lower():
-            return f"✗ Update of {agent.label} failed (exit {code}):\n{_tail(out)}"
-        lines = [f"✓ {agent.label} is at version {agent.version}. Its model and settings were kept.",
+            return (f"✗ La mise à jour de {agent.label} a échoué (code {code}) :\n{_tail(out)}\n"
+                    "   Réessayez /uqac init ; vos conversations et réglages sont intacts.")
+        lines = [f"✓ {agent.label} est à la version {agent.version}. Son modèle et ses réglages ont été gardés.",
                  *([switched] if switched else []), _file_into_section(agent)]
     else:
-        _step(f"Installing the agent {agent.label}, with this agent's model and key…")
+        _step(f"Installation de l'agent {agent.label}, avec le modèle et la clé de cet agent…")
         code, out = _run_hermes(["profile", "install", str(agent.source), "-y"], INSTALL_TIMEOUT_S)
         if code != 0 or "cancelled" in out.lower() or not agent.installed:
-            return f"✗ Install of {agent.label} failed (exit {code}):\n{_tail(out)}"
-        lines = [f"✓ {agent.label} is installed at version {agent.version}.",
+            return (f"✗ L'installation de {agent.label} a échoué (code {code}) :\n{_tail(out)}\n"
+                    "   Réessayez /uqac init.")
+        lines = [f"✓ {agent.label} est installé, version {agent.version}.",
                  *_copy_model_setup(agent), _file_into_section(agent)]
     # The agent cannot work without this plugin: approving the agent approves it in that agent.
     (_n, _v, state), = _plugin_states(agent.home, [PLUGIN_NAME])
     if state != "enabled":
         args = (["-p", agent.name, "plugins", "install", _plugin_sources().get(PLUGIN_NAME, PLUGIN_NAME),
                  "--enable", "--yes-deps"] if state == "missing" else ["-p", agent.name, "plugins", "enable", PLUGIN_NAME])
-        _step(f"Adding the UQAC plugin to {agent.label}…")
+        _step(f"Ajout du plugin UQAC à {agent.label}…")
         code, out = _run_hermes(args, INSTALL_TIMEOUT_S)
-        lines.append(f"✓ {agent.label}: {PLUGIN_NAME} — installed and turned on" if code == 0
-                     else f"✗ {agent.label}: {PLUGIN_NAME} — failed (exit {code}):\n{_tail(out, 6)}")
+        lines.append(f"✓ {agent.label} : {PLUGIN_NAME} — installé et activé" if code == 0
+                     else f"✗ {agent.label} : {PLUGIN_NAME} — échec (code {code}) :\n{_tail(out, 6)}")
     note = _allow_replies(agent.name, agent.home)
     lines.extend(_install_skills(agent))
     return "\n".join([*lines, *([note] if note else [])])
@@ -749,22 +752,22 @@ def _install_plugin(plugin: str, sources: dict[str, str]) -> str:
     lines = []
     todo = [(a, st) for a in existing_agents() for (_n, _v, st) in _plugin_states(a.home, [plugin]) if st != "enabled"]
     for count, (agent, state) in enumerate(todo, 1):
-        _step(f"{'Installing' if state == 'missing' else 'Turning on'} the plugin « {plugin} » in {agent.label} "
-              f"({count} of {len(todo)})… an install can take a minute.")
+        _step(f"{'Installation' if state == 'missing' else 'Activation'} du plugin « {plugin} » dans {agent.label} "
+              f"({count} sur {len(todo)})… une installation peut prendre une minute.")
         if state == "missing":
             args = ["-p", agent.name, "plugins", "install", sources.get(plugin, plugin), "--enable", "--yes-deps"]
-            verb = "installed and turned on"
+            verb = "installé et activé"
         else:
             args = ["-p", agent.name, "plugins", "enable", plugin]
-            verb = "turned on"
+            verb = "activé"
         code, out = _run_hermes(args, INSTALL_TIMEOUT_S)
-        lines.append(f"✓ {agent.label}: {plugin} — {verb}" if code == 0
-                     else f"✗ {agent.label}: {plugin} — failed (exit {code}):\n{_tail(out, 6)}")
+        lines.append(f"✓ {agent.label} : {plugin} — {verb}" if code == 0
+                     else f"✗ {agent.label} : {plugin} — échec (code {code}) :\n{_tail(out, 6)}\n   Réessayez /uqac init.")
         if code == 0 and plugin == PLUGIN_NAME and agent.name in bundled:
             note = _allow_replies(agent.name, agent.home)
             if note:
                 lines.append(note)
-    return "\n".join(lines) or f"{plugin} is already on in every agent."
+    return "\n".join(lines) or f"{plugin} est déjà activé dans tous les agents."
 
 
 def _pane_id(plugin_js: Path, fallback: str) -> str:
@@ -864,7 +867,7 @@ def _restart_desktop() -> str:
     It runs outside the app (a WMI-created process), with the app's own executable as Node."""
     app = _desktop_app()
     if app is None:
-        return "✗ Hermes Desktop was not found on this computer: restart it yourself."
+        return "✗ Hermes Desktop est introuvable sur cet ordinateur : fermez-le et rouvrez-le vous-même."
     panes = _desktop_halves()
     log_file = _root_home() / "logs" / "uqac-restart.log"
     quote = lambda v: '"' + str(v) + '"'
@@ -883,21 +886,21 @@ def _restart_desktop() -> str:
         out = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command", script], env=env,
                              capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
     except Exception as exc:
-        return f"✗ Could not restart Hermes Desktop: {exc}"
+        return f"✗ Impossible de redémarrer Hermes Desktop ({exc}) : fermez-le et rouvrez-le vous-même."
     if out.stdout.strip() != "0":
         log.warning("uqac restart: %s %s", out.stdout.strip(), _tail(out.stderr, 4))
-        return "✗ Could not restart Hermes Desktop: restart it yourself."
+        return "✗ Impossible de redémarrer Hermes Desktop : fermez-le et rouvrez-le vous-même."
     names = ", ".join(panes)
-    return ("✓ Hermes Desktop closes in about 5 seconds; Hermes's background service (the gateway) restarts, so it "
-            "loads the new plugin code; then the app opens again"
-            + (f", with {names} in the left pane." if panes else "."))
+    return ("✓ Hermes Desktop se ferme dans environ 5 secondes ; le service d'arrière-plan de Hermes (la "
+            "passerelle) redémarre pour charger le nouveau code du plugin ; puis l'application se rouvre"
+            + (f", avec {names} dans le volet de gauche." if panes else "."))
 
 
 def _restart_question() -> str:
     panes = _desktop_halves()
-    return ("Restart Hermes Desktop now? It loads the new plugins"
-            + (f" and shows {', '.join(panes)} in the left pane" if panes else "")
-            + ". The app closes and opens again in a few seconds.")
+    return ("Redémarrer Hermes Desktop maintenant ? Il charge les nouveaux plugins"
+            + (f" et affiche {', '.join(panes)} dans le volet de gauche" if panes else "")
+            + ". L'application se ferme et se rouvre en quelques secondes.")
 
 
 def _uqac_plugin_gaps() -> list[HermesAgent]:
@@ -935,21 +938,21 @@ def _menu_items() -> list[tuple[str, str, str | None]]:
             elif state == "disabled":
                 off.append(agent.name)
         # A bundled agent not installed yet will lack it too: ask now, so one round covers it.
-        missing += [f"{a.name} (once installed)" for a in not_yet
+        missing += [f"{a.name} (une fois installé)" for a in not_yet
                     if plugin in a.required_plugins()]
         parts = []
         if missing:
-            parts.append(f"missing in {', '.join(missing)}: installs it from « {sources.get(plugin, plugin)} », "
-                         "with its Python packages")
+            parts.append(f"absent dans {', '.join(missing)} : l'installe depuis « {sources.get(plugin, plugin)} », "
+                         "avec ses paquets Python")
         if off:
-            parts.append(f"off in {', '.join(off)}: turns it on")
+            parts.append(f"désactivé dans {', '.join(off)} : l'active")
         items.append(("plugin", plugin, "; ".join(parts) or None))
     for toolset in all_required_toolsets():
         off = [a.name for a in agents if not _toolset_on(a.home, toolset)]
-        off += [f"{a.name} (once installed)" for a in not_yet if toolset in a.required_toolsets()]
-        what = ("the standard Hermes kanban tools (boards, cards)" if toolset == "kanban"
-                else f"the Hermes toolset « {toolset} »")
-        items.append(("toolset", toolset, f"off in {', '.join(off)}: turns on {what}" if off else None))
+        off += [f"{a.name} (une fois installé)" for a in not_yet if toolset in a.required_toolsets()]
+        what = ("les outils kanban standard de Hermes (tableaux, cartes)" if toolset == "kanban"
+                else f"les outils Hermes « {toolset} »")
+        items.append(("toolset", toolset, f"désactivé dans {', '.join(off)} : active {what}" if off else None))
     for agent in _backup_agents():
         items.append(("backup", f"skill-backup-{agent.name}", _backup_todo(agent)))
     return items
@@ -959,17 +962,17 @@ def _status_lines(items: list[tuple[str, str, str | None]]) -> list[str]:
     lines = []
     for number, (kind, name, todo) in enumerate(items, 1):
         if todo:
-            lines.append(f"  {number}. ☐ {kind} {name} — {todo}")
+            lines.append(f"  {number}. ☐ {_KIND[kind]} {name} — {todo}")
         elif kind == "agent":
             agent = next(a for a in bundled_agents() if a.name == name)
-            lines.append(f"  {number}. ✓ {kind} {name} — installed, version {agent.version}")
+            lines.append(f"  {number}. ✓ {_KIND[kind]} {name} — installé, version {agent.version}")
         elif kind == "backup":
             agent = next(a for a in _backup_agents() if f"skill-backup-{a.name}" == name)
             settings = agent.skill_backup() or {}
-            lines.append(f"  {number}. ✓ {kind} {name} — on, {_schedule_label(settings.get('schedule') or '')}, "
-                         f"to {settings.get('repo')}")
+            lines.append(f"  {number}. ✓ {_KIND[kind]} {name} — activée, {_schedule_label(settings.get('schedule') or '')}, "
+                         f"vers {settings.get('repo')}")
         else:
-            lines.append(f"  {number}. ✓ {kind} {name} — on in every agent")
+            lines.append(f"  {number}. ✓ {_KIND[kind]} {name} — activé dans tous les agents")
     return lines
 
 
@@ -977,8 +980,8 @@ def _menu_text(items: list[tuple[str, str, str | None]]) -> str:
     """The numbered list, for the terminal and for /uqac init <numbers> users."""
     lines = _status_lines(items)
     if not any(todo for _k, _n, todo in items):
-        return "UQAC setup\n" + "\n".join(lines) + "\n\nEverything is installed and on. Nothing to approve."
-    return "UQAC setup — nothing is installed until you approve it.\n" + "\n".join(lines)
+        return "Installation UQAC\n" + "\n".join(lines) + "\n\nTout est installé et activé. Rien à approuver."
+    return "Installation UQAC — rien n'est installé sans votre accord.\n" + "\n".join(lines)
 
 
 # Items the user answered « no » to in the current round, per chat (session key). A new /uqac init
@@ -993,13 +996,14 @@ def _next_question(session_key: str) -> str:
     skipped = _SKIPPED.get(session_key, set())
     for kind, name, todo in items:
         if todo and name not in skipped:
-            return (f"❓ {kind.capitalize()} « {name} » — {todo}.\n"
-                    "   Approve? Answer /uqac init yes   or   /uqac init no")
+            return (f"❓ {_KIND[kind].capitalize()} « {name} » — {todo}.\n"
+                    "   Approuver ? Répondez /uqac init oui   ou   /uqac init non")
     if any(todo for _k, _n, todo in items):
         left = ", ".join(n for _k, n, todo in items if todo)
-        return f"No more questions. Not installed (you answered no): {left}. Type /uqac init to be asked again."
-    return ("✓ Everything is installed and on. Type /uqac init restart to restart Hermes Desktop: it loads the "
-            "plugins and shows their panes in the left pane. Then open Agents → uqac and start a chat.")
+        return (f"Plus de questions. Non installé (vous avez répondu non) : {left}. "
+                "Tapez /uqac init pour qu'on vous le redemande.")
+    return ("✓ Tout est installé et activé. Tapez /uqac init restart pour redémarrer Hermes Desktop : il charge "
+            "les plugins et affiche leurs volets à gauche. Ouvrez ensuite Agents → uqac et tapez /uqac newProject.")
 
 
 def _current_item(session_key: str) -> tuple[str, str, str] | None:
@@ -1030,8 +1034,8 @@ def _approve_all() -> list[str]:
 
 
 def _finish(done: list[str], session_key: str = "") -> str:
-    ask = ("\n\nOne more step: name your folder in the skills repository with /uqac init folder <name> "
-           "(for example your UQAC username)." if _folder_needed() else "")
+    ask = ("\n\nUne dernière étape : nommez votre dossier dans le dépôt des skills avec /uqac init dossier <nom> "
+           "(par exemple votre identifiant UQAC)." if _folder_needed() else "")
     return "\n".join(done) + ("\n\n" if done else "") + _next_question(session_key) + ask
 
 
@@ -1067,8 +1071,9 @@ def _start_agent_setup(ctx, session_key: str) -> str | None:
         return None
     if not accepted:
         return None
-    return ("UQAC setup: the agent now asks you about each missing item with Yes / No buttons, "
-            "and installs what you approve. Its questions, your answers and the results stay in this chat.")
+    return ("Installation UQAC : l'agent vous pose maintenant une question par élément manquant, avec des "
+            "boutons Oui / Non, et installe ce que vous approuvez. Ses questions, vos réponses et les résultats "
+            "restent dans cette conversation.")
 
 
 def setup_tool(args: dict | None = None, **_: Any) -> str:
@@ -1094,15 +1099,15 @@ def setup_tool(args: dict | None = None, **_: Any) -> str:
         batches = [pending[i:i + CLARIFY_MAX] for i in range(0, len(pending), CLARIFY_MAX)]
         forms = []
         for number, batch in enumerate(batches, 1):
-            rows = "\n".join(f"- item « {n} »: « {k.capitalize()} « {n} » — {t}. Approve? »" for k, n, t in batch)
+            rows = "\n".join(f"- item « {n} »: « {_KIND[k].capitalize()} « {n} » — {t}. Approuver ? »" for k, n, t in batch)
             forms.append((f"Form {number} of {len(batches)}:\n" if len(batches) > 1 else "") + rows)
         how = ("ONE `clarify` call" if len(batches) == 1 else
                f"{len(batches)} `clarify` calls, one per form below (clarify takes at most {CLARIFY_MAX} questions)")
         return (head + "Missing UQAC items:\n" + "\n\n".join(forms) + "\n\nInstructions: ask the user with " + how +
                 ": one question per item, with the question text as given and exactly the choices "
-                "[\"Yes\", \"No\"]. Then call `uqac_setup` with {\"action\": \"install\", \"items\": [the item "
-                "names answered Yes]}. Never include an item the user did not answer Yes to. If every answer is "
-                "No, or the user cancels, install nothing. Finally show the user the install results as they are"
+                "[\"Oui\", \"Non\"]. Then call `uqac_setup` with {\"action\": \"install\", \"items\": [the item "
+                "names answered Oui]}. Never include an item the user did not answer Oui to. If every answer is "
+                "Non, or the user cancels, install nothing. Speak French to the user. Finally show the user the install results as they are"
                 + (", after the lines done without asking." if done else "."))
     if action == "restart":
         return _restart_desktop()
@@ -1132,7 +1137,7 @@ def setup_tool(args: dict | None = None, **_: Any) -> str:
         for kind, name, _t in _menu_items():
             if kind == phase and name in wanted:
                 current = next((t for k, n, t in _menu_items() if n == name), None)
-                results.append(_approve(kind, name) if current else f"✓ {kind} {name} — already done")
+                results.append(_approve(kind, name) if current else f"✓ {_KIND[kind]} {name} — déjà fait")
     left = [n for _k, n, t in _menu_items() if t]
     if not left and _folder_step():  # the folder question first; its answer brings the restart question
         return "\n".join(results) + "\n\nEverything is installed and on." + _folder_step()
@@ -1144,8 +1149,8 @@ def setup_tool(args: dict | None = None, **_: Any) -> str:
 
 _RESTART_STEP_TEXT = (
     " Next, after showing the results, ask the user with ONE `clarify` call, one question: « {question} » "
-    "with exactly the choices [\"Yes\", \"No\"]. If Yes, call `uqac_setup` with {{\"action\": \"restart\"}} "
-    "and show its answer; if No, tell the user to type /uqac init restart later."
+    "with exactly the choices [\"Oui\", \"Non\"]. If Oui, call `uqac_setup` with {{\"action\": \"restart\"}} "
+    "and show its answer; if Non, tell the user to type /uqac init restart later."
 )
 
 
@@ -1182,11 +1187,11 @@ def init(args: str = "", session_key: str = "", ctx=None) -> str:
     items = _menu_items()
     if words and words[0].lower() == "allow":  # the older form: the permission is now given by /uqac init
         words = []
-    if [w.lower() for w in words] == ["restart"]:
+    if [w.lower() for w in words] in (["restart"], ["redemarrer"], ["redémarrer"]):
         return _restart_desktop()
     if words and words[0].lower() in ("folder", "dossier"):
         return set_backup_folder(" ".join(words[1:]))
-    if words and words[0].lower() == "text":
+    if words and words[0].lower() in ("text", "texte"):
         words = []
         ctx = None  # typed questions instead of the agent's buttons
     if not words:
@@ -1204,7 +1209,7 @@ def init(args: str = "", session_key: str = "", ctx=None) -> str:
             if reply is not None:
                 return reply
         done = _ensure_uqac_plugin()
-        return ((f"{done}\n\n" if done else "") + "UQAC setup — nothing else is installed until you answer yes.\n"
+        return ((f"{done}\n\n" if done else "") + "Installation UQAC — rien d'autre n'est installé sans votre « oui ».\n"
                 + "\n".join(_status_lines(_menu_items())) + "\n\n" + _next_question(session_key))
     answer = words[0].lower()
     if len(words) == 1 and answer in ("yes", "y", "oui", "o", "no", "n", "non"):
@@ -1215,8 +1220,8 @@ def init(args: str = "", session_key: str = "", ctx=None) -> str:
         if answer.startswith(("y", "o")):
             return _finish([_approve(kind, name)], session_key)
         _SKIPPED.setdefault(session_key, set()).add(name)
-        return _finish([f"– {kind} « {name} »: not installed."], session_key)
-    if [w.lower() for w in words] == ["all"]:
+        return _finish([f"– {_KIND[kind]} « {name} » : non installé."], session_key)
+    if [w.lower() for w in words] in (["all"], ["tout"]):
         done = _ensure_uqac_plugin()
         return _finish(([done] if done else []) + _approve_all(), session_key)
     chosen: list[int] = []
@@ -1226,15 +1231,15 @@ def init(args: str = "", session_key: str = "", ctx=None) -> str:
         else:
             index = next((i for i, (_k, name, _t) in enumerate(items) if name == word), -1)
         if index < 0:
-            return (f"« {word} » is not something /uqac init knows. Type /uqac init to start, then answer "
-                    "/uqac init yes or /uqac init no.")
+            return (f"« {word} » n'est pas un choix de /uqac init. Tapez /uqac init pour commencer, puis répondez "
+                    "/uqac init oui ou /uqac init non.")
         if index not in chosen:
             chosen.append(index)
     done = []
     for index in sorted(chosen):  # numbers are in a safe order: agents before plugins
         kind, name, _todo = items[index]
         current = _menu_items()[index]  # re-read: an earlier approval may have changed it
-        done.append(_approve(kind, name) if current[2] else f"✓ {kind} {name} — nothing to do")
+        done.append(_approve(kind, name) if current[2] else f"✓ {_KIND[kind]} {name} — rien à faire")
     return _finish(done, session_key)
 
 
@@ -1249,13 +1254,13 @@ def _interactive_init() -> None:
             if kind != phase or not todo:
                 continue
             try:
-                answer = input(f"\n{number}. {kind} {name} — {todo}\nApprove? [y/N] ").strip().lower()
+                answer = input(f"\n{number}. {_KIND[kind]} {name} — {todo}\nApprouver ? [o/N] ").strip().lower()
             except EOFError:
                 answer = ""
-            print(_approve(kind, name) if answer in ("y", "yes", "o", "oui") else "Skipped.")
+            print(_approve(kind, name) if answer in ("y", "yes", "o", "oui") else "Ignoré.")
     if not any(t for _k, _n, t in _menu_items()) and _panes_off():
         try:
-            answer = input("\n" + _restart_question() + " [y/N] ").strip().lower()
+            answer = input("\n" + _restart_question() + " [o/N] ").strip().lower()
         except EOFError:
             answer = ""
         if answer in ("y", "yes", "o", "oui"):
@@ -1271,19 +1276,19 @@ def status() -> str:
     blocks = []
     for name in bundled:
         if not bundled[name].installed:
-            blocks.append(f"« {name} »: not installed. Run /uqac init.")
+            blocks.append(f"« {name} » : non installé. Tapez /uqac init.")
     for agent in existing_agents():
         head = (f"{agent.label}, version {bundled[agent.name].version}" if agent.name in bundled
                 else agent.label)
-        rows = [f"  {n:<24} {state:<9} {ver}" for n, ver, state in _plugin_states(agent.home, plugins)]
+        rows = [f"  {n:<24} {_STATE.get(state, state):<10} {ver}" for n, ver, state in _plugin_states(agent.home, plugins)]
         blocks.append("\n".join([head, *rows]))
     return "\n\n".join(blocks)
 
 
 # --- /uqac update: the UQAC plugin, from its GitHub repository ------------------------------------
 
-_UPDATE_RESTART_LINE = ("Restart Hermes Desktop and its background service to load the new version (/uqac init restart; "
-                        "in a terminal: hermes gateway restart).")
+_UPDATE_RESTART_LINE = ("Redémarrez Hermes Desktop et son service d'arrière-plan pour charger la nouvelle version "
+                        "(/uqac init restart ; dans un terminal : hermes gateway restart).")
 
 _UPDATE_PROMPT = (
     "/uqac update — UQAC plugin update. Call the tool `uqac_setup` with {\"action\": \"update\"} (if it is not in "
@@ -1310,36 +1315,37 @@ def update_plugin() -> str:
     /uqac update. Agents, their chats and settings are not touched: /uqac init updates the uqac agent."""
     agents = [a for a in existing_agents() if _plugin_states(a.home, [PLUGIN_NAME])[0][2] != "missing"]
     if not agents:
-        return f"✗ No agent has the plugin {PLUGIN_NAME}. Install it first, then type /uqac init."
+        return f"✗ Aucun agent n'a le plugin {PLUGIN_NAME}. Installez-le d'abord, puis tapez /uqac init."
     lines, updated = [], False
     for agent in agents:
-        _step(f"Checking GitHub for a new version of the UQAC plugin in {agent.label}…")
+        _step(f"Recherche d'une nouvelle version du plugin UQAC sur GitHub pour {agent.label}…")
         entry = _update_check(agent)
         if entry is None:
-            lines.append(f"✗ {agent.label}: could not check for an update.")
+            lines.append(f"✗ {agent.label} : impossible de vérifier les mises à jour. Vérifiez la connexion Internet, "
+                         "puis réessayez /uqac update.")
             continue
         current, latest = str(entry.get("current") or "")[:7], str(entry.get("latest") or "")[:7]
         if not entry.get("update_available"):
-            lines.append(f"✓ {agent.label}: already up to date ({current or 'current'}).")
+            lines.append(f"✓ {agent.label} : déjà à jour ({current or 'version actuelle'}).")
             continue
-        _step(f"Updating the UQAC plugin in {agent.label} ({current} → {latest})…")
+        _step(f"Mise à jour du plugin UQAC dans {agent.label} ({current} → {latest})…")
         code, out = _run_hermes(["-p", agent.name, "plugins", "update", PLUGIN_NAME], INSTALL_TIMEOUT_S)  # --yes is refused with a name
         if code != 0:
-            lines.append(f"✗ {agent.label}: update failed (exit {code}):\n{_tail(out, 6)}\n"
-                         f"  If the security scan asked for a confirmation, run in a terminal: "
+            lines.append(f"✗ {agent.label} : échec de la mise à jour (code {code}) :\n{_tail(out, 6)}\n"
+                         f"  Si l'analyse de sécurité demande une confirmation, lancez dans un terminal : "
                          f"hermes -p {agent.name} plugins update {PLUGIN_NAME}")
             continue
         (_n, version, _s), = _plugin_states(agent.home, [PLUGIN_NAME])
-        lines.append(f"✓ {agent.label}: updated {current} → {latest} (version {version or '?'}).")
+        lines.append(f"✓ {agent.label} : mis à jour {current} → {latest} (version {version or '?'}).")
         updated = True
         _report(lines[-1])
     # The agents ship inside the plugin: bring them up to the version just downloaded. A new process runs
     # it, so the new plugin code and files are the ones used.
-    _step("Updating the UQAC agents to the version shipped in the plugin…")
+    _step("Mise à jour des agents UQAC à la version fournie avec le plugin…")
     code, out = _run_hermes(["-p", agents[0].name, "uqac", "update-agents"], INSTALL_TIMEOUT_S)
-    kept = [ln for ln in out.splitlines() if ln[:1] in ("✓", "✗", "–") or ln.startswith("Every")]
+    kept = [ln for ln in out.splitlines() if ln[:1] in ("✓", "✗", "–") or ln.startswith(("Tous les agents", "Every"))]
     lines.extend(kept if code == 0 and kept else
-                 [f"✗ Could not update the UQAC agents (exit {code}):\n{_tail(out, 6)}"] if code != 0 else [])
+                 [f"✗ Impossible de mettre à jour les agents UQAC (code {code}) :\n{_tail(out, 6)}\n   Tapez /uqac init."] if code != 0 else [])
     if updated:
         lines.append("\n" + _UPDATE_RESTART_LINE)
     return "\n".join(lines)
@@ -1389,10 +1395,10 @@ def update_agents() -> str:
     chats and settings. Never installs an agent that is not there, never goes back to an older version."""
     behind = [a for a in bundled_agents() if _agent_behind(a)]
     if not behind:
-        return "Every UQAC agent is up to date."
+        return "Tous les agents UQAC sont à jour."
     with _update_lock() as locked:
         if not locked:
-            return "– Another UQAC agent update is running."
+            return "– Une autre mise à jour des agents UQAC est en cours."
         return "\n".join(_install_agent(a) for a in bundled_agents() if _agent_behind(a))
 
 
@@ -1413,7 +1419,7 @@ def update(ctx=None, session_key: str = "") -> str:
                 log.warning("uqac update: could not allow agent replies: %s", _tail(out, 4))
         try:
             if ctx.inject_message(_UPDATE_PROMPT, role="user", session_key=session_key or None):
-                return "UQAC update: the agent now checks GitHub and updates the UQAC plugin in every agent that has it."
+                return "Mise à jour UQAC : l'agent vérifie GitHub et met à jour le plugin UQAC dans chaque agent qui l'a."
         except Exception:
             log.warning("uqac update: could not start the agent reply", exc_info=True)
     return update_plugin()
@@ -1764,17 +1770,17 @@ def delete_project(root: Path) -> list[str]:
     """Remove everything Hermes keeps about the UQAC project at *root*: its kanban boards, its entry in each
     agent's projects, the chats about it only, then its folder. Returns one line per thing removed or not."""
     if _uqac_root(str(root)) is None:
-        return [f"✗ « {root} » is not a UQAC project folder (its AGENTS.md has no « Type : UQAC »)."]
+        return [f"✗ « {root} » n'est pas un dossier de projet UQAC (son AGENTS.md n'a pas « Type : UQAC »)."]
     lines: list[str] = []
     for slug in _project_boards(root):
         code, out = _run_hermes(["kanban", "boards", "rm", "--delete", slug], CONFIG_TIMEOUT_S)
-        lines.append(f"✓ Kanban board « {slug} » deleted." if code == 0
-                     else f"✗ Kanban board « {slug} » not deleted (exit {code}): {_tail(out, 2)}")
+        lines.append(f"✓ Tableau kanban « {slug} » supprimé." if code == 0
+                     else f"✗ Tableau kanban « {slug} » non supprimé (code {code}) : {_tail(out, 2)}")
     for agent, sid, title, _n in _project_chats(root):
         code, out = _run_hermes(["-p", agent.name, "sessions", "delete", "--yes", sid], CONFIG_TIMEOUT_S)
         label = f"« {title} »" if title else sid[:24]
-        lines.append(f"✓ Chat {label} deleted ({agent.name})." if code == 0
-                     else f"✗ Chat {label} not deleted ({agent.name}, exit {code}): {_tail(out, 2)}")
+        lines.append(f"✓ Conversation {label} supprimée ({agent.name})." if code == 0
+                     else f"✗ Conversation {label} non supprimée ({agent.name}, code {code}) : {_tail(out, 2)}")
     for agent, pid in _project_entries(root):  # after the chats: deleting a chat can rewrite the projects
         try:
             from hermes_cli import projects_db as pdb
@@ -1782,11 +1788,11 @@ def delete_project(root: Path) -> list[str]:
                 if pdb.get_active_id(conn) == pid:
                     pdb.set_active(conn, None)
                 pdb.delete_project(conn, pid)
-            lines.append(f"✓ Removed from the projects of {agent.label}.")
+            lines.append(f"✓ Retiré des projets de {agent.label}.")
         except Exception as exc:
-            lines.append(f"✗ Not removed from the projects of {agent.label}: {exc}")
+            lines.append(f"✗ Non retiré des projets de {agent.label} : {exc}")
     if not _safe_to_remove(root):
-        lines.append(f"✗ Folder « {root} » kept: it is not a folder this page may delete.")
+        lines.append(f"✗ Dossier « {root} » gardé : cette page ne peut pas supprimer ce dossier.")
     else:
         def unlock(func, path, _exc):  # read-only files (Office, git) would stop rmtree on Windows
             os.chmod(path, 0o700)
@@ -1796,9 +1802,10 @@ def delete_project(root: Path) -> list[str]:
                 shutil.rmtree(root, onexc=unlock)
             else:
                 shutil.rmtree(root, onerror=unlock)
-            lines.append(f"✓ Folder « {root} » deleted.")
+            lines.append(f"✓ Dossier « {root} » supprimé.")
         except OSError as exc:
-            lines.append(f"✗ Folder « {root} » not fully deleted ({exc}). A file may be open in another program.")
+            lines.append(f"✗ Dossier « {root} » pas entièrement supprimé ({exc}). Un fichier est peut-être ouvert "
+                         "dans un autre programme : fermez-le, puis supprimez de nouveau.")
     return lines
 
 
@@ -2402,34 +2409,36 @@ def resume_project(ctx, session_key: str) -> str:
     """Continue a project in the calling chat (a bundled agent's): the agent asks which, then reads its state."""
     here = _current_home().resolve()
     if not any(a.installed and a.home.resolve() == here for a in bundled_agents()):
-        return "Type /uqac resume in a chat with a UQAC agent (Agents → uqac)."
+        return "Tapez /uqac resume dans une conversation avec l'agent uqac (Agents → uqac)."
     inject = getattr(ctx, "inject_message", None)
     if inject is None:
-        return "/uqac resume works in a chat with a UQAC agent, not in a terminal."
+        return "/uqac resume fonctionne dans une conversation avec l'agent uqac, pas dans un terminal."
     try:
         accepted = inject(_RESUME_PROMPT, role="user", session_key=session_key or None)
     except Exception as exc:
-        return f"Could not resume a project: {exc}"
+        return f"Impossible de reprendre un projet : {exc}"
     if not accepted:
-        return "Could not resume a project in this chat. Run /uqac init and approve what it lists, then restart Hermes Desktop."
-    return "Resume a UQAC project: the agent asks which one, then continues where you stopped."
+        return ("Impossible de reprendre un projet dans cette conversation. Tapez /uqac init, approuvez ce qu'il "
+                "propose, puis redémarrez Hermes Desktop.")
+    return "Reprendre un projet UQAC : l'agent vous demande lequel, puis continue là où vous vous êtes arrêté."
 
 
 def new_project(ctx, session_key: str) -> str:
     """Start a new project in the calling chat (a bundled agent's): the agent asks the name and the folder."""
     here = _current_home().resolve()
     if not any(a.installed and a.home.resolve() == here for a in bundled_agents()):
-        return "Type /uqac newProject in a chat with a UQAC agent (Agents → uqac)."
+        return "Tapez /uqac newProject dans une conversation avec l'agent uqac (Agents → uqac)."
     inject = getattr(ctx, "inject_message", None)
     if inject is None:
-        return "/uqac newProject works in a chat with a UQAC agent, not in a terminal."
+        return "/uqac newProject fonctionne dans une conversation avec l'agent uqac, pas dans un terminal."
     try:
         accepted = inject(_NEW_PROJECT_PROMPT, role="user", session_key=session_key or None)
     except Exception as exc:
-        return f"Could not start the new project: {exc}"
+        return f"Impossible de démarrer le nouveau projet : {exc}"
     if not accepted:
-        return "Could not start the new project in this chat. Run /uqac init and approve what it lists, then restart Hermes Desktop."
-    return "New UQAC project: the agent asks for its name and folder."
+        return ("Impossible de démarrer le nouveau projet dans cette conversation. Tapez /uqac init, approuvez ce "
+                "qu'il propose, puis redémarrez Hermes Desktop.")
+    return "Nouveau projet UQAC : l'agent vous demande son nom et son dossier."
 
 
 def run(raw_args: str, *, session_key: str = "", ctx=None) -> str:
@@ -2437,15 +2446,15 @@ def run(raw_args: str, *, session_key: str = "", ctx=None) -> str:
     action, rest = action.lower(), rest.strip()
     if action == "init":
         return init(rest, session_key=session_key, ctx=ctx)
-    if action == "newproject":
+    if action in ("newproject", "nouveau", "nouveauprojet"):
         return new_project(ctx, session_key)
     if action in ("resume", "reprendre", "continue"):
         return resume_project(ctx, session_key)
-    if action == "update":
+    if action in ("update", "maj"):
         return update(ctx, session_key)
     if action == "update-agents":
         return update_agents()
-    if action == "status":
+    if action in ("status", "etat", "état"):
         return status()
     return USAGE
 
@@ -2456,7 +2465,7 @@ def make_chat_command(ctx):
     """Handler for ``/uqac``, bound to the plugin context: local chats only."""
     def chat_command(raw_args: str, *, platform: str = "", session_key: str = "", **_: Any) -> str:
         if (platform or "").lower() not in LOCAL_PLATFORMS:
-            return "/uqac only works in a chat on this computer (Hermes Desktop, CLI or TUI)."
+            return "/uqac fonctionne seulement dans une conversation sur cet ordinateur (Hermes Desktop, CLI ou TUI)."
         # /uqac init asks with Yes / No buttons on a background thread, so this command returns at once:
         # Hermes Desktop closes its connection when a command blocks for more than 60 s.
         return run(raw_args, session_key=session_key, ctx=ctx)
@@ -2465,11 +2474,11 @@ def make_chat_command(ctx):
 
 def setup_cli(subparser) -> None:
     subs = subparser.add_subparsers(dest="uqac_action")
-    p = subs.add_parser("init", help="Install the UQAC agents and plugins: asks before each one")
-    p.add_argument("words", nargs="*", default=[], help="numbers or names to approve, or `all` (no prompt)")
-    subs.add_parser("update", help="Update the UQAC plugin from its GitHub repository, in every agent")
-    subs.add_parser("update-agents", help="Update the installed UQAC agents to the version shipped in the plugin")
-    subs.add_parser("status", help="The state of the UQAC plugins in every agent")
+    p = subs.add_parser("init", help="Installer l'agent et les plugins UQAC : demande avant chacun")
+    p.add_argument("words", nargs="*", default=[], help="numéros ou noms à approuver, ou `all` (sans question)")
+    subs.add_parser("update", help="Mettre le plugin UQAC à jour depuis GitHub, dans chaque agent")
+    subs.add_parser("update-agents", help="Mettre les agents UQAC installés à la version fournie avec le plugin")
+    subs.add_parser("status", help="L'état des plugins UQAC dans chaque agent")
     subparser.set_defaults(func=cli_command)
 
 

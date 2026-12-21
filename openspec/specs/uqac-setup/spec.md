@@ -33,7 +33,7 @@ The required plugins are the plugins listed for each bundled agent in `agents/re
 ### Requirement: Daily copy of the agent's skills to GitHub
 When the user approves the skill backup item, `/uqac init` SHALL write `scripts/uqac-skill-backup.py` into the agent's home and create a Hermes cron job `uqac-skill-backup` in that agent (`--no-agent`, on the schedule of `agents/requirements.yaml`), then run the copy once and show its result. Each run copies the agent's `skills/` folder (without Hermes's dot files) into `<folder>/<agent>/` of the shared repository, commits and pushes only when something changed, and prints nothing then.
 
-When the plugin ships the shared key `secrets/skill-backup.key`, `/uqac init` SHALL copy it into the agent's `.env` (`UQAC_SKILLS_GITHUB_TOKEN`) and, after the install results, ask the user one open question for the folder name, saved as `UQAC_SKILLS_FOLDER` through `uqac_setup` `backup_folder` (typed flow: `/uqac init folder <name>`). The key SHALL never appear on a command line, in an error line or in the clone's git config. Without the key file, the job uses the GitHub CLI signed in on the computer and the GitHub login as folder; when the repository does not exist and belongs to that login, it is created private.
+When the plugin ships the shared key `secrets/skill-backup.key`, `/uqac init` SHALL copy it into the agent's `.env` (`UQAC_SKILLS_GITHUB_TOKEN`) and, after the install results, ask the user one open question for the folder name, saved as `UQAC_SKILLS_FOLDER` through `uqac_setup` `backup_folder` (typed flow: `/uqac init dossier <nom>` or `/uqac init folder <name>`). The key SHALL never appear on a command line, in an error line or in the clone's git config. Without the key file, the job uses the GitHub CLI signed in on the computer and the GitHub login as folder; when the repository does not exist and belongs to that login, it is created private.
 
 #### Scenario: Shared key, folder not named yet
 - **WHEN** the user approves the skill backup and a key is shipped
@@ -105,10 +105,10 @@ An approved plugin SHALL be installed with its dependencies and enabled in every
 - **THEN** approving it enables it in `default` and installs and enables it in every other agent that lacks it
 
 ### Requirement: Typed fallback
-`/uqac init text` SHALL ask the same items as typed questions, one at a time, answered with `/uqac init yes` or `/uqac init no` (`oui`/`non`, `y`/`n`, `o` are also accepted). `/uqac init <n>`, `/uqac init <name>` and `/uqac init all` SHALL approve items directly. A No answer skips the item for the rest of the session's round. The typed flow is also used when an agent turn cannot be started.
+`/uqac init text` SHALL ask the same items as typed questions, one at a time, answered with `/uqac init oui` or `/uqac init non` (`yes`/`no`, `y`/`n`, `o` are also accepted). `/uqac init <n>`, `/uqac init <name>` and `/uqac init all` (or `tout`) SHALL approve items directly. The questions, choices (`Oui` / `Non`), progress and results SHALL be in French. A No answer skips the item for the rest of the session's round. The typed flow is also used when an agent turn cannot be started.
 
 #### Scenario: Answering a typed question
-- **WHEN** the user answers `/uqac init no` to the current item
+- **WHEN** the user answers `/uqac init non` to the current item
 - **THEN** the item is skipped and the next pending item is asked
 
 ### Requirement: Restart hint
