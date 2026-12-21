@@ -3,13 +3,15 @@
 //
 // Hermes Desktop keeps each plugin pane's on/off in its browser storage (localStorage key
 // hermes.desktop.pluginDecisions.v2), locked while the app runs, and lets no plugin change it. So this:
-//   1. waits a few seconds (the agent's reply ends), then closes Hermes Desktop;
+//   1. waits a few seconds (the agent's reply ends), then asks Hermes Desktop to quit normally (close-app.ps1),
+//      stopping it by force only if it is still running 20 s later;
 //   2. turns the given panes on in that storage (other choices are kept);
 //   3. starts Hermes Desktop again.
 // Usage: restart.cjs --storage <leveldb dir> --app <AppUserModelID> --log <file> <pane id> [...]
 
 const { execFileSync, spawn } = require('child_process')
 const fs = require('fs')
+const path = require('path')
 
 const args = process.argv.slice(2)
 const opt = name => {
@@ -80,11 +82,27 @@ async function main() {
   log(`start: panes ${panes.join(', ') || '(none)'}`)
   await sleep(5000)
   const running = appPids()
-  for (const pid of running) {
-    try { execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' }) } catch {}
+  // First a normal quit (close-app.ps1), so Hermes records a clean exit and shows no « didn't close
+  // normally » notice on its next start. Only an app still running after 20 s is stopped by force.
+  try {
+    const asked = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+      '-File', path.join(__dirname, 'close-app.ps1'), '-ProcessIds', running.join(',')],
+    { encoding: 'utf8', timeout: 60000, windowsHide: true }).trim()
+    log(`asked Hermes Desktop to quit (${asked} window(s))`)
+  } catch (e) {
+    log(`normal quit not asked: ${e.message}`)
   }
-  for (let i = 0; i < 30 && appPids().length; i++) await sleep(500)
-  log(`closed Hermes Desktop (${running.length} process(es))`)
+  for (let i = 0; i < 40 && appPids().length; i++) await sleep(500)
+  const left = appPids()
+  if (left.length) {
+    for (const pid of left) {
+      try { execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], { stdio: 'ignore' }) } catch {}
+    }
+    for (let i = 0; i < 30 && appPids().length; i++) await sleep(500)
+    log(`Hermes Desktop did not quit within 20 s: stopped by force (${left.length} process(es))`)
+  } else {
+    log(`Hermes Desktop quit normally (${running.length} process(es))`)
+  }
   try {
     if (panes.length && storage) await turnOn(panes)
   } catch (e) {
