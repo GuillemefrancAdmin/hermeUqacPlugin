@@ -3,7 +3,8 @@
  *
  * Sidebar « UQAC Projets » (/uqac-projets): the UQAC projects (AGENTS.md « Type : UQAC »). A project opens on one tab per
  * LGGRI phase (Fiche d'initiative … Clôture et bilan). Each tab shows the phase's status (done, current,
- * upcoming), for the current phase where the user stopped (the agent's resume note), and the cards of its kanban board.
+ * upcoming), for the current phase where the user stopped (the agent's resume note), and its kanban board, drawn like
+ * Hermes's Kanban page (its board component is not part of the plugin SDK).
  *
  * To show more in a phase tab, add a component to PHASE_SECTIONS: it receives { phase, project }.
  * Data: GET /projects and GET /workspace/{id}/phases (dashboard/plugin_api.py).
@@ -47,9 +48,6 @@ async function backendFetch(path, options = {}) {
 
 const STATUS_LABEL = { done: 'Terminée', current: 'En cours', upcoming: 'À venir' }
 const STATUS_MARK = { done: '✓', current: '●', upcoming: '○' }
-// The cards are the process's steps, chained: one current step (ready), or waiting for the user (blocked).
-const CARD_LABEL = { done: 'Terminée', ready: 'Étape courante', todo: 'À venir', blocked: 'En attente de vous', running: 'En cours',
-  scheduled: 'Planifié', triage: 'À trier', archived: 'Archivé' }
 
 // ---------------------------------------------------------------------------
 // Sections of a phase tab: add one here to show more in every phase.
@@ -74,17 +72,84 @@ function StatusSection({ phase }) {
   })
 }
 
+// The board as Hermes's Kanban page draws it: one column per status, in Hermes's order, with its icons and colours
+// (apps/desktop/src/plugins/kanban/types.ts COLUMN_META). The step numbers keep the process order.
+const COLUMNS = [
+  { name: 'todo', label: 'À venir', tone: 'var(--ui-text-secondary)', always: true },
+  { name: 'triage', label: 'À trier', tone: 'var(--ui-text-tertiary)' },
+  { name: 'scheduled', label: 'Planifiée', tone: '#a78bfa' },
+  { name: 'ready', label: 'Étape courante', tone: '#60a5fa', always: true },
+  { name: 'running', label: 'En cours', tone: '#34d399', always: true },
+  { name: 'blocked', label: 'En attente de vous', tone: '#f87171', always: true },
+  { name: 'review', label: 'En revue', tone: '#fbbf24' },
+  { name: 'done', label: 'Terminée', tone: 'var(--ui-text-tertiary)', always: true }
+]
+
+function BoardCard({ card, number, tone }) {
+  const note = card.current ? (card.comments || []).slice(-1)[0] : card.status === 'done' ? card.result : ''
+  return jsxs('div', {
+    className: `flex flex-col gap-1.5 rounded-md border border-l-2 bg-(--ui-bg-elevated) p-2.5 text-xs ${card.current ? 'border-(--dt-composer-ring)' : 'border-(--ui-stroke-tertiary)'}`,
+    style: { borderLeftColor: tone },
+    title: card.title,
+    children: [
+      jsxs('div', {
+        className: 'flex items-start gap-1.5',
+        children: [
+          jsx('span', { className: 'shrink-0 tabular-nums text-(--ui-text-tertiary)', children: `${number}.` }),
+          jsx('span', {
+            className: card.status === 'done' ? 'min-w-0 flex-1 text-(--ui-text-tertiary)' : card.current ? 'min-w-0 flex-1 font-semibold' : 'min-w-0 flex-1 font-medium',
+            children: card.title
+          })
+        ]
+      }),
+      note && jsx('div', { className: 'line-clamp-3 whitespace-pre-line text-[11px] text-(--ui-text-tertiary)', children: note })
+    ]
+  })
+}
+
+function BoardColumn({ column, cards, numbers }) {
+  return jsxs('div', {
+    className: 'flex w-56 shrink-0 flex-col gap-2 rounded-lg bg-[color-mix(in_srgb,var(--ui-bg-quinary)_50%,transparent)] p-2',
+    children: [
+      jsxs('header', {
+        className: 'flex h-5 items-center gap-1.5 px-1',
+        children: [
+          jsx('span', { className: 'size-1.5 rounded-full', style: { backgroundColor: column.tone } }),
+          jsx('span', { className: 'truncate text-[0.6875rem] font-medium uppercase tracking-wide text-(--ui-text-tertiary)', children: column.label }),
+          jsx('span', { className: 'text-[0.625rem] tabular-nums text-(--ui-text-quaternary)', children: cards.length })
+        ]
+      }),
+      ...cards.map((c) => jsx(BoardCard, { key: c.id, card: c, number: numbers.get(c.id), tone: column.tone })),
+      cards.length === 0 && jsx('div', { className: 'px-1 py-2 text-center text-[11px] text-(--ui-text-quaternary)', children: '—' })
+    ]
+  })
+}
+
 function CardsSection({ phase }) {
   const cards = phase.cards || []
   const done = cards.filter((c) => c.status === 'done').length
+  const numbers = new Map(cards.map((c, i) => [c.id, i + 1]))
+  const columns = COLUMNS.filter((col) => col.always || cards.some((c) => c.status === col.name))
   return jsxs('section', {
     className: 'flex flex-col gap-2 rounded-lg border border-(--ui-stroke-secondary) p-4',
     children: [
       jsxs('div', {
-        className: 'flex items-center justify-between',
+        className: 'flex items-center justify-between gap-2',
         children: [
-          jsx('h3', { className: 'text-sm font-semibold', children: 'Étapes (tableau kanban)' }),
-          phase.board_exists && jsx(Badge, { variant: 'outline', className: 'text-[10px]', children: `${done} / ${cards.length}` })
+          jsx('h3', { className: 'text-sm font-semibold', children: 'Tableau kanban' }),
+          jsxs('div', {
+            className: 'flex items-center gap-2',
+            children: [
+              phase.board_exists && jsx(Badge, { variant: 'outline', className: 'text-[10px]', children: `${done} / ${cards.length} terminées` }),
+              phase.board_exists && jsx(Button, {
+                size: 'sm',
+                variant: 'ghost',
+                title: `Ouvre la page Kanban de Hermes ; choisissez-y le tableau « ${phase.board} ».`,
+                onClick: () => host.navigate('/kanban'),
+                children: 'Ouvrir dans Kanban'
+              })
+            ]
+          })
         ]
       }),
       jsx('div', { className: 'text-[11px] text-(--ui-text-tertiary)', children: phase.board }),
@@ -96,29 +161,9 @@ function CardsSection({ phase }) {
               : 'Le tableau de cette phase n\u2019a pas été créé.'
           })
         : jsx('div', {
-            className: 'flex flex-col gap-1.5',
-            children: cards.map((c, i) =>
-              jsxs('div', {
-                key: c.id,
-                className: `flex flex-col gap-1 rounded-lg border px-3 py-2 text-xs ${c.current ? 'border-(--ui-stroke-primary) bg-(--ui-surface-secondary)' : 'border-(--ui-stroke-secondary)'}`,
-                children: [
-                  jsxs('div', {
-                    className: 'flex items-center justify-between gap-2',
-                    children: [
-                      jsx('span', {
-                        className: c.status === 'done' ? 'min-w-0 flex-1 truncate text-(--ui-text-tertiary) line-through'
-                          : c.current ? 'min-w-0 flex-1 truncate font-semibold' : 'min-w-0 flex-1 truncate font-medium',
-                        children: `${i + 1}. ${c.current ? '▶ ' : ''}${c.title}`
-                      }),
-                      jsx(Badge, { variant: c.current ? 'secondary' : 'outline', className: 'text-[10px]', children: CARD_LABEL[c.status] || c.status })
-                    ]
-                  }),
-                  c.current && (c.comments || []).length > 0 && jsx('div', {
-                    className: 'whitespace-pre-line text-[11px] text-(--ui-text-tertiary)',
-                    children: c.comments[c.comments.length - 1]
-                  })
-                ]
-              })
+            className: 'flex gap-2 overflow-x-auto pb-1',
+            children: columns.map((col) =>
+              jsx(BoardColumn, { key: col.name, column: col, numbers, cards: cards.filter((c) => c.status === col.name) })
             )
           })
     ]
