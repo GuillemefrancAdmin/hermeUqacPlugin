@@ -1661,8 +1661,54 @@ def write_fiche(root: Path, fiche: Any, short_title: str = "") -> str:
         out = fiche_docx.fill(fiche, folder / name)
     except (OSError, KeyError, ValueError) as exc:
         return f"✗ Could not write the Word fiche: {exc}"
-    return (f"✓ Fiche d'initiative V{version} saved (Word): {out}"
+    return (f"✓ Fiche d'initiative V{version} saved (Word): {out}\nLink: [{out.name}]({out.as_uri()})"
             + (f"\n⚠ Ignored fields (not in the template): {', '.join(unknown)}." if unknown else ""))
+
+
+def _latest_fiche(root: Path) -> Path | None:
+    found = [(int(m.group(1)), f) for f in (root / PHASE_FOLDERS[0]).glob("FI_*_V*.docx")
+             if (m := re.search(r"_V(\d+)\.docx$", f.name, re.I))]
+    return max(found)[1] if found else None
+
+
+def read_fiche(root: Path, path: str = "") -> str:
+    """The fiche as the user left it in Word: its text, their comments and their tracked changes."""
+    from . import fiche_docx
+    target = Path(path.strip().strip('"')) if path.strip() else _latest_fiche(root)
+    if target is None or not target.is_file():
+        return f"✗ No Word fiche found{f' at {target}' if target else ' in 1-fiche-initiative/'}."
+    note = ""
+    if (target.parent / ("~$" + target.name[2:])).exists():
+        note = ("⚠ The document is open in Word: changes not saved yet are not in this report. Ask the user to "
+                "save it (Ctrl+S) if they are not sure.\n\n")
+    try:
+        return note + fiche_docx.read(target)
+    except PermissionError:
+        return f"✗ Word holds {target.name}: ask the user to save and close it, then read it again."
+    except (OSError, KeyError, ValueError) as exc:
+        return f"✗ Could not read {target.name}: {exc}"
+
+
+def open_file(root: Path, path: str) -> str:
+    """Open a document of the project with its default app (Word for a .docx), on this computer."""
+    target = Path(os.path.expandvars(str(path or "").strip().strip('"'))).expanduser()
+    if not target.is_absolute():
+        target = root / target
+    try:
+        target = target.resolve(strict=True)
+        target.relative_to(root.resolve())
+    except (OSError, ValueError):
+        return f"✗ « path » must be an existing file inside the project {root}."
+    if not target.is_file():
+        return f"✗ {target} is not a file."
+    try:
+        if sys.platform == "win32":
+            os.startfile(str(target))  # noqa: S606 — the user's own document, with its default app
+        else:
+            subprocess.Popen(["open" if sys.platform == "darwin" else "xdg-open", str(target)])
+    except OSError as exc:
+        return f"✗ Could not open {target}: {exc}"
+    return f"✓ Opened on the user's screen: {target}"
 
 
 def _project_name(root: Path) -> str:
@@ -1706,14 +1752,16 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
         return create_project(str(args.get("name") or ""), str(args.get("parent") or ""))
     if action in ("pick_folder", "pick_file") and not args.get("project"):
         return pick_path(action[5:], str(args.get("title") or ""), str(args.get("start") or ""))
-    if action not in ("pick_folder", "pick_file", "save_file", "start_phase", "card_done", "write_fiche"):
+    if action not in ("pick_folder", "pick_file", "save_file", "start_phase", "card_done", "write_fiche",
+                      "open_file", "read_fiche"):
         return ("Unknown action. Use « create », « pick_folder », « pick_file », « save_file », « start_phase », "
-                "« card_done » or « write_fiche ».")
+                "« card_done », « write_fiche », « open_file » or « read_fiche ».")
     root = _uqac_root(str(args.get("project") or ""))
     if root is None:
         return "✗ « project » must be the full path of a UQAC project folder (its AGENTS.md has « Type : UQAC »)."
     try:
-        phase = int(args.get("phase") or (1 if action in ("pick_folder", "pick_file", "save_file", "write_fiche") else 0))
+        phase = int(args.get("phase") or (1 if action in ("pick_folder", "pick_file", "save_file", "write_fiche",
+                                                          "open_file", "read_fiche") else 0))
     except (TypeError, ValueError):
         phase = 0
     if not 1 <= phase <= len(PHASE_FOLDERS):
@@ -1725,6 +1773,10 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
         return picked if not picked.startswith(prefix) else picked + "\n" + save_file(root, phase, picked[len(prefix):])
     if action == "save_file":
         return save_file(root, phase, str(args.get("path") or ""))
+    if action == "read_fiche":
+        return read_fiche(root, str(args.get("path") or ""))
+    if action == "open_file":
+        return open_file(root, str(args.get("path") or ""))
     if action == "write_fiche":
         return write_fiche(root, args.get("fiche"), str(args.get("short_title") or ""))
     if action == "start_phase":
@@ -1748,12 +1800,16 @@ PROJECT_TOOL_SCHEMA = {
                     "project to the next phase (AGENTS.md) and create that phase's kanban board. action « card_done »: "
                     "move a card of a phase's board to Done when its task is finished. action « write_fiche »: write the "
                     "fiche d'initiative as a Microsoft Word document (.docx) from the UQAC Word template, saved as the "
-                    "next version FI_<AAAAMMJJ>_<Titre-court>_V<n>.docx in 1-fiche-initiative/ (never overwrites)."),
+                    "next version FI_<AAAAMMJJ>_<Titre-court>_V<n>.docx in 1-fiche-initiative/ (never overwrites). action « open_file »: "
+                    "open a document of the project (« path ») in its default app on the user's computer, e.g. the "
+                    "fiche in Word, when the user asks to see it. action « read_fiche »: read the Word fiche the user "
+                    "reviewed (« path », default: the latest version): its current text, the user's Word comments with "
+                    "the text each points at, and tracked changes; write the next version from it."),
     "parameters": {
         "type": "object",
         "properties": {
-            "action": {"type": "string", "enum": ["create", "pick_folder", "pick_file", "save_file", "start_phase", "card_done", "write_fiche"]},
-            "path": {"type": "string", "description": "save_file: full path of the file or folder the user attached."},
+            "action": {"type": "string", "enum": ["create", "pick_folder", "pick_file", "save_file", "start_phase", "card_done", "write_fiche", "open_file", "read_fiche"]},
+            "path": {"type": "string", "description": "save_file: full path of the file or folder the user attached. open_file: full path of the project's document to open. read_fiche: the .docx to read (default: the latest version)."},
             "title": {"type": "string", "description": "pick_folder, pick_file: the question shown in the dialog's title bar."},
             "start": {"type": "string", "description": "pick_folder, pick_file: optional folder the dialog opens in."},
             "name": {"type": "string", "description": "create: the project name the user gave."},

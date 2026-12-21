@@ -1,7 +1,7 @@
 ---
 name: fiche-initiative
 description: "Rédiger la nouvelle version de la fiche d'initiative d'un projet UQAC (formulaire FO-STI-001), en document Word, à partir d'une idée ou d'une fiche existante, après des rondes grill-me."
-version: 0.3.0
+version: 0.4.1
 author: "GuillemefrancAdmin"
 license: MIT
 platforms: [linux, macos, windows]
@@ -147,7 +147,7 @@ Chaque question posée à l'usager est enregistrée, avec sa réponse, dans le f
 | `<AAAAMMJJ>_FI_Questions-Reponses_2-Personnes.md` | Personnes promotrice, mandataire et initiatrice |
 | `<AAAAMMJJ>_FI_Questions-Reponses_3-Besoin.md` | Titre, situations actuelle et souhaitée, difficultés, bénéfices, parties prenantes |
 | `<AAAAMMJJ>_FI_Questions-Reponses_4-Qualification.md` | Cartographie, actif informationnel, obligation légale |
-| `<AAAAMMJJ>_FI_Questions-Reponses_5-Approbation.md` | La décision d'approbation (étape 5) et sa raison |
+| `<AAAAMMJJ>_FI_Questions-Reponses_5-Approbation.md` | La décision d'approbation (étape 5) et sa raison ; chaque commentaire Word de la relecture et ce qui a été changé |
 
 - `<AAAAMMJJ>` est la date du fichier `_1-Projet.md` que l'outil `uqac_project` a créé : tous les
   fichiers du projet la gardent.
@@ -174,7 +174,7 @@ Projet : <nom du projet>
   chaque fichier en garde les questions de son thème.
 - Une question sans réponse garde « Réponse : À préciser ».
 - Après « vas-y », chaque recommandation adoptée a « Réponse : recommandation adoptée (vas-y) ».
-- Une ronde « Modifier » (étape 5) s'ajoute aux mêmes fichiers, comme ronde suivante.
+- Une relecture « Modifier » (étape 5) s'ajoute aux mêmes fichiers, comme ronde suivante.
 - Si `uqac_project` (`create`) a refusé un premier nom ou dossier (dossier déjà existant), le fichier
   `_1-Projet.md` ne contient que la tentative réussie : ajoute une note avec la tentative refusée, sa raison
   et la question reposée.
@@ -237,9 +237,48 @@ l'outil `uqac_project`, qui remplit le gabarit.
 - Les fichiers de questions et réponses, un par thème, sont à jour dans `1-fiche-initiative/userreference/` (voir l'étape 2).
 - Montre la fiche complète dans la conversation (en texte, champ par champ) et donne le chemin du fichier Word.
 
-## 5. Faire approuver
+## 5. Faire relire et approuver
 
-Demande avec `clarify`, choix exactement [« Approuver », « Modifier », « Rejeter »]. Enregistre la question et la décision de l'usager dans le fichier du thème **5-Approbation**, puis :
+L'usager relit la fiche dans Word et y ajoute ses **commentaires Word** (Révision › Nouveau commentaire) ; il
+peut aussi corriger le texte directement. Tu lis ensuite ses commentaires pour rédiger la version suivante.
+
+**Avant** de demander l'approbation, dis à l'usager où consulter la fiche et comment la commenter, dans ta
+réponse, juste avant le formulaire :
+
+> **Consulter la fiche :** [FI_<…>_V<n>.docx](<le lien « Link » rendu par `write_fiche`>)
+> Dossier : `<chemin complet du dossier 1-fiche-initiative>`
+> Ajoutez vos commentaires dans Word, enregistrez le document, puis choisissez « Modifier selon mes commentaires ».
+
+Puis demande avec `clarify` ; la question nomme le fichier (« Approuvez-vous la fiche d'initiative V<n>
+(FI_<…>_V<n>.docx) ? »), choix exactement [« Approuver », « Modifier selon mes commentaires dans Word »,
+« Rejeter », « Ouvrir la fiche dans Word »]. L'usager peut aussi taper ses changements dans la ligne libre.
+
+- **Ouvrir la fiche dans Word** : appelle `uqac_project` avec `{"action": "open_file", "project": <dossier du
+  projet>, "phase": 1, "path": <chemin complet du .docx>}`. Puis, dans ta réponse, affiche ce guide tel quel
+  (remplace seulement `<fichier>`), avant le formulaire :
+
+  > **La fiche est ouverte dans Word : <fichier>**
+  >
+  > **Comment me transmettre vos remarques : avec les commentaires de Word**
+  > 1. Sélectionnez le texte à changer (un mot, une phrase ou un paragraphe).
+  > 2. Onglet **Révision › Nouveau commentaire** (ou clic droit › **Nouveau commentaire**, ou **Ctrl+Alt+M**).
+  > 3. Écrivez ce qu'il faut changer et pourquoi, par exemple : « Remplacer par Julie Tremblay » ou « Préciser :
+  >    la hausse est de 300 % ».
+  > 4. Un commentaire par remarque. Un fait nouveau (chiffre, nom, date) : écrivez-le dans le commentaire.
+  > 5. Vous pouvez aussi corriger le texte directement : activez **Révision › Suivi des modifications** pour que
+  >    je voie ce que vous avez changé.
+  > 6. Un commentaire marqué **Résolu** est considéré comme réglé : je ne le traite pas.
+  > 7. **Enregistrez** le document (Ctrl+S). Gardez son nom : je lis la version que j'ai rédigée.
+  >
+  > Quand c'est fait, choisissez **« Modifier selon mes commentaires dans Word »**. Je lirai chaque commentaire,
+  > je l'appliquerai (ou je vous poserai une question s'il manque une information) et je rédigerai la version
+  > suivante. Le document commenté est conservé tel quel.
+
+  Puis repose la même question d'approbation (les mêmes quatre choix). Ce n'est pas une décision :
+  enregistre-le, mais la décision reste à venir. Si l'outil répond par ✗, montre le chemin du fichier pour que
+  l'usager l'ouvre lui-même, puis affiche le même guide.
+
+Enregistre la question et la décision de l'usager dans le fichier du thème **5-Approbation**, puis :
 
 - **Approuver** : la fiche est prête à être soumise dans le système de la STI (formulaire FO-STI-001) ;
   c'est l'usager qui la soumet. Marque la carte `approbation` terminée, puis appelle `uqac_project`
@@ -249,9 +288,35 @@ Demande avec `clarify`, choix exactement [« Approuver », « Modifier », « Re
   « Suite du projet » : [« Lancer le dossier d'opportunité », « Pas maintenant »] ; et « Je peux aussi : »
   (`multi_select`) : [« Enregistrer la décision dans Memory Wiki », « Ajouter la fiche d'origine aux sources
   SourceBook du projet »]. Fais ce que l'usager a choisi.
-- **Modifier** : demande ce qu'il faut changer (une ronde grill-me au besoin), puis rédige la version
-  suivante (V<n+1>) et redemande l'approbation.
+- **Modifier selon mes commentaires dans Word** (ou des changements tapés dans la ligne libre) : voir
+  « Réviser selon les commentaires » ci-dessous.
 - **Rejeter** : le projet est en pause. Propose avec `clarify` d'enregistrer la décision et sa raison dans Memory Wiki.
+
+### Réviser selon les commentaires
+
+1. Lis la fiche relue : `uqac_project` avec `{"action": "read_fiche", "project": <dossier du projet>, "phase": 1}`
+   (sans `path`, l'outil lit la version la plus récente). Il rend le texte actuel du document, chaque
+   commentaire (auteur, endroit, texte visé, réponses, résolu ou non) et les modifications suivies.
+   - ✗ « Word holds… » : demande à l'usager, avec `clarify`, d'enregistrer et de fermer le document
+     ([« C'est fait », « Annuler »]), puis relis.
+   - ⚠ « open in Word » : le rapport ne contient que ce qui est enregistré ; si l'usager vient de commenter,
+     demande-lui avec `clarify` s'il a bien enregistré ([« C'est enregistré », « Je vais l'enregistrer »]).
+   - Aucun commentaire, aucune modification suivie et rien de tapé : dis-le et demande ce qu'il faut changer
+     avec `clarify` (une ronde grill-me).
+2. **Le texte actuel du document est ta base**, pas ta mémoire : l'usager a pu corriger le texte directement.
+   Garde ses corrections et les modifications suivies (ajouts gardés, suppressions retirées).
+3. Traite **chaque commentaire non résolu**, dans l'ordre du document, avec ses réponses : applique-le au
+   champ qu'il vise (l'« Endroit » et le « Texte visé » le disent). Un commentaire résolu est déjà réglé.
+   Les règles de la rédaction tiennent toujours : n'invente rien ; un commentaire flou, contradictoire ou qui
+   demande un fait que tu n'as pas devient une question (une ronde grill-me avec `clarify`) avant la rédaction.
+4. Enregistre chaque commentaire dans le fichier du thème **5-Approbation**, comme une question : « Commentaire
+   <id> (<auteur>) sur <endroit> : <texte> », et en réponse ce que tu as changé dans la fiche (ou la question
+   posée, et la réponse de l'usager).
+5. Rédige la version suivante avec `write_fiche` : tous les champs, révisés ; le texte des commentaires n'est
+   pas recopié dans la fiche. Ajoute à **historique** la ligne « Révision V<n+1> selon les commentaires de
+   <auteur(s)> », avec la date du jour. La version commentée reste telle quelle : c'est la trace de la relecture.
+6. Dans ta réponse, résume en quelques lignes : chaque commentaire et ce que tu as fait. Puis redemande
+   l'approbation de la nouvelle version (étape 5 : le lien, le dossier, puis le formulaire).
 
 ## Pièges
 
@@ -263,6 +328,8 @@ Demande avec `clarify`, choix exactement [« Approuver », « Modifier », « Re
    actuelle, le coût du problème et les critères de réussite.
 4. **Écraser** une version : chaque rédaction est un nouveau fichier V<n>.
    **Écrire la fiche en Markdown** ou créer le `.docx` toi-même : utilise `write_fiche`.
+   **Réviser de mémoire** : relis la fiche commentée avec `read_fiche` ; le texte du document et chaque
+   commentaire non résolu font foi.
 5. **Rédiger trop tôt** : pas de fiche tant qu'un champ reste flou sans être « À préciser ».
    **Demander s'il faut une autre ronde ou s'il faut rédiger** : enchaîne les rondes, puis rédige.
 6. **Changer le statut** au-delà de « Brouillon » : l'approbation officielle se fait dans le système de la STI.
@@ -278,4 +345,6 @@ Demande avec `clarify`, choix exactement [« Approuver », « Modifier », « Re
 - [ ] La fiche est un document Word (`.docx`) écrit par `write_fiche` : une nouvelle version, au bon nom, dans le bon dossier
 - [ ] Chaque tâche finie a sa carte terminée dans le tableau kanban de la phase
 - [ ] Chaque question posée et sa réponse, du nom du projet jusqu'à la décision d'approbation, est dans le fichier de son thème, dans `1-fiche-initiative/userreference/`
+- [ ] L'usager a reçu le lien et le chemin du fichier Word avant la question d'approbation
+- [ ] Après « Modifier selon mes commentaires », chaque commentaire non résolu est appliqué ou a donné une question, et est enregistré dans 5-Approbation
 - [ ] La fiche a été montrée à l'usager et sa décision (Approuver, Modifier, Rejeter) est connue

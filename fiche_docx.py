@@ -4,6 +4,9 @@
 style of the STI fiche, with ``{{champ}}`` placeholders. It can be opened and restyled in Word; keep each
 placeholder alone in its paragraph or table cell.
 
+``read`` reports a fiche the user opened in Word: its text as it is now, the comments with the text
+each one points at, and the tracked changes; the agent writes the next version from it.
+
 ``fill`` copies the template and replaces the placeholders with the agent's answers:
 
 - a text with line breaks becomes one paragraph per line; a list becomes one bullet (« • ») per item;
@@ -346,6 +349,143 @@ def fill(fields: dict[str, Any], out: Path, template: Path = TEMPLATE) -> Path:
     tmp.replace(out)
     return out
 
+
+
+# --- Reading a fiche the user commented in Word ---------------------------------------------------
+
+_TOKEN = re.compile(r"<(/?)w:(delText|t|commentRangeStart|commentRangeEnd|tab|br|pStyle|p|tc|tr|ins|del)\b([^>]*)>")
+_HEADINGS = {"Title": "# ", "Heading1": "## ", "Heading2": "### ", "Titre": "# ", "Titre1": "## ", "Titre2": "### "}
+
+
+def _attr(attrs: str, name: str) -> str:
+    found = re.search(rf'\b{name}="([^"]*)"', attrs)
+    return _unescape(found.group(1)) if found else ""
+
+
+def _document_lines(xml: str) -> tuple[list[str], dict[str, tuple[int, str]], list[str]]:
+    """The text of the document, line by line (accepted text: insertions kept, deletions left out); for each
+    comment id, the line where it starts and the text it is anchored to; and the tracked changes."""
+    lines: list[str] = []
+    para: list[str] = []
+    prefix = ""
+    row: list[str] | None = None
+    cell: list[str] = []
+    open_comments: dict[str, list[str]] = {}
+    anchors: dict[str, tuple[int, str]] = {}
+    starts: dict[str, int] = {}
+    changes: list[str] = []
+    change: tuple[str, str, list[str]] | None = None
+    pos = 0
+    for m in _TOKEN.finditer(xml):
+        closing, tag, attrs = m.group(1), m.group(2), m.group(3)
+        self_closing = attrs.rstrip().endswith("/")
+        if tag in ("t", "delText") and not closing:
+            end = xml.find("<", m.end())
+            text = _unescape(xml[m.end():end])
+            if change is not None:
+                change[2].append(text)
+            if tag == "t":
+                para.append(text)
+                for chunks in open_comments.values():
+                    chunks.append(text)
+        elif tag == "tab" and not closing:
+            para.append("\t")
+        elif tag == "br" and not closing:
+            para.append("\n")
+        elif tag == "pStyle":
+            prefix = _HEADINGS.get(_attr(attrs, "w:val"), "")
+        elif tag == "p" and not closing and not self_closing:
+            para, prefix = [], ""
+        elif tag == "p" and (closing or self_closing):
+            text = "".join(para).strip()
+            if row is not None:
+                cell.append(text)
+            elif text:
+                lines.append(prefix + text)
+            para = []
+        elif tag == "tr":
+            if not closing:
+                row = []
+            else:
+                cells = [c for c in (row or [])]
+                if any(cells):
+                    lines.append("| " + " | ".join(cells) + " |")
+                row = None
+        elif tag == "tc" and row is not None:
+            if not closing:
+                cell = []
+            else:
+                row.append(" / ".join(c for c in cell if c))
+        elif tag == "commentRangeStart":
+            cid = _attr(attrs, "w:id")
+            open_comments[cid] = []
+            starts[cid] = len(lines)
+        elif tag == "commentRangeEnd":
+            cid = _attr(attrs, "w:id")
+            anchors[cid] = (starts.get(cid, len(lines)), "".join(open_comments.pop(cid, [])).strip())
+        elif tag in ("ins", "del"):
+            if not closing and not self_closing:
+                change = (tag, _attr(attrs, "w:author"), [])
+            elif closing and change is not None:
+                kind, author, texts = change
+                if "".join(texts).strip():
+                    changes.append(f"{'Ajouté' if kind == 'ins' else 'Supprimé'} par {author or '?'} : "
+                                   f"« {''.join(texts).strip()} »")
+                change = None
+    return lines, anchors, changes
+
+
+def _comments(parts: dict[str, bytes]) -> list[dict[str, str]]:
+    xml = parts.get("word/comments.xml", b"").decode("utf-8", "replace")
+    extended = parts.get("word/commentsExtended.xml", b"").decode("utf-8", "replace")
+    done = {_attr(a, "w15:paraId"): _attr(a, "w15:done") == "1" for a in re.findall(r"<w15:commentEx\b([^>]*)>", extended)}
+    parent = {_attr(a, "w15:paraId"): _attr(a, "w15:paraIdParent")
+              for a in re.findall(r"<w15:commentEx\b([^>]*)>", extended)}
+    out, para_to_id = [], {}
+    for m in re.finditer(r"<w:comment\b([^>]*)>(.*?)</w:comment>", xml, re.S):
+        attrs, body = m.group(1), m.group(2)
+        paras = re.findall(r"<w:p\b([^>]*)>(.*?)</w:p>", body, re.S)
+        text = "\n".join("".join(_unescape(t) for t in _TEXT.findall(b)) for _, b in paras).strip()
+        last = _attr(paras[-1][0], "w14:paraId") if paras else ""
+        cid = _attr(attrs, "w:id")
+        para_to_id[last] = cid
+        out.append({"id": cid, "author": _attr(attrs, "w:author"), "date": _attr(attrs, "w:date")[:10],
+                    "text": text, "resolved": "oui" if done.get(last) else "non", "_para": last})
+    for c in out:
+        c["reply_to"] = para_to_id.get(parent.get(c.pop("_para"), ""), "")
+    return out
+
+
+def read(path: Path) -> str:
+    """A report of the fiche: its text as it is now, the user's comments with what each points at, and the
+    tracked changes."""
+    with zipfile.ZipFile(path) as src:
+        parts = {n: src.read(n) for n in src.namelist() if n.startswith("word/") and n.endswith(".xml")}
+    lines, anchors, changes = _document_lines(parts["word/document.xml"].decode("utf-8", "replace"))
+    comments = _comments(parts)
+
+    def where(cid: str) -> str:
+        index = anchors.get(cid, (len(lines), ""))[0]
+        heading = next((l.lstrip("# ") for l in reversed(lines[:index + 1]) if l.startswith("#")), "")
+        line = lines[index] if index < len(lines) else ""
+        return f"{heading} › {line}" if line and not line.startswith("#") else heading
+
+    out = [f"Fichier : {path}", "", "## Texte actuel du document", "", *lines, "",
+           f"## Commentaires ({len(comments)})", ""]
+    if not comments:
+        out.append("Aucun commentaire.")
+    for c in comments:
+        anchor = anchors.get(c["id"], (0, ""))[1]
+        out += [f"### Commentaire {c['id']}" + (f" (réponse au commentaire {c['reply_to']})" if c["reply_to"] else ""),
+                f"- Auteur : {c['author'] or '?'} ({c['date'] or 'date inconnue'})",
+                f"- Endroit : {where(c['id'])}",
+                f"- Texte visé : « {anchor} »" if anchor else "- Texte visé : (aucun)",
+                f"- Résolu : {c['resolved']}",
+                f"- Commentaire : {c['text']}", ""]
+    out += [f"## Modifications suivies ({len(changes)})", "", *(f"- {c}" for c in changes)]
+    if not changes:
+        out.append("Aucune.")
+    return "\n".join(out)
 
 if __name__ == "__main__":
     print(build_template())
