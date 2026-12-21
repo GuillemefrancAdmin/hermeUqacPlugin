@@ -1182,6 +1182,7 @@ def update(ctx=None, session_key: str = "") -> str:
 
 PROJECT_TOOL = "uqac_project"
 USER_REF = "userreference"  # in each phase folder: the questions asked to the user and their answers
+USER_FILES = "userfileinput"  # in each phase folder: the files the user selected or attached for that phase
 PHASE_FOLDERS = ("1-fiche-initiative", "2-dossier-opportunite", "3-dossier-affaires",
                  "4-planification", "5-realisation", "6-cloture")
 _BAD_NAME_CHARS = '<>:"/\\|?*'
@@ -1190,9 +1191,10 @@ ASK_NAME = "Quel est le nom du projet ?"
 ASK_PARENT = "Dans quel dossier faut-il créer le projet (chemin complet) ?"
 
 _NEW_PROJECT_PROMPT = (
-    f"/uqac newProject — Nouveau projet UQAC. Demande-moi d'abord « {ASK_NAME} ». Pour « {ASK_PARENT} », "
-    "ouvre la boîte de dialogue de choix de dossier : outil `uqac_project` avec {\"action\": \"pick_folder\"} ; "
-    "ne me demande de taper le chemin complet que si l'outil répond par ✗. "
+    f"/uqac newProject — Nouveau projet UQAC. Demande-moi d'abord « {ASK_NAME} ». Pose ensuite « {ASK_PARENT} » "
+    "avec `clarify`, choix exactement [« Parcourir… », « Taper le chemin »] : sur « Parcourir… », ouvre la boîte "
+    "de dialogue de choix de dossier, outil `uqac_project` avec {\"action\": \"pick_folder\"} ; sur « Taper le "
+    "chemin », demande-moi le chemin complet ; si l'outil répond par ✗, repose la question avec ses deux boutons. "
     "Appelle ensuite l'outil "
     "`uqac_project` avec {\"action\": \"create\", \"name\": …, \"parent\": …} (s'il n'est pas dans ta liste "
     "d'outils, appelle-le par `tool_call`) : il enregistre ces deux questions dans le thème 1-Projet des questions "
@@ -1245,13 +1247,13 @@ def pick_path(kind: str = "folder", title: str = "", start: str = "") -> str:
 
 def save_file(root: Path, phase: int, source: str) -> str:
     """Copy a file the user gave (chosen in the dialog or attached in the chat) into the phase's
-    ``userreference/`` folder of the project at *root*. Never overwrites: a taken name gets « (2) », « (3) »…"""
+    ``userfileinput/`` folder of the project at *root*. Never overwrites: a taken name gets « (2) », « (3) »…"""
     src = Path(os.path.expandvars(str(source or "").strip().strip('"'))).expanduser()
     if not src.is_absolute():
         src = Path.cwd() / src
     if not src.is_file():
         return f"✗ No file « {src} ». Give the full path of the file the user chose or attached."
-    folder = root / PHASE_FOLDERS[phase - 1] / USER_REF
+    folder = root / PHASE_FOLDERS[phase - 1] / USER_FILES
     target = folder / src.name
     n = 2
     while target.exists():
@@ -1275,7 +1277,8 @@ def _folder_name(name: str) -> str:
 
 def _agents_md(name: str) -> str:
     today = datetime.now().strftime("%Y-%m-%d")
-    phases = "\n".join(f"- `{f}/` (questions et réponses : `{f}/{USER_REF}/`)" for f in PHASE_FOLDERS)
+    phases = "\n".join(f"- `{f}/` (questions et réponses : `{f}/{USER_REF}/` ; fichiers fournis par l'usager : "
+                       f"`{f}/{USER_FILES}/`)" for f in PHASE_FOLDERS)
     return (f"# {name}\n\nType : UQAC\nPhase courante : 1 · {_phase_name(1)}\nTableau kanban : {_board_slug_for(name, 1)}\n"
             f"Créé le : {today}\n\n"
             "## Dossiers\n\n- `0Commun/correspondance/` : correspondance du projet\n"
@@ -1322,13 +1325,14 @@ def create_project(name: str, parent: str) -> str:
         (root / "0Commun" / "correspondance").mkdir(parents=True)
         for phase in PHASE_FOLDERS:
             (root / phase / USER_REF).mkdir(parents=True)
+            (root / phase / USER_FILES).mkdir(parents=True)
         (root / "AGENTS.md").write_text(_agents_md(name), encoding="utf-8")
         qa_log = root / PHASE_FOLDERS[0] / USER_REF / _qa_log_name()
         qa_log.write_text(_first_qa_log(name, raw), encoding="utf-8")
     except OSError as exc:
         return f"✗ Could not create « {root} »: {exc}"
     lines = [f"✓ Project folder created: {root}",
-             f"  AGENTS.md (Type : UQAC), 0Commun/correspondance/, {', '.join(PHASE_FOLDERS)} (each with {USER_REF}/)",
+             f"  AGENTS.md (Type : UQAC), 0Commun/correspondance/, {', '.join(PHASE_FOLDERS)} (each with {USER_REF}/ and {USER_FILES}/)",
              f"✓ Questions and answers started, theme 1-Projet (project name and folder): {qa_log}. "
              "Save every later question and the user's answer in the file of its theme, in that folder."]
     try:
@@ -1497,9 +1501,10 @@ PROJECT_TOOL_SCHEMA = {
                     "<parent>/<name>/ with AGENTS.md (Type : UQAC), 0Commun/correspondance and one folder per LGGRI "
                     "phase, register it in Hermes projects and create the kanban board of phase 1; use only the name "
                     "and the folder the user gave. action « pick_folder » / « pick_file »: open the folder or file dialog "
-                    "on the user's computer and return the path they chose; use it whenever you need a folder or a "
-                    "file from the user, instead of asking them to type a path. pick_file with « project » (and "
-                    "« phase », default 1) also copies the chosen file into <phase folder>/userreference/ of the "
+                    "on the user's computer and return the path they chose. When you need a folder or a file from the "
+                    "user, ask with clarify, choices [« Parcourir… », « Taper le chemin »], and call this only after "
+                    "they choose « Parcourir… ». pick_file with « project » (and "
+                    "« phase », default 1) also copies the chosen file into <phase folder>/userfileinput/ of the "
                     "project. action « save_file »: copy a file the user attached in the chat (« path ») into the "
                     "same folder; always do it for a document the user gives you. action « start_phase »: when a phase is approved, move the "
                     "project to the next phase (AGENTS.md) and create that phase's kanban board. action « card_done »: "

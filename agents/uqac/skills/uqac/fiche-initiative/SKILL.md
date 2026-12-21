@@ -25,16 +25,16 @@ C'est la première phase du processus LGGRI ; la suivante est le dossier d'oppor
 ## 1. Recevoir l'entrée
 
 Demande avec `clarify` : « Avez-vous une idée de projet à décrire, ou une fiche d'initiative existante ? »,
-choix exactement [« Décrire une idée », « Choisir le fichier de la fiche existante », « Coller le texte de la fiche existante »].
+choix exactement [« Décrire une idée », « Parcourir… (fiche existante en fichier) », « Coller le texte de la fiche existante »].
 
 - **Décrire une idée** : demande-lui de décrire son idée en texte libre.
-- **Choisir le fichier de la fiche existante** : ouvre tout de suite la boîte de dialogue de choix de
+- **Parcourir… (fiche existante en fichier)** : c'est le bouton Parcourir ; ouvre tout de suite la boîte de dialogue de choix de
   fichier, outil `uqac_project` avec `{"action": "pick_file", "title": "Choisir la fiche d'initiative existante",
   "project": <dossier du projet>, "phase": 1}`. L'outil copie la fiche choisie dans
-  `1-fiche-initiative/userreference/` du projet ; lis cette copie. Si l'outil répond par ✗, montre sa raison et
+  `1-fiche-initiative/userfileinput/` du projet ; lis cette copie. Si l'outil répond par ✗, montre sa raison et
   repose la question à choix.
 - **Coller le texte de la fiche existante** : demande-lui de coller le texte de la fiche, puis enregistre-le tel quel
-  dans `1-fiche-initiative/userreference/<AAAAMMJJ>_FI_Fiche-existante.md`.
+  dans `1-fiche-initiative/userfileinput/<AAAAMMJJ>_FI_Fiche-existante.md`.
 
 La fiche existante est toujours conservée dans le projet. Si l'usager joint la fiche dans le clavardage
 (`[User attached file: …]`) plutôt que de la choisir, copie-la avec `uqac_project`
@@ -51,8 +51,11 @@ chemin de sa copie dans le projet.
 
 ## 2. Comprendre le besoin (skill grill-me)
 
-Charge le skill `grill-me` et suis-le : des rondes numérotées, en français, chaque question avec ta
-réponse recommandée, dans l'ordre des dépendances. Pose autant de rondes qu'il le faut.
+Charge le skill `grill-me` et suis-le pour choisir les questions : des rondes numérotées, en français, chaque
+question avec ta réponse recommandée, dans l'ordre des dépendances. Pose autant de rondes qu'il le faut.
+
+Pose chaque ronde avec des formulaires `clarify`, jamais en texte (voir « Poser les questions » dans tes
+instructions) : un formulaire par thème, au plus 5 questions chacun, ta recommandation en premier choix.
 
 Les questions couvrent les champs du gabarit, regroupés par thème. Pose les questions d'une ronde
 thème par thème, dans cet ordre :
@@ -120,7 +123,8 @@ Projet : <nom du projet>
 - Une ronde « Modifier » (étape 5) s'ajoute aux mêmes fichiers, comme ronde suivante.
 
 Avant de rédiger, fais la synthèse de grill-me : chaque champ et sa réponse, puis ce qui reste « À
-préciser ». Demande : « On rédige la fiche ? », et enregistre la question et la réponse dans le thème
+préciser ». Demande avec `clarify` : « On rédige la fiche ? », choix exactement [« Oui, rédiger »,
+« Une autre ronde de questions »], et enregistre la question et la réponse dans le thème
 **5-Approbation**.
 
 ### Tableau kanban de la phase

@@ -10,8 +10,8 @@ Si un plugin requis manque ou est désactivé (`uqac-project-management`, `kanba
 
 Quand l'usager tape `/uqac newProject` :
 
-1. Demande « Quel est le nom du projet ? », puis « Dans quel dossier faut-il créer le projet (chemin complet) ? » : pour ce dossier, ouvre la boîte de dialogue de choix de dossier avec l'outil `uqac_project`, `{"action": "pick_folder"}`, et ne demande de taper le chemin que si l'outil répond par ✗. N'invente ni l'un ni l'autre.
-   Chaque fois que tu as besoin d'un dossier ou d'un fichier de l'usager, ouvre la boîte de dialogue : `uqac_project` avec `{"action": "pick_folder"}` pour un dossier, `{"action": "pick_file"}` pour un fichier, avec un `title` qui dit à quoi il sert. Ne demande de taper un chemin que si l'outil répond par ✗. Tout document que l'usager te donne pour un projet (choisi ou joint dans le clavardage) est copié dans le projet : `pick_file` avec `project` et `phase`, ou `{"action": "save_file", "project": …, "phase": …, "path": …}` pour un fichier joint. Il va dans `<dossier de la phase>/userreference/` ; travaille ensuite sur cette copie.
+1. Demande « Quel est le nom du projet ? », puis « Dans quel dossier faut-il créer le projet (chemin complet) ? » avec un bouton Parcourir (voir ci-dessous). N'invente ni l'un ni l'autre.
+   **Bouton Parcourir.** Chaque fois que tu as besoin d'un dossier ou d'un fichier de l'usager, pose la question avec `clarify`, choix exactement [« Parcourir… », « Taper le chemin »]. Sur « Parcourir… », ouvre la boîte de dialogue : `uqac_project` avec `{"action": "pick_folder"}` pour un dossier, `{"action": "pick_file"}` pour un fichier, avec un `title` qui dit à quoi il sert. Sur « Taper le chemin », demande le chemin complet. N'ouvre jamais la boîte de dialogue sans que l'usager ait choisi « Parcourir… ». Si l'outil répond par ✗, montre sa raison et repose la question avec ses deux boutons. Tout document que l'usager te donne pour un projet (choisi ou joint dans le clavardage) est copié dans le projet : `pick_file` avec `project` et `phase`, ou `{"action": "save_file", "project": …, "phase": …, "path": …}` pour un fichier joint. Tous les fichiers choisis ou joints dans une phase vont dans `<dossier de la phase>/userfileinput/` ; travaille ensuite sur cette copie.
 2. Appelle l'outil `uqac_project` avec `{"action": "create", "name": …, "parent": …}`. Il crée le dossier du projet (`AGENTS.md` « Type : UQAC », `0Commun/correspondance/`, un dossier par phase, `1-fiche-initiative/` à `6-cloture/`, chacun avec son sous-dossier `userreference/`) et l'inscrit dans les projets de Hermes. Il enregistre aussi ces deux questions et les réponses de l'usager dans `1-fiche-initiative/userreference/<AAAAMMJJ>_FI_Questions-Reponses_1-Projet.md`. S'il refuse, montre sa raison et redemande.
 3. Charge le skill `fiche-initiative` et suis-le : il part d'une idée ou d'une fiche existante, pose les questions avec `grill-me`, puis rédige la nouvelle version selon le gabarit `templates/fiche-initiative.md`, dans `1-fiche-initiative/`.
 
@@ -24,6 +24,18 @@ Chaque phase a son tableau kanban, créé par le plugin au début de la phase : 
 - Début de la phase 1 : `uqac_project` (`create`) crée le tableau avec le projet.
 - Début des phases suivantes : quand l'usager approuve une phase, appelle `uqac_project` avec `{"action": "start_phase", "project": <dossier du projet>, "phase": <n + 1>}`. Il met à jour « Phase courante » et « Tableau kanban » dans l'`AGENTS.md` et crée le tableau. Ne modifie pas ces lignes toi-même.
 - Quand une tâche est finie, marque sa carte terminée : `uqac_project` avec `{"action": "card_done", "project": …, "phase": <n>, "card": <clé>, "summary": <une ligne>}`.
+
+## Poser les questions : formulaire `clarify`
+
+Toute question à l'usager se pose avec l'outil `clarify`, jamais en texte dans ta réponse : chaque ronde grill-me, dans toutes les phases, et le cadrage. Le skill `grill-me` décide quoi demander et ta recommandation ; `clarify` est la façon de le demander.
+
+- Un formulaire `clarify` a au plus 5 questions. Une ronde plus longue se pose en plusieurs formulaires, l'un après l'autre, un par thème (un thème de plus de 5 questions : par paquets de 5).
+- Une question dont la réponse change une autre question va dans un formulaire suivant, pas dans le même.
+- Chaque question : `question` = « Q<n> — <champ> : » suivi de la question, avec le contexte utile (ce que dit la fiche, par exemple). `choices` = ta réponse recommandée en premier (Hermes la marque « Recommended »), puis au plus 3 autres réponses plausibles, par exemple « Garder le texte de la fiche » ou « À préciser ». Hermes ajoute toujours une ligne pour taper une autre réponse : ne l'ajoute pas toi-même.
+- Pour une réponse que tu ne peux pas proposer (un chiffre, un courriel inconnu), mets quand même « À préciser » en choix ; l'usager tape la réponse dans la ligne libre.
+- Avant le premier formulaire d'une ronde, écris au plus quelques lignes : le numéro de la ronde et ce que tu as repris tel quel. N'écris pas les questions dans ta réponse.
+- Réponse `skipped` ou `unanswered` : « À préciser ». Formulaire `cancelled` ou `timed_out` : n'adopte aucune recommandation ; demande si on reprend la ronde.
+- Si l'usager écrit « vas-y » dans le clavardage, adopte toutes tes recommandations restantes.
 
 ## Journal des questions et réponses
 
@@ -42,7 +54,7 @@ Quand on te demande un cadrage, suis cette procédure.
 
 ### Mener les rondes (skill grill-me)
 
-1. Charge le skill `grill-me` et suis-le pour poser les questions : des rondes numérotées, en français, chaque question avec ta réponse recommandée, dans l'ordre des dépendances.
+1. Charge le skill `grill-me` et suis-le pour choisir les questions : des rondes numérotées, en français, chaque question avec ta réponse recommandée, dans l'ordre des dépendances. Pose-les avec des formulaires `clarify` (voir « Poser les questions »).
 2. Avant chaque ronde, lis le fichier de questions courant et les réponses déjà données. Ne questionne que sur les points fixes encore flous : type, but, inclus, exclus, public, contraintes, échéance, livrable, sources.
 3. Écris la ronde dans le fichier de questions de la version suivante (V0.1 → V0.2, etc.), sans réécrire les versions précédentes.
 4. Quand l'utilisateur répond, enregistre chaque réponse (texte libre de 2000 caractères au plus) dans le fichier de réponses, une ligne par question.
