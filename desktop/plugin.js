@@ -7,6 +7,8 @@
  *
  * To show more in a phase tab, add a component to PHASE_SECTIONS: it receives { phase, project }.
  * Data: GET /projects and GET /workspace/{id}/phases (dashboard/plugin_api.py).
+ * « Supprimer » (each project): GET /workspace/{id}/delete-plan, then POST /workspace/{id}/delete removes the project's
+ * kanban boards, its entry in each agent's projects, the chats about it only, and its folder.
  *
  * Plain ESM, uncompiled — uses jsx()/jsxs() from react/jsx-runtime.
  */
@@ -14,6 +16,7 @@
 import {
   Badge,
   Button,
+  ConfirmDialog,
   EmptyState,
   ErrorState,
   GlyphSpinner,
@@ -34,9 +37,9 @@ const ID = 'uqac'
 const ROUTE = '/uqac-projets'
 let pluginCtx = null
 
-async function backendFetch(path) {
+async function backendFetch(path, options = {}) {
   if (!pluginCtx?.rest) return null
-  const res = await pluginCtx.rest(path, { timeoutMs: 12000 })
+  const res = await pluginCtx.rest(path, { timeoutMs: 12000, ...options })
   if (res?.error) throw new Error(res.error.message || String(res.error))
   return res
 }
@@ -113,10 +116,101 @@ function CardsSection({ phase }) {
 const PHASE_SECTIONS = [StatusSection, CardsSection]
 
 // ---------------------------------------------------------------------------
+// « Supprimer » : delete a project everywhere in this Hermes
+// ---------------------------------------------------------------------------
+
+function DeletePlan({ plan }) {
+  if (!plan) return jsx('div', { className: 'flex justify-center p-4', children: jsx(GlyphSpinner, {}) })
+  const rows = [
+    ['Dossier', plan.folder_deletable ? `${plan.folder} (${plan.files} fichier${plan.files > 1 ? 's' : ''})` : `${plan.folder} — conservé`],
+    ['Tableaux kanban', plan.boards.length ? plan.boards.join(', ') : 'aucun'],
+    ['Projet Hermes', plan.entries.length ? plan.entries.map((e) => `agent ${e.agent}`).join(', ') : 'aucun'],
+    ['Conversations', plan.chats.length
+      ? plan.chats.map((c) => `${c.title || 'Sans titre'} (${c.messages} messages, agent ${c.agent})`).join(' · ')
+      : 'aucune']
+  ]
+  return jsx('div', {
+    className: 'flex flex-col gap-1.5 rounded-md border border-(--ui-stroke-secondary) px-3 py-2 text-xs',
+    children: rows.map(([label, value]) =>
+      jsxs('div', {
+        key: label,
+        className: 'flex gap-2',
+        children: [
+          jsx('span', { className: 'w-28 shrink-0 text-(--ui-text-tertiary)', children: label }),
+          jsx('span', { className: 'min-w-0 flex-1 break-words', children: value })
+        ]
+      })
+    )
+  })
+}
+
+function DeleteProjectButton({ project, onDeleted }) {
+  const [open, setOpen] = useState(false)
+  const { data: plan, error } = useQuery({
+    queryKey: [ID, 'delete-plan', project.id],
+    queryFn: () => backendFetch(`/workspace/${encodeURIComponent(project.id)}/delete-plan`),
+    enabled: open,
+    staleTime: 0
+  })
+  async function confirm() {
+    const res = await backendFetch(`/workspace/${encodeURIComponent(project.id)}/delete`, {
+      method: 'POST',
+      body: { confirm: plan?.name || project.name },
+      timeoutMs: 180000
+    })
+    onDeleted(res?.report || [])
+    queryClient.invalidateQueries({ queryKey: [ID] })
+    if (res && !res.ok) throw new Error('Suppression incomplète : voir le rapport sur la page.')
+  }
+  return jsxs('div', {
+    children: [
+      jsx(Button, {
+        size: 'sm',
+        variant: 'ghost',
+        className: 'text-destructive',
+        onClick: () => setOpen(true),
+        children: 'Supprimer'
+      }),
+      jsx(ConfirmDialog, {
+        open,
+        onClose: () => setOpen(false),
+        onConfirm: confirm,
+        destructive: true,
+        title: `Supprimer « ${project.name || project.slug} » ?`,
+        description: 'Tout ce que Hermes garde de ce projet sera supprimé, sans retour possible :',
+        confirmLabel: 'Supprimer définitivement',
+        busyLabel: 'Suppression…',
+        cancelLabel: 'Annuler',
+        children: error
+          ? jsx('div', { className: 'text-xs text-destructive', children: String(error.message || error) })
+          : jsx(DeletePlan, { plan })
+      })
+    ]
+  })
+}
+
+function DeleteReport({ lines, onClose }) {
+  if (!lines?.length) return null
+  return jsxs('div', {
+    className: 'mx-5 mt-3 flex flex-col gap-1 rounded-lg border border-(--ui-stroke-secondary) p-3 text-xs',
+    children: [
+      jsxs('div', {
+        className: 'flex items-center justify-between',
+        children: [
+          jsx('span', { className: 'font-semibold', children: 'Projet supprimé' }),
+          jsx(Button, { size: 'sm', variant: 'ghost', onClick: onClose, children: 'Fermer' })
+        ]
+      }),
+      ...lines.map((line, i) => jsx('div', { key: i, className: line.startsWith('✗') ? 'text-destructive' : '', children: line }))
+    ]
+  })
+}
+
+// ---------------------------------------------------------------------------
 // Project with its phase tabs
 // ---------------------------------------------------------------------------
 
-function ProjectPhases({ project }) {
+function ProjectPhases({ project, onDeleted }) {
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: [ID, 'phases', project.id],
     queryFn: () => backendFetch(`/workspace/${encodeURIComponent(project.id)}/phases`),
@@ -135,9 +229,9 @@ function ProjectPhases({ project }) {
   return jsxs('div', {
     className: 'flex min-h-0 flex-1 flex-col',
     children: [
-      jsx('div', {
-        className: 'shrink-0 border-b border-(--ui-stroke-secondary) px-5 py-2',
-        children: jsx(Tabs, {
+      jsxs('div', {
+        className: 'flex shrink-0 items-center justify-between gap-2 border-b border-(--ui-stroke-secondary) px-5 py-2',
+        children: [jsx(Tabs, {
           value: String(phase.number),
           onValueChange: setTab,
           children: jsx(TabsList, {
@@ -151,7 +245,7 @@ function ProjectPhases({ project }) {
               })
             )
           })
-        })
+        }), jsx(DeleteProjectButton, { project: { ...project, name: data.project?.name || project.name }, onDeleted })]
       }),
       jsx(ScrollArea, {
         className: 'min-h-0 flex-1',
@@ -171,6 +265,7 @@ function UqacPage() {
     refetchInterval: 30000
   })
   const [selected, setSelected] = useState(null)
+  const [report, setReport] = useState(null)
   const projects = data?.projects || []
   const project = projects.find((p) => p.id === selected) || projects[0]
 
@@ -192,6 +287,7 @@ function UqacPage() {
           )
         ]
       }),
+      jsx(DeleteReport, { lines: report, onClose: () => setReport(null) }),
       isLoading
         ? jsx('div', { className: 'flex justify-center p-8', children: jsx(GlyphSpinner, {}) })
         : error
@@ -201,7 +297,14 @@ function UqacPage() {
                 title: 'Aucun projet UQAC',
                 description: 'Tapez /uqac newProject dans une conversation avec l\u2019agent uqac.'
               })
-            : jsx(ProjectPhases, { key: project.id, project })
+            : jsx(ProjectPhases, {
+                key: project.id,
+                project,
+                onDeleted: (lines) => {
+                  setReport(lines)
+                  setSelected(null)
+                }
+              })
     ]
   })
 }

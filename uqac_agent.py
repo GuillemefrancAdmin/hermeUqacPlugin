@@ -1349,6 +1349,170 @@ def create_project(name: str, parent: str) -> str:
     return "\n".join(lines)
 
 
+# --- Delete a project: everything Hermes keeps about it -------------------------------------------
+# Used by the UQAC Projets page (« Supprimer »), never by the agent. A project lives in four places: its
+# kanban boards (shared by every agent), its entry in the projects of each agent that registered it, the
+# chats about it in each agent, and its folder.
+
+def _norm(path: str | Path) -> str:
+    return os.path.normcase(os.path.normpath(str(path)))
+
+
+def _read_db(db: Path, sql: str, params: tuple = ()) -> list[tuple]:
+    """Rows of a read-only query on a Hermes SQLite file; [] when it is missing or unreadable."""
+    if not db.is_file():
+        return []
+    import sqlite3
+    try:
+        conn = sqlite3.connect(f"{db.resolve().as_uri()}?mode=ro", uri=True, timeout=5)
+        try:
+            return conn.execute(sql, params).fetchall()
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return []
+
+
+def _project_paths(db: Path) -> list[tuple[str, str, set[str]]]:
+    """(id, name, normalized folders) of every project in one agent's projects.db."""
+    folders: dict[str, set[str]] = {}
+    for pid, path in _read_db(db, "SELECT project_id, path FROM project_folders"):
+        folders.setdefault(pid, set()).add(_norm(path))
+    out = []
+    for pid, name, primary in _read_db(db, "SELECT id, name, primary_path FROM projects"):
+        paths = folders.get(pid, set()) | ({_norm(primary)} if primary else set())
+        out.append((pid, name, paths))
+    return out
+
+
+def _project_entries(root: Path) -> list[tuple[HermesAgent, str]]:
+    """(agent, project id) of each Hermes project entry that points at *root*, in every agent."""
+    key = _norm(root)
+    return [(agent, pid) for agent in existing_agents()
+            for pid, _name, paths in _project_paths(agent.home / "projects.db") if key in paths]
+
+
+def _other_uqac_roots(root: Path) -> list[str]:
+    """The folders of every other UQAC project known to any agent (to keep the chats they share)."""
+    key, roots = _norm(root), set()
+    for agent in existing_agents():
+        for _pid, _name, paths in _project_paths(agent.home / "projects.db"):
+            roots |= {p for p in paths if p != key and _uqac_root(p) is not None}
+    return sorted(roots)
+
+
+def _path_needles(path: str | Path) -> list[str]:
+    """How a folder path can appear in a chat: as is, JSON-escaped (tool calls) and with forward slashes."""
+    raw = str(path)
+    return sorted({raw.lower(), raw.replace("\\", "\\\\").lower(), raw.replace("\\", "/").lower()})
+
+
+def _mentions(text: str, needles: list[str]) -> bool:
+    """True when *text* names one of these folder paths itself, not a longer one (« Alpha » is not « Alpha 2 »)."""
+    for needle in needles:
+        for match in re.finditer(re.escape(needle), text):
+            rest = text[match.end():match.end() + 2]
+            if not rest or not (rest[0].isalnum() or rest[0] in "-_" or (rest[0] == " " and rest[1:2].isalnum())):
+                return True
+    return False
+
+
+def _project_chats(root: Path) -> list[tuple[HermesAgent, str, str, int]]:
+    """(agent, session id, title, messages) of each chat that mentions *root* and no other UQAC project."""
+    mine, others = _path_needles(root), [n for r in _other_uqac_roots(root) for n in _path_needles(r)]
+    prefilter = " OR ".join("instr(lower(coalesce(content, '') || ' ' || coalesce(tool_calls, '')), ?) > 0" for _ in mine)
+    found = []
+    for agent in existing_agents():
+        db = agent.home / "state.db"
+        texts: dict[str, list[str]] = {}
+        for sid, text in _read_db(db, "SELECT session_id, lower(coalesce(content, '') || ' ' || coalesce(tool_calls, '')) "
+                                      f"FROM messages WHERE session_id IN (SELECT session_id FROM messages WHERE {prefilter})",
+                                  tuple(mine)):
+            texts.setdefault(sid, []).append(text)
+        for sid, msgs in texts.items():
+            if not any(_mentions(t, mine) for t in msgs) or any(_mentions(t, others) for t in msgs):
+                continue
+            row = _read_db(db, "SELECT coalesce(display_name, ''), message_count FROM sessions WHERE id = ?", (sid,))
+            title, count = row[0] if row else ("", 0)
+            found.append((agent, sid, title or "", int(count or 0)))
+    return found
+
+
+def _project_boards(root: Path) -> list[str]:
+    """The kanban boards of the project's phases that exist."""
+    name = _project_name(root)
+    boards = _root_home() / "kanban" / "boards"
+    return [s for s in (_board_slug_for(name, n) for n in range(1, len(PHASE_FOLDERS) + 1)) if (boards / s).is_dir()]
+
+
+def _safe_to_remove(root: Path) -> bool:
+    """A UQAC project folder that is not a drive, a home folder or the Hermes folder."""
+    try:
+        resolved = root.resolve()
+    except OSError:
+        return False
+    protected = {_norm(Path.home()), _norm(_root_home()), _norm(resolved.anchor)}
+    return (_uqac_root(str(resolved)) is not None and len(resolved.parts) >= 3
+            and _norm(resolved) not in protected)
+
+
+def delete_plan(root: Path) -> dict[str, Any]:
+    """What deleting the project at *root* removes, for the page's confirmation."""
+    files = sum(1 for p in root.rglob("*") if p.is_file()) if root.is_dir() else 0
+    return {
+        "name": _project_name(root),
+        "folder": str(root),
+        "files": files,
+        "folder_deletable": _safe_to_remove(root),
+        "boards": _project_boards(root),
+        "entries": [{"agent": a.name, "id": pid} for a, pid in _project_entries(root)],
+        "chats": [{"agent": a.name, "id": sid, "title": title, "messages": n}
+                  for a, sid, title, n in _project_chats(root)],
+    }
+
+
+def delete_project(root: Path) -> list[str]:
+    """Remove everything Hermes keeps about the UQAC project at *root*: its kanban boards, its entry in each
+    agent's projects, the chats about it only, then its folder. Returns one line per thing removed or not."""
+    if _uqac_root(str(root)) is None:
+        return [f"✗ « {root} » is not a UQAC project folder (its AGENTS.md has no « Type : UQAC »)."]
+    lines: list[str] = []
+    for slug in _project_boards(root):
+        code, out = _run_hermes(["kanban", "boards", "rm", "--delete", slug], CONFIG_TIMEOUT_S)
+        lines.append(f"✓ Kanban board « {slug} » deleted." if code == 0
+                     else f"✗ Kanban board « {slug} » not deleted (exit {code}): {_tail(out, 2)}")
+    for agent, sid, title, _n in _project_chats(root):
+        code, out = _run_hermes(["-p", agent.name, "sessions", "delete", "--yes", sid], CONFIG_TIMEOUT_S)
+        label = f"« {title} »" if title else sid[:24]
+        lines.append(f"✓ Chat {label} deleted ({agent.name})." if code == 0
+                     else f"✗ Chat {label} not deleted ({agent.name}, exit {code}): {_tail(out, 2)}")
+    for agent, pid in _project_entries(root):  # after the chats: deleting a chat can rewrite the projects
+        try:
+            from hermes_cli import projects_db as pdb
+            with pdb.connect_closing(db_path=agent.home / "projects.db") as conn:
+                if pdb.get_active_id(conn) == pid:
+                    pdb.set_active(conn, None)
+                pdb.delete_project(conn, pid)
+            lines.append(f"✓ Removed from the projects of {agent.label}.")
+        except Exception as exc:
+            lines.append(f"✗ Not removed from the projects of {agent.label}: {exc}")
+    if not _safe_to_remove(root):
+        lines.append(f"✗ Folder « {root} » kept: it is not a folder this page may delete.")
+    else:
+        def unlock(func, path, _exc):  # read-only files (Office, git) would stop rmtree on Windows
+            os.chmod(path, 0o700)
+            func(path)
+        try:
+            if sys.version_info >= (3, 12):
+                shutil.rmtree(root, onexc=unlock)
+            else:
+                shutil.rmtree(root, onerror=unlock)
+            lines.append(f"✓ Folder « {root} » deleted.")
+        except OSError as exc:
+            lines.append(f"✗ Folder « {root} » not fully deleted ({exc}). A file may be open in another program.")
+    return lines
+
+
 # --- Kanban: one board per phase ------------------------------------------------------------------
 
 def _phase_spec(phase: int) -> dict[str, Any]:

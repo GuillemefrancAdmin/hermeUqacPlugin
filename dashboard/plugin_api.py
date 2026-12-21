@@ -5,6 +5,8 @@ Mounted by Hermes at /api/plugins/uqac-project-management.
 Routes:
 - GET /projects — projects flagged « Type : UQAC », each with its Cadrage summary.
 - GET /workspace/{id}/phases — the six LGGRI phases: name, status and kanban cards (the UQAC page's tabs).
+- GET /workspace/{id}/delete-plan — what « Supprimer » removes (boards, project entries, chats, folder).
+- POST /workspace/{id}/delete — delete the project everywhere in this Hermes; body {"confirm": <project name>}.
 - GET /workspace/{id}/cadrage — latest Cadrage questions file, questions with lettered choices,
   saved answers, clarity report over the fixed points.
 - POST /workspace/{id}/cadrage/answer — one answer (letter choice or free text), with input checks.
@@ -359,6 +361,38 @@ def get_phases(project_id: str):
             "planned_cards": [c["title"] for c in ua._phase_cards(number)],
         })
     return {"project": {"id": proj.get("id"), "name": name, "folder": str(root)}, "current": current, "phases": phases}
+
+
+def _uqac_project_root(project_id: str) -> tuple[Path | None, JSONResponse | None]:
+    proj = _get_project(project_id)
+    if not proj:
+        return None, JSONResponse({"error": {"code": "not_found", "message": "Project not found"}}, status_code=404)
+    root = _project_root(proj)
+    if not root or not _is_uqac(proj):
+        return None, JSONResponse({"error": {"code": "not_uqac", "message": "Not a UQAC project"}}, status_code=400)
+    return root, None
+
+
+@router.get("/workspace/{project_id}/delete-plan")
+def get_delete_plan(project_id: str):
+    """What « Supprimer » removes: kanban boards, project entries per agent, chats about this project only,
+    and the folder with its file count. Nothing is changed."""
+    root, error = _uqac_project_root(project_id)
+    return error or _uqac_agent().delete_plan(root)
+
+
+@router.post("/workspace/{project_id}/delete")
+def delete_uqac_project(project_id: str, body: dict = Body(...)):
+    """Delete the project everywhere in this Hermes. The body must repeat the project name (« confirm »)."""
+    root, error = _uqac_project_root(project_id)
+    if error:
+        return error
+    ua = _uqac_agent()
+    if str(body.get("confirm") or "").strip() != ua._project_name(root):
+        return JSONResponse({"error": {"code": "not_confirmed", "message": "Confirmation does not match the project name"}},
+                            status_code=400)
+    lines = ua.delete_project(root)
+    return {"ok": not any(line.startswith("✗") for line in lines), "report": lines}
 
 
 @router.get("/workspace/{project_id}/cadrage")
