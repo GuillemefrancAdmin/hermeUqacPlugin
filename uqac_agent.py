@@ -1245,28 +1245,65 @@ def pick_path(kind: str = "folder", title: str = "", start: str = "") -> str:
     return f"✓ {word.capitalize()} chosen: {path}"
 
 
+FOLDER_COPY_MAX_FILES = 2000
+FOLDER_COPY_MAX_BYTES = 1024 ** 3  # 1 GB: a folder of documents, not a disk
+
+
+def _free_target(folder: Path, name: str, is_dir: bool) -> Path:
+    """folder/name, or « name (2) », « name (3) »… when taken: nothing is ever overwritten."""
+    target, stem, suffix = folder / name, (name if is_dir else Path(name).stem), ("" if is_dir else Path(name).suffix)
+    n = 2
+    while target.exists():
+        target = folder / f"{stem} ({n}){suffix}"
+        n += 1
+    return target
+
+
 def save_file(root: Path, phase: int, source: str) -> str:
-    """Copy a file the user gave (chosen in the dialog or attached in the chat) into the phase's
+    """Copy a file or a folder the user gave (chosen in the dialog or attached in the chat) into the phase's
     ``userfileinput/`` folder of the project at *root*. Never overwrites: a taken name gets « (2) », « (3) »…"""
     src = Path(os.path.expandvars(str(source or "").strip().strip('"'))).expanduser()
     if not src.is_absolute():
         src = Path.cwd() / src
-    if not src.is_file():
-        return f"✗ No file « {src} ». Give the full path of the file the user chose or attached."
     folder = root / PHASE_FOLDERS[phase - 1] / USER_FILES
-    target = folder / src.name
-    n = 2
-    while target.exists():
-        if target.read_bytes() == src.read_bytes():
-            return f"✓ Already in the project: {target}"
-        target = folder / f"{src.stem} ({n}){src.suffix}"
-        n += 1
+    if src.is_dir():
+        return _save_folder(root, folder, src)
+    if not src.is_file():
+        return f"✗ No file or folder « {src} ». Give the full path of what the user chose or attached."
+    same = folder / src.name
+    if same.is_file() and same.read_bytes() == src.read_bytes():
+        return f"✓ Already in the project: {same}"
+    target = _free_target(folder, src.name, is_dir=False)
     try:
         folder.mkdir(parents=True, exist_ok=True)
         shutil.copy2(src, target)
     except OSError as exc:
         return f"✗ Could not copy « {src} » into the project: {exc}"
     return f"✓ Saved in the project: {target} (copy of {src}). Read this copy."
+
+
+def _save_folder(root: Path, folder: Path, src: Path) -> str:
+    """Copy the folder *src* with everything in it into *folder* (the phase's userfileinput/)."""
+    src_r, root_r = src.resolve(), root.resolve()
+    if src_r == root_r or src_r in root_r.parents or root_r in src_r.parents:
+        return (f"✗ « {src} » contains the project, or is inside it: choose the folder of the documents "
+                "themselves.")
+    count = size = 0
+    for p in src_r.rglob("*"):
+        if p.is_file():
+            count += 1
+            size += p.stat().st_size
+            if count > FOLDER_COPY_MAX_FILES or size > FOLDER_COPY_MAX_BYTES:
+                return (f"✗ « {src} » is too big to copy (over {FOLDER_COPY_MAX_FILES} files or 1 GB). "
+                        "Choose a smaller folder, or the files themselves.")
+    target = _free_target(folder, src_r.name or "dossier", is_dir=True)
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        shutil.copytree(src_r, target)
+    except (OSError, shutil.Error) as exc:
+        return f"✗ Could not copy the folder « {src} » into the project: {exc}"
+    return (f"✓ Folder saved in the project: {target} ({count} file{'s' if count != 1 else ''}, copy of {src}). "
+            "Read the documents in this copy.")
 
 
 def _folder_name(name: str) -> str:
@@ -1634,23 +1671,24 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
     action = str(args.get("action") or "create").lower()
     if action == "create":
         return create_project(str(args.get("name") or ""), str(args.get("parent") or ""))
-    if action == "pick_folder" or (action == "pick_file" and not args.get("project")):
+    if action in ("pick_folder", "pick_file") and not args.get("project"):
         return pick_path(action[5:], str(args.get("title") or ""), str(args.get("start") or ""))
-    if action not in ("pick_file", "save_file", "start_phase", "card_done"):
+    if action not in ("pick_folder", "pick_file", "save_file", "start_phase", "card_done"):
         return ("Unknown action. Use « create », « pick_folder », « pick_file », « save_file », « start_phase » "
                 "or « card_done ».")
     root = _uqac_root(str(args.get("project") or ""))
     if root is None:
         return "✗ « project » must be the full path of a UQAC project folder (its AGENTS.md has « Type : UQAC »)."
     try:
-        phase = int(args.get("phase") or (1 if action in ("pick_file", "save_file") else 0))
+        phase = int(args.get("phase") or (1 if action in ("pick_folder", "pick_file", "save_file") else 0))
     except (TypeError, ValueError):
         phase = 0
     if not 1 <= phase <= len(PHASE_FOLDERS):
         return f"✗ « phase » must be a number from 1 to {len(PHASE_FOLDERS)}."
-    if action == "pick_file":  # with a project: the chosen file is copied into it at once
-        picked = pick_path("file", str(args.get("title") or ""), str(args.get("start") or ""))
-        prefix = "✓ File chosen: "
+    if action in ("pick_folder", "pick_file"):  # with a project: what the user chose is copied into it at once
+        kind = action[5:]
+        picked = pick_path(kind, str(args.get("title") or ""), str(args.get("start") or ""))
+        prefix = f"✓ {kind.capitalize()} chosen: "
         return picked if not picked.startswith(prefix) else picked + "\n" + save_file(root, phase, picked[len(prefix):])
     if action == "save_file":
         return save_file(root, phase, str(args.get("path") or ""))
@@ -1667,23 +1705,24 @@ PROJECT_TOOL_SCHEMA = {
                     "and the folder the user gave. action « pick_folder » / « pick_file »: open the folder or file dialog "
                     "on the user's computer and return the path they chose. When you need a folder or a file from the "
                     "user, ask with clarify, choices [« Parcourir… », « Taper le chemin »], and call this only after "
-                    "they choose « Parcourir… ». pick_file with « project » (and "
-                    "« phase », default 1) also copies the chosen file into <phase folder>/userfileinput/ of the "
-                    "project. action « save_file »: copy a file the user attached in the chat (« path ») into the "
-                    "same folder; always do it for a document the user gives you. action « start_phase »: when a phase is approved, move the "
+                    "they choose « Parcourir… ». For documents, offer both « Parcourir… (un fichier) » and « Parcourir… "
+                    "(un dossier) ». pick_file / pick_folder with « project » (and « phase », default 1) also copy "
+                    "the chosen file, or the folder with everything in it, into <phase folder>/userfileinput/ of the "
+                    "project. action « save_file »: copy a file or folder the user attached in the chat (« path ») "
+                    "into the same folder; always do it for documents the user gives you. action « start_phase »: when a phase is approved, move the "
                     "project to the next phase (AGENTS.md) and create that phase's kanban board. action « card_done »: "
                     "move a card of a phase's board to Done when its task is finished."),
     "parameters": {
         "type": "object",
         "properties": {
             "action": {"type": "string", "enum": ["create", "pick_folder", "pick_file", "save_file", "start_phase", "card_done"]},
-            "path": {"type": "string", "description": "save_file: full path of the file the user attached."},
+            "path": {"type": "string", "description": "save_file: full path of the file or folder the user attached."},
             "title": {"type": "string", "description": "pick_folder, pick_file: the question shown in the dialog's title bar."},
             "start": {"type": "string", "description": "pick_folder, pick_file: optional folder the dialog opens in."},
             "name": {"type": "string", "description": "create: the project name the user gave."},
             "parent": {"type": "string", "description": "create: full path of the existing folder the user chose."},
-            "project": {"type": "string", "description": "pick_file, save_file, start_phase, card_done: full path of the project folder."},
-            "phase": {"type": "integer", "description": "pick_file, save_file (default 1), start_phase, card_done: the phase number, 1 to 6."},
+            "project": {"type": "string", "description": "pick_folder, pick_file (documents to copy), save_file, start_phase, card_done: full path of the project folder."},
+            "phase": {"type": "integer", "description": "pick_folder, pick_file, save_file (default 1), start_phase, card_done: the phase number, 1 to 6."},
             "card": {"type": "string", "description": "card_done: the card's key (agents/phases.yaml), e.g. « redaction »."},
             "summary": {"type": "string", "description": "card_done: one line on what was done."},
         },

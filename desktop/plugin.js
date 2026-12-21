@@ -33,7 +33,8 @@ import {
 import { useEffect, useState } from 'react'
 import { jsx, jsxs } from 'react/jsx-runtime'
 
-const ID = 'uqac'
+// The plugin's name: Hermes Desktop reaches the backend (dashboard/plugin_api.py) at /api/plugins/<id>, so it must match.
+const ID = 'uqac-project-management'
 const ROUTE = '/uqac-projets'
 let pluginCtx = null
 

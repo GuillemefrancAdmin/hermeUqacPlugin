@@ -25,18 +25,21 @@ C'est la première phase du processus LGGRI ; la suivante est le dossier d'oppor
 ## 1. Recevoir l'entrée
 
 Demande avec `clarify` : « Avez-vous une idée de projet à décrire, ou une fiche d'initiative existante ? »,
-choix exactement [« Décrire une idée », « Parcourir… (fiche existante en fichier) », « Coller le texte de la fiche existante »].
+choix exactement [« Décrire une idée », « Parcourir… (un fichier) », « Parcourir… (un dossier) », « Coller le texte de la fiche existante »].
 
 - **Décrire une idée** : demande-lui de décrire son idée en texte libre.
-- **Parcourir… (fiche existante en fichier)** : c'est le bouton Parcourir ; ouvre tout de suite la boîte de dialogue de choix de
-  fichier, outil `uqac_project` avec `{"action": "pick_file", "title": "Choisir la fiche d'initiative existante",
-  "project": <dossier du projet>, "phase": 1}`. L'outil copie la fiche choisie dans
-  `1-fiche-initiative/userfileinput/` du projet ; lis cette copie. Si l'outil répond par ✗, montre sa raison et
-  repose la question à choix.
+- **Parcourir… (un fichier)** : ouvre tout de suite la boîte de dialogue de choix de fichier, outil `uqac_project`
+  avec `{"action": "pick_file", "title": "Choisir la fiche d'initiative existante", "project": <dossier du projet>, "phase": 1}`.
+  L'outil copie la fiche dans `1-fiche-initiative/userfileinput/` du projet ; lis cette copie.
+- **Parcourir… (un dossier)** : ouvre la boîte de dialogue de choix de dossier, `{"action": "pick_folder", "title":
+  "Choisir le dossier de la fiche d'initiative existante", "project": <dossier du projet>, "phase": 1}`. L'outil copie le
+  dossier avec tout son contenu dans `1-fiche-initiative/userfileinput/` ; lis-en les documents et trouve la fiche.
 - **Coller le texte de la fiche existante** : demande-lui de coller le texte de la fiche, puis enregistre-le tel quel
   dans `1-fiche-initiative/userfileinput/<AAAAMMJJ>_FI_Fiche-existante.md`.
 
-La fiche existante est toujours conservée dans le projet. Si l'usager joint la fiche dans le clavardage
+Si l'outil répond par ✗, montre sa raison et repose la question à choix.
+
+La fiche existante est toujours conservée dans le projet. Si l'usager joint la fiche (ou un dossier) dans le clavardage
 (`[User attached file: …]`) plutôt que de la choisir, copie-la avec `uqac_project`
 `{"action": "save_file", "project": <dossier du projet>, "phase": 1, "path": <chemin du fichier joint>}`, puis lis la copie.
 
