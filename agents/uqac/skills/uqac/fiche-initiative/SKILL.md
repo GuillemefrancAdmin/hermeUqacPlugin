@@ -1,7 +1,7 @@
 ---
 name: fiche-initiative
 description: "Rédiger la nouvelle version de la fiche d'initiative d'un projet UQAC (formulaire FO-STI-001), à partir d'une idée ou d'une fiche existante, après des rondes grill-me."
-version: 0.1.0
+version: 0.2.0
 author: "GuillemefrancAdmin"
 license: MIT
 platforms: [linux, macos, windows]
@@ -65,8 +65,46 @@ question avec ta réponse recommandée, dans l'ordre des dépendances. Pose auta
 Pose chaque ronde avec des formulaires `clarify`, jamais en texte (voir « Poser les questions » dans tes
 instructions) : un formulaire par thème, au plus 5 questions chacun, ta recommandation en premier choix.
 
-Les questions couvrent les champs du gabarit, regroupés par thème. Pose les questions d'une ronde
-thème par thème, dans cet ordre :
+Le but n'est pas de remplir le gabarit : c'est de **comprendre le projet** mieux que la fiche ne le dit.
+Un champ rempli n'est pas un champ compris. Le texte d'une fiche existante est un point de départ :
+creuse derrière chaque affirmation.
+
+### Questions de découverte (le cœur de l'étape)
+
+Avant chaque ronde, dresse pour toi la liste de ce que tu **ne sais pas encore** sur le projet, puis pose
+des questions qui apportent un fait nouveau. Pour le thème 3-Besoin, établis au minimum :
+
+| Angle | Ce qu'il faut apprendre |
+|---|---|
+| Déclencheur | Pourquoi maintenant ? Quel incident, échéance, fin de contrat, demande ou changement a lancé l'idée ? |
+| Ampleur | Combien de personnes, de services, de dossiers, de transactions, de postes ou de serveurs sont touchés ? À quelle fréquence ? |
+| Façon de faire actuelle | Comment le travail se fait aujourd'hui, étape par étape ; quels systèmes, fichiers ou outils ; quels contournements. |
+| Coût du problème | Le temps perdu, les erreurs, les plaintes, les risques ou les coûts actuels ; un exemple concret récent. |
+| Coût de ne rien faire | Ce qui arrive dans 1 à 2 ans si le projet n'a pas lieu. |
+| Critères de réussite | Comment on saura que c'est réussi : un indicateur, une cible, une date. |
+| Dépendances et contraintes | Autres projets, systèmes, fournisseurs, contrats, calendrier universitaire (sessions, fin d'année financière), budget pressenti. |
+| Tentatives passées | Ce qui a déjà été essayé ou évalué, et pourquoi ça n'a pas suffi. |
+| Personnes | Qui vit le problème au quotidien, qui décide, qui pourrait s'opposer. |
+
+Règles des questions de découverte :
+- **Jamais de question de confirmation.** Ne demande pas « Garder le texte de la fiche ? » ni « Le titre est-il
+  bien X ? » pour une information que tu as déjà. Reprends-la telle quelle et dis-le avant la ronde.
+  Une information déjà connue ne revient que si elle est vague, contradictoire ou incomplète, et la
+  question porte alors sur ce qui manque (« La fiche dit "plusieurs services" : lesquels, et combien
+  d'utilisateurs chacun ? »).
+- Chaque question cite ce que tu sais déjà et demande le fait suivant : un chiffre, un exemple, un nom de
+  système, une date, une conséquence.
+- Tes choix proposés sont des hypothèses plausibles et précises tirées du contexte (par exemple des
+  ordres de grandeur : « Moins de 50 », « 50 à 500 », « Plus de 500 »), pas « Oui / Non » sur ce que la fiche dit déjà.
+- Une réponse de l'usager ouvre souvent une nouvelle question : suis le fil à la ronde suivante (pourquoi ?
+  combien ? depuis quand ? et alors ?).
+- Pose au moins deux rondes de découverte sur le thème 3-Besoin, même avec une fiche complète, sauf si l'usager
+  dit « vas-y ».
+
+### Champs du gabarit
+
+Les réponses servent ensuite à remplir les champs du gabarit, regroupés par thème. Pose les questions d'une
+ronde thème par thème, dans cet ordre :
 
 | Thème | Champ | Ce qu'il faut établir |
 |---|---|---|
@@ -90,9 +128,11 @@ Règles :
 - « vas-y » : adopte toutes tes recommandations restantes comme réponses.
 - Enchaîne les rondes sans demander à l'usager s'il en veut une autre : après chaque ronde, relis les réponses et
   pose la suivante sur ce qui reste flou, vague ou contradictoire.
-- Arrête quand chaque champ a une réponse claire, ou est assumé « À préciser » par l'usager ; passe alors
-  directement à la rédaction (étape 3).
-- Un thème dont la fiche existante règle déjà tous les champs n'a pas de question : ne crée pas son fichier
+- Arrête quand chaque champ a une réponse claire **et** que chaque angle de découverte ci-dessus a une réponse
+  concrète (un fait, un chiffre ou un exemple), ou est assumé « À préciser » par l'usager ; passe alors
+  directement à la rédaction (étape 3). Un champ rempli par la fiche existante ne suffit pas à arrêter.
+- Un thème 2-Personnes ou 4-Qualification dont la fiche existante règle déjà tous les champs n'a pas de question
+  (le thème 3-Besoin a toujours ses rondes de découverte) : ne crée pas son fichier
   de questions et réponses, marque quand même sa carte terminée (résumé : « repris de la fiche »), et dis-le
   dans la synthèse.
 
@@ -202,7 +242,10 @@ Demande avec `clarify`, choix exactement [« Approuver », « Modifier », « Re
 
 1. **Inventer** un nom, un courriel, une date ou un chiffre. Écris « À préciser » et pose la question.
 2. **Imposer une solution** dans la situation souhaitée : elle décrit le résultat, pas le moyen.
-3. **Redemander** ce que la fiche existante dit déjà.
+3. **Redemander** ce que la fiche existante dit déjà, ou faire confirmer une information connue : chaque
+   question doit apporter un fait nouveau.
+   **S'arrêter à la surface** : remplir les champs sans savoir l'ampleur, le déclencheur, la façon de faire
+   actuelle, le coût du problème et les critères de réussite.
 4. **Écraser** une version : chaque rédaction est un nouveau fichier V<n>.
 5. **Rédiger trop tôt** : pas de fiche tant qu'un champ reste flou sans être « À préciser ».
    **Demander s'il faut une autre ronde ou s'il faut rédiger** : enchaîne les rondes, puis rédige.
@@ -211,6 +254,9 @@ Demande avec `clarify`, choix exactement [« Approuver », « Modifier », « Re
 ## Vérification
 
 - [ ] Chaque champ du gabarit est rempli ou marqué « À préciser »
+- [ ] Chaque angle de découverte (déclencheur, ampleur, façon de faire actuelle, coût du problème, coût de ne
+      rien faire, critères de réussite, dépendances, tentatives passées, personnes) a un fait concret ou « À préciser »
+- [ ] Aucune question n'a seulement fait confirmer une information déjà connue
 - [ ] Aucun nom, courriel, date ou chiffre inventé
 - [ ] La situation souhaitée ne nomme pas de solution
 - [ ] Le fichier est une nouvelle version, au bon nom, dans le bon dossier
