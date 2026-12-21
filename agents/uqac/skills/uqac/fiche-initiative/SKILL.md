@@ -83,7 +83,10 @@ Règles :
   du projet, Memory Wiki.
 - Ne devine jamais un nom, un courriel ou une date. Ce qui reste inconnu sera « À préciser ».
 - « vas-y » : adopte toutes tes recommandations restantes comme réponses.
-- Arrête quand chaque champ a une réponse claire, ou est assumé « À préciser » par l'usager.
+- Enchaîne les rondes sans demander à l'usager s'il en veut une autre : après chaque ronde, relis les réponses et
+  pose la suivante sur ce qui reste flou, vague ou contradictoire.
+- Arrête quand chaque champ a une réponse claire, ou est assumé « À préciser » par l'usager ; passe alors
+  directement à la rédaction (étape 4).
 
 ### Journal des questions et réponses (un fichier par thème)
 
@@ -96,7 +99,7 @@ Chaque question posée à l'usager est enregistrée, avec sa réponse, dans le f
 | `<AAAAMMJJ>_FI_Questions-Reponses_2-Personnes.md` | Personnes promotrice, mandataire et initiatrice |
 | `<AAAAMMJJ>_FI_Questions-Reponses_3-Besoin.md` | Titre, situations actuelle et souhaitée, difficultés, bénéfices, parties prenantes |
 | `<AAAAMMJJ>_FI_Questions-Reponses_4-Qualification.md` | Cartographie, actif informationnel, obligation légale |
-| `<AAAAMMJJ>_FI_Questions-Reponses_5-Approbation.md` | « On rédige la fiche ? », la décision d'approbation (étape 5) et sa raison |
+| `<AAAAMMJJ>_FI_Questions-Reponses_5-Approbation.md` | La décision d'approbation (étape 5) et sa raison |
 
 - `<AAAAMMJJ>` est la date du fichier `_1-Projet.md` que l'outil `uqac_project` a créé : tous les
   fichiers du projet la gardent.
@@ -125,10 +128,8 @@ Projet : <nom du projet>
 - Après « vas-y », chaque recommandation adoptée a « Réponse : recommandation adoptée (vas-y) ».
 - Une ronde « Modifier » (étape 5) s'ajoute aux mêmes fichiers, comme ronde suivante.
 
-Avant de rédiger, fais la synthèse de grill-me : chaque champ et sa réponse, puis ce qui reste « À
-préciser ». Demande avec `clarify` : « On rédige la fiche ? », choix exactement [« Oui, rédiger »,
-« Une autre ronde de questions »], et enregistre la question et la réponse dans le thème
-**5-Approbation**.
+Quand chaque champ est clair ou « À préciser », rédige sans demander la permission. Commence ta réponse
+par la synthèse de grill-me, en quelques lignes : chaque champ et sa réponse, puis ce qui reste « À préciser ».
 
 ### Tableau kanban de la phase
 
@@ -185,7 +186,8 @@ Demande avec `clarify`, choix exactement [« Approuver », « Modifier », « Re
 2. **Imposer une solution** dans la situation souhaitée : elle décrit le résultat, pas le moyen.
 3. **Redemander** ce que la fiche existante dit déjà.
 4. **Écraser** une version : chaque rédaction est un nouveau fichier V<n>.
-5. **Rédiger trop tôt** : pas de fiche avant la synthèse et le « On rédige ? » de l'usager.
+5. **Rédiger trop tôt** : pas de fiche tant qu'un champ reste flou sans être « À préciser ».
+   **Demander s'il faut une autre ronde ou s'il faut rédiger** : enchaîne les rondes, puis rédige.
 6. **Changer le statut** au-delà de « Brouillon » : l'approbation officielle se fait dans le système de la STI.
 
 ## Vérification
