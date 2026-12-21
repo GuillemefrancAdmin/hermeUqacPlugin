@@ -868,8 +868,12 @@ def _restart_desktop() -> str:
     panes = _desktop_halves()
     log_file = _root_home() / "logs" / "uqac-restart.log"
     quote = lambda v: '"' + str(v) + '"'
+    # The gateway (Hermes's background service) outlives Hermes Desktop: restart it too, so it loads the new
+    # plugin code. The helper runs `hermes gateway restart` with this Python and its module paths (no secrets).
+    py_path = os.pathsep.join(p for p in sys.path if p and Path(p).is_dir())
     inner = " ".join([quote(app["exe"]), quote(PANES_DIR / "restart.cjs"), "--storage", quote(app["storage"]),
-                      "--app", quote(app["app_id"]), "--log", quote(log_file), *panes])
+                      "--app", quote(app["app_id"]), "--log", quote(log_file),
+                      "--python", quote(sys.executable), "--pythonpath", quote(py_path), *panes])
     command = f'cmd.exe /d /s /c "set ELECTRON_RUN_AS_NODE=1&& {inner}"'
     script = ("$si = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{ShowWindow=[uint16]0}; "
               "$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create "
@@ -884,7 +888,8 @@ def _restart_desktop() -> str:
         log.warning("uqac restart: %s %s", out.stdout.strip(), _tail(out.stderr, 4))
         return "✗ Could not restart Hermes Desktop: restart it yourself."
     names = ", ".join(panes)
-    return ("✓ Hermes Desktop closes in about 5 seconds and opens again"
+    return ("✓ Hermes Desktop closes in about 5 seconds; Hermes's background service (the gateway) restarts, so it "
+            "loads the new plugin code; then the app opens again"
             + (f", with {names} in the left pane." if panes else "."))
 
 
@@ -1277,7 +1282,8 @@ def status() -> str:
 
 # --- /uqac update: the UQAC plugin, from its GitHub repository ------------------------------------
 
-_UPDATE_RESTART_LINE = "Restart Hermes Desktop to load the new version (/uqac init restart)."
+_UPDATE_RESTART_LINE = ("Restart Hermes Desktop and its background service to load the new version (/uqac init restart; "
+                        "in a terminal: hermes gateway restart).")
 
 _UPDATE_PROMPT = (
     "/uqac update — UQAC plugin update. Call the tool `uqac_setup` with {\"action\": \"update\"} (if it is not in "

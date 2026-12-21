@@ -6,8 +6,11 @@
 //   1. waits a few seconds (the agent's reply ends), then asks Hermes Desktop to quit normally (close-app.ps1),
 //      stopping it by force only if it is still running 20 s later;
 //   2. turns the given panes on in that storage (other choices are kept);
-//   3. starts Hermes Desktop again.
-// Usage: restart.cjs --storage <leveldb dir> --app <AppUserModelID> --log <file> <pane id> [...]
+//   3. restarts Hermes's background service (`hermes gateway restart`): it outlives the app, and only a new one
+//      loads the plugins' new code (after /uqac update);
+//   4. starts Hermes Desktop again.
+// Usage: restart.cjs --storage <leveldb dir> --app <AppUserModelID> --log <file>
+//          [--python <exe> --pythonpath <paths>] <pane id> [...]
 
 const { execFileSync, spawn } = require('child_process')
 const fs = require('fs')
@@ -21,6 +24,8 @@ const opt = name => {
 const storage = opt('--storage')
 const appId = opt('--app')
 const logFile = opt('--log')
+const python = opt('--python')
+const pythonPath = opt('--pythonpath')
 const panes = args
 
 const log = text => {
@@ -78,6 +83,20 @@ async function turnOn(ids) {
   }
 }
 
+function restartGateway() {
+  // Drains the turns in flight (the agent's reply is over by now), stops the gateway and starts a new one.
+  const env = { ...process.env, PYTHONPATH: pythonPath || '', PYTHONIOENCODING: 'utf-8' }
+  delete env.HERMES_HOME
+  delete env.ELECTRON_RUN_AS_NODE
+  try {
+    const out = execFileSync(python, ['-m', 'hermes_cli.main', '--profile', 'default', 'gateway', 'restart'],
+      { encoding: 'utf8', env, timeout: 180000, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] })
+    log(`gateway restarted: ${out.trim().split(/\r?\n/).slice(-2).join(' | ')}`)
+  } catch (e) {
+    log(`gateway not restarted: ${(e.stderr || e.message || '').toString().trim().split(/\r?\n/).slice(-2).join(' | ')}`)
+  }
+}
+
 async function main() {
   log(`start: panes ${panes.join(', ') || '(none)'}`)
   await sleep(5000)
@@ -108,6 +127,7 @@ async function main() {
   } catch (e) {
     log(`error: ${e.message}`)
   }
+  if (python) restartGateway()
   if (appId) {
     spawn('explorer.exe', [`shell:AppsFolder\\${appId}`], { detached: true, stdio: 'ignore' }).unref()
     log('started Hermes Desktop')
