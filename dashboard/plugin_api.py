@@ -4,7 +4,8 @@ Mounted by Hermes at /api/plugins/uqac-project-management.
 
 Routes:
 - GET /projects — projects flagged « Type : UQAC », each with its Cadrage summary.
-- GET /workspace/{id}/phases — the six LGGRI phases: name, status and kanban cards (the UQAC page's tabs).
+- GET /workspace/{id}/phases — the six LGGRI phases: name, status, kanban cards and, for the current phase, the
+  resume note (« ## Reprise » of AGENTS.md) (the UQAC page's tabs).
 - GET /workspace/{id}/delete-plan — what « Supprimer » removes (boards, project entries, chats, folder).
 - POST /workspace/{id}/delete — delete the project everywhere in this Hermes; body {"confirm": <project name>}.
 - GET /workspace/{id}/cadrage — latest Cadrage questions file, questions with lettered choices,
@@ -346,6 +347,7 @@ def get_phases(project_id: str):
     ua = _uqac_agent()
     current = _current_phase(root)
     name = ua._project_name(root)
+    state = ua.read_state(root)  # the « ## Reprise » note of AGENTS.md: where the user stopped
     phases = []
     for number, folder in enumerate(ua.PHASE_FOLDERS, 1):
         slug = ua._board_slug_for(name, number)
@@ -359,6 +361,7 @@ def get_phases(project_id: str):
             "board_exists": cards is not None,
             "cards": cards or [],
             "planned_cards": [c["title"] for c in ua._phase_cards(number)],
+            "resume": state if number == current and state else None,
         })
     return {"project": {"id": proj.get("id"), "name": name, "folder": str(root)}, "current": current, "phases": phases}
 

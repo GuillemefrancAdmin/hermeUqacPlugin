@@ -3,7 +3,7 @@
  *
  * Sidebar « UQAC Projets » (/uqac-projets): the UQAC projects (AGENTS.md « Type : UQAC »). A project opens on one tab per
  * LGGRI phase (Fiche d'initiative … Clôture et bilan). Each tab shows the phase's status (done, current,
- * upcoming) and the cards of its kanban board.
+ * upcoming), for the current phase where the user stopped (the agent's resume note), and the cards of its kanban board.
  *
  * To show more in a phase tab, add a component to PHASE_SECTIONS: it receives { phase, project }.
  * Data: GET /projects and GET /workspace/{id}/phases (dashboard/plugin_api.py).
@@ -114,7 +114,41 @@ function CardsSection({ phase }) {
   })
 }
 
-const PHASE_SECTIONS = [StatusSection, CardsSection]
+// Where the user stopped (« ## Reprise » of AGENTS.md, written by the agent): current phase only.
+function ResumeSection({ phase }) {
+  const r = phase.resume
+  if (!r) return null
+  const rows = [['Étape', r.step], ['Où on en est', r.summary], ['Questions en attente', r.pending], ['Prochaine action', r.next]]
+    .filter(([, v]) => v)
+  return jsxs('section', {
+    className: 'flex flex-col gap-2 rounded-lg border border-(--ui-stroke-secondary) p-4',
+    children: [
+      jsxs('div', {
+        className: 'flex items-center justify-between',
+        children: [
+          jsx('h3', { className: 'text-sm font-semibold', children: 'Où on en est' }),
+          r.updated && jsx('span', { className: 'text-[11px] text-(--ui-text-tertiary)', children: `Mis à jour : ${r.updated}` })
+        ]
+      }),
+      ...rows.map(([label, value]) =>
+        jsxs('div', {
+          key: label,
+          className: 'flex flex-col gap-0.5 text-xs',
+          children: [
+            jsx('span', { className: 'text-(--ui-text-tertiary)', children: label }),
+            jsx('span', { className: 'whitespace-pre-line', children: value })
+          ]
+        })
+      ),
+      jsx('div', {
+        className: 'text-[11px] text-(--ui-text-tertiary)',
+        children: 'Pour continuer : tapez /uqac resume dans un clavardage avec l\u2019agent uqac.'
+      })
+    ]
+  })
+}
+
+const PHASE_SECTIONS = [StatusSection, ResumeSection, CardsSection]
 
 // ---------------------------------------------------------------------------
 // « Supprimer » : delete a project everywhere in this Hermes

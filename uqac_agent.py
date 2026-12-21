@@ -14,6 +14,7 @@ import os
 import re
 import shutil
 import unicodedata
+import zipfile
 import time
 from datetime import datetime
 import contextvars
@@ -45,7 +46,7 @@ SECTION_NAME = "uqac"
 SECTION_ID = "sec-uqac"  # stable, so every run and every machine files the agents into the same section
 
 USAGE = (
-    "Usage: /uqac <init|update|newProject|status|help>\n"
+    "Usage: /uqac <init|update|newProject|resume|status|help>\n"
     "  init                 The agent asks Yes / No (buttons) about each missing agent and plugin, then\n"
     "                       installs what you approve.\n"
     "  init text            The same questions typed in the chat; answer /uqac init yes or /uqac init no.\n"
@@ -57,6 +58,8 @@ USAGE = (
     "                       It then updates the uqac agent (also done automatically, within the hour).\n"
     "  newProject           Start a UQAC project, in a chat with a UQAC agent: the agent asks its name and\n"
     "                       folder, creates it (one folder per phase), then writes the fiche d'initiative.\n"
+    "  resume               Continue a UQAC project where you stopped, in a chat with a UQAC agent: pick the\n"
+    "                       project, the agent reads its files and asks the next questions.\n"
     "  status               The state of the UQAC plugins in every agent.\n"
     "  help                 Show this message."
 )
@@ -1190,6 +1193,15 @@ _BAD_NAME_CHARS = '<>:"/\\|?*'
 ASK_NAME = "Quel est le nom du projet ?"
 ASK_PARENT = "Dans quel dossier faut-il créer le projet (chemin complet) ?"
 
+_RESUME_PROMPT = (
+    "/uqac resume — Reprendre un projet UQAC là où je l'ai laissé. Appelle `uqac_project` avec "
+    "{\"action\": \"list_projects\"} (s'il n'est pas dans ta liste d'outils, appelle-le par `tool_call`). Demande-moi "
+    "avec `clarify` lequel reprendre : un choix par projet, les plus récents d'abord (au plus 3), puis « Parcourir… "
+    "(un dossier) » ; sur « Parcourir… », ouvre la boîte de dialogue avec {\"action\": \"pick_folder\"}. Un seul "
+    "projet : reprends-le sans demander. Puis appelle {\"action\": \"resume\", \"project\": <dossier du projet>} et "
+    "suis la section « Reprendre un projet » de tes instructions."
+)
+
 _NEW_PROJECT_PROMPT = (
     f"/uqac newProject — Nouveau projet UQAC. Demande-moi d'abord « {ASK_NAME} ». Pose ensuite « {ASK_PARENT} » "
     "avec `clarify`, choix exactement [« Parcourir… », « Taper le chemin »] : sur « Parcourir… », ouvre la boîte "
@@ -1666,6 +1678,185 @@ def write_fiche(root: Path, fiche: Any, short_title: str = "") -> str:
             + (f"\n⚠ Ignored fields (not in the template): {', '.join(unknown)}." if unknown else ""))
 
 
+RESUME_HEADING = "## Reprise"
+RESUME_FIELDS = (("step", "Étape"), ("summary", "Où on en est"), ("pending", "Questions en attente"),
+                 ("next", "Prochaine action"))
+
+
+def read_state(root: Path) -> dict[str, str]:
+    """The « ## Reprise » section of the project's AGENTS.md: where the user stopped, as the agent wrote it."""
+    try:
+        text = (root / "AGENTS.md").read_text(encoding="utf-8")
+    except OSError:
+        return {}
+    found = re.search(rf"(?ms)^{re.escape(RESUME_HEADING)}\s*$(.*?)(?=^## |\Z)", text)
+    if not found:
+        return {}
+    labels = {label: key for key, label in RESUME_FIELDS} | {"Mis à jour": "updated", "Phase": "phase"}
+    state: dict[str, str] = {}
+    key = ""
+    for line in found.group(1).strip().splitlines():
+        m = re.match(r"^([^:]{2,30}?)\s*:\s*(.*)$", line)
+        if m and m.group(1).strip() in labels:
+            key = labels[m.group(1).strip()]
+            state[key] = m.group(2).strip()
+        elif key and line.strip():
+            state[key] = (state[key] + "\n" + line.rstrip()).strip()
+    return state
+
+
+def save_state(root: Path, phase: int, values: dict[str, Any]) -> str:
+    """Write where the work stands in the « ## Reprise » section of AGENTS.md (replaced each time)."""
+    def text(value: Any) -> str:
+        if isinstance(value, (list, tuple)):
+            return "\n".join(f"- {str(v).strip()}" for v in value if str(v or "").strip()) or "aucune"
+        return str(value or "").strip()
+    if not text(values.get("step")) or not text(values.get("next")):
+        return "✗ save_state needs at least « step » (where the work stands) and « next » (the next action)."
+    lines = [RESUME_HEADING, "", f"Mis à jour : {datetime.now():%Y-%m-%d %H:%M}",
+             f"Phase : {phase} · {_phase_name(phase)}"]
+    for key, label in RESUME_FIELDS:
+        value = text(values.get(key)) or ("aucune" if key == "pending" else "")
+        if value:
+            lines.append(f"{label} :" + ("\n" + value if "\n" in value or value.startswith("- ") else f" {value}"))
+    section = "\n".join(lines) + "\n"
+    path = root / "AGENTS.md"
+    body = path.read_text(encoding="utf-8")
+    pattern = re.compile(rf"(?ms)^{re.escape(RESUME_HEADING)}\s*$.*?(?=^## |\Z)")
+    body = (pattern.sub(lambda _m: section + "\n", body, count=1) if pattern.search(body)
+            else body.rstrip() + "\n\n" + section)
+    path.write_text(body.rstrip() + "\n", encoding="utf-8")
+    return f"✓ Resume note saved in {path} (« {RESUME_HEADING} »)."
+
+
+def _current_phase_of(root: Path) -> int:
+    try:
+        m = re.search(r"(?m)^Phase courante\s*:\s*(\d+)", (root / "AGENTS.md").read_text(encoding="utf-8"))
+    except OSError:
+        return 1
+    return int(m.group(1)) if m and 1 <= int(m.group(1)) <= len(PHASE_FOLDERS) else 1
+
+
+def _board_state(root: Path, phase: int) -> list[tuple[str, str]]:
+    """(title, status) of each card of the phase's board, in the order of agents/phases.yaml."""
+    slug = _board_slug_for(_project_name(root), phase)
+    code, out = _run_hermes(["kanban", "--board", slug, "list", "--json"], CONFIG_TIMEOUT_S)
+    start = out.find("[")
+    try:
+        tasks = json.JSONDecoder().raw_decode(out[start:])[0] if code == 0 and start >= 0 else []
+    except ValueError:
+        tasks = []
+    status = {t.get("title"): t.get("status") for t in tasks if t.get("status") != "archived"}
+    return [(c["title"], status.get(c["title"], "absente")) for c in _phase_cards(phase)]
+
+
+def list_projects() -> str:
+    """Every UQAC project known to the agents of this Hermes, most recently changed first."""
+    seen: dict[str, tuple[float, str, Path]] = {}
+    for agent in existing_agents():
+        db = agent.home / "projects.db"
+        names = {pid: name for pid, name, _primary in _read_db(db, "SELECT id, name, primary_path FROM projects")}
+        rows = (_read_db(db, "SELECT id, primary_path FROM projects WHERE primary_path IS NOT NULL")
+                + _read_db(db, "SELECT project_id, path FROM project_folders"))
+        for pid, raw in rows:
+            name = names.get(pid, "")
+            root = _uqac_root(raw)
+            if root is None or _norm(root) in seen:
+                continue
+            try:
+                changed = max(f.stat().st_mtime for f in root.rglob("*") if f.is_file())
+            except ValueError:
+                changed = (root / "AGENTS.md").stat().st_mtime
+            seen[_norm(root)] = (changed, name, root)
+    if not seen:
+        return "No UQAC project in this Hermes. Start one with /uqac newProject, or browse to its folder."
+    lines = ["UQAC projects, most recent first:"]
+    for i, (changed, name, root) in enumerate(sorted(seen.values(), key=lambda t: -t[0]), 1):
+        state = read_state(root)
+        phase = _current_phase_of(root)
+        where = state.get("step") or "pas de note de reprise"
+        lines.append(f"{i}. {name} — phase {phase} · {_phase_name(phase)} — {where} — modifié le "
+                     f"{datetime.fromtimestamp(changed):%Y-%m-%d %H:%M}\n   {root}")
+    return "\n".join(lines)
+
+
+def project_state(root: Path) -> str:
+    """Everything the agent needs to continue a project where the user stopped."""
+    phase = _current_phase_of(root)
+    folder = root / PHASE_FOLDERS[phase - 1]
+    state = read_state(root)
+    lines = [f"# Reprise — {_project_name(root)}", f"Dossier : {root}", f"Phase courante : {phase} · {_phase_name(phase)}", ""]
+    lines.append("## Note de reprise (AGENTS.md)")
+    if state:
+        lines += [f"- Mis à jour : {state.get('updated', '?')}"]
+        lines += [f"- {label} : {state[key]}" for key, label in RESUME_FIELDS if state.get(key)]
+    else:
+        lines.append("Aucune : reconstruis où on en est à partir des fichiers ci-dessous.")
+    lines += ["", "## Tableau kanban de la phase"]
+    lines += [f"- {'✓' if st == 'done' else '○'} {title} ({st})" for title, st in _board_state(root, phase)]
+    lines += ["", f"## Questions et réponses ({folder.name}/{USER_REF}/)"]
+    qa_files = sorted((folder / USER_REF).glob("*.md"))
+    revue_time = 0.0
+    for f in qa_files:
+        text = f.read_text(encoding="utf-8", errors="replace")
+        rounds = re.findall(r"(?m)^## Ronde (\d+)", text)
+        open_count = len(re.findall(r"(?m)^- Réponse : À préciser", text))
+        if "Revue-documents" in f.name:
+            revue_time = f.stat().st_mtime
+            m = re.search(r"(?m)^Documents revus\s*:\s*(.+)$", text)
+            lines.append(f"- {f.name} — revue des documents ({m.group(1).strip() if m else 'nombre inconnu'})")
+        else:
+            lines.append(f"- {f.name} — {len(re.findall(r'(?m)^### Q', text))} question(s)"
+                         + (f", dernière ronde {rounds[-1]}" if rounds else "")
+                         + (f", {open_count} « À préciser »" if open_count else ""))
+    if not qa_files:
+        lines.append("Aucun fichier.")
+    refs = [f for f in (folder / USER_FILES).rglob("*") if f.is_file() and not f.name.startswith(("~$", "."))] \
+        if (folder / USER_FILES).is_dir() else []
+    newer = [f for f in refs if revue_time and f.stat().st_mtime > revue_time]
+    lines += ["", f"## Documents de référence ({folder.name}/{USER_FILES}/)",
+              f"- {len(refs)} document(s)" + (" ; pas encore de revue écrite" if refs and not revue_time else "")]
+    lines += [f"- Ajouté après la revue, à revoir : {f.relative_to(folder / USER_FILES)}" for f in newer]
+    if phase == 1:
+        fiche = _latest_fiche(root)
+        lines += ["", "## Fiche d'initiative (Word)"]
+        if fiche is None:
+            lines.append("Pas encore rédigée.")
+        else:
+            try:
+                with zipfile.ZipFile(fiche) as z:
+                    comments = len(re.findall(r"<w:comment\b", z.read("word/comments.xml").decode("utf-8", "replace"))) \
+                        if "word/comments.xml" in z.namelist() else 0
+            except (OSError, zipfile.BadZipFile):
+                comments = 0
+            lines.append(f"- Dernière version : {fiche.name}" + (f" — {comments} commentaire(s) Word à traiter"
+                                                                 if comments else " — aucun commentaire Word"))
+    return "\n".join(lines)
+
+
+_UNREADABLE = {".exe", ".dll", ".zip", ".7z", ".rar", ".iso", ".msi", ".bin", ".dat", ".db", ".mp3", ".mp4",
+               ".mov", ".avi", ".wav"}
+_IMAGES = {".png", ".jpg", ".jpeg", ".gif", ".bmp", ".tif", ".tiff", ".webp", ".heic"}
+
+
+def list_references(root: Path, phase: int) -> str:
+    """Every document the user gave for the phase (its userfileinput/ folder, subfolders included): the list the
+    agent must review in full before asking any question."""
+    folder = root / PHASE_FOLDERS[phase - 1] / USER_FILES
+    files = sorted(f for f in folder.rglob("*") if f.is_file()
+                   and not f.name.startswith(("~$", ".")) and f.name.lower() != "thumbs.db") if folder.is_dir() else []
+    if not files:
+        return f"No reference document in {folder}."
+    lines = [f"{len(files)} reference document(s) in {folder} — review every one before asking any question:"]
+    for i, f in enumerate(files, 1):
+        ext = f.suffix.lower()
+        size = f.stat().st_size
+        note = (" — not a document: note it, do not read it" if ext in _UNREADABLE
+                else " — image: look at it (vision) if you can, else note it" if ext in _IMAGES else "")
+        lines.append(f"{i}. {f.relative_to(folder)} ({ext[1:] or 'no extension'}, {max(1, size // 1024)} KB){note}")
+    return "\n".join(lines)
+
+
 def _latest_fiche(root: Path) -> Path | None:
     found = [(int(m.group(1)), f) for f in (root / PHASE_FOLDERS[0]).glob("FI_*_V*.docx")
              if (m := re.search(r"_V(\d+)\.docx$", f.name, re.I))]
@@ -1751,18 +1942,24 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
     action = str(args.get("action") or "create").lower()
     if action == "create":
         return create_project(str(args.get("name") or ""), str(args.get("parent") or ""))
+    if action == "list_projects":
+        return list_projects()
     if action in ("pick_folder", "pick_file") and not args.get("project"):
         return pick_path(action[5:], str(args.get("title") or ""), str(args.get("start") or ""))
     if action not in ("pick_folder", "pick_file", "save_file", "start_phase", "card_done", "write_fiche",
-                      "open_file", "read_fiche"):
+                      "open_file", "read_fiche", "list_references", "save_state",
+                      "resume", "list_projects"):
         return ("Unknown action. Use « create », « pick_folder », « pick_file », « save_file », « start_phase », "
-                "« card_done », « write_fiche », « open_file » or « read_fiche ».")
+                "« card_done », « write_fiche », « open_file », « read_fiche », « list_references », « save_state », "
+                "« resume » or « list_projects ».")
     root = _uqac_root(str(args.get("project") or ""))
     if root is None:
         return "✗ « project » must be the full path of a UQAC project folder (its AGENTS.md has « Type : UQAC »)."
     try:
         phase = int(args.get("phase") or (1 if action in ("pick_folder", "pick_file", "save_file", "write_fiche",
-                                                          "open_file", "read_fiche") else 0))
+                                                          "open_file", "read_fiche", "list_references") else 0))
+        if action in ("save_state", "resume") and not args.get("phase"):
+            phase = _current_phase_of(root)
     except (TypeError, ValueError):
         phase = 0
     if not 1 <= phase <= len(PHASE_FOLDERS):
@@ -1774,6 +1971,12 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
         return picked if not picked.startswith(prefix) else picked + "\n" + save_file(root, phase, picked[len(prefix):])
     if action == "save_file":
         return save_file(root, phase, str(args.get("path") or ""))
+    if action == "resume":
+        return project_state(root)
+    if action == "save_state":
+        return save_state(root, phase, args)
+    if action == "list_references":
+        return list_references(root, phase)
     if action == "read_fiche":
         return read_fiche(root, str(args.get("path") or ""))
     if action == "open_file":
@@ -1805,11 +2008,17 @@ PROJECT_TOOL_SCHEMA = {
                     "open a document of the project (« path ») in its default app on the user's computer, e.g. the "
                     "fiche in Word, when the user asks to see it. action « read_fiche »: read the Word fiche the user "
                     "reviewed (« path », default: the latest version): its current text, the user's Word comments with "
-                    "the text each points at, and tracked changes; write the next version from it."),
+                    "the text each points at, and tracked changes; write the next version from it. action "
+                    "« list_references »: list every document the user gave for a phase (userfileinput/, subfolders "
+                    "included), to review them all before asking questions. action « save_state »: write where the work "
+                    "stands (step, summary, pending, next) in the « ## Reprise » section of the project's AGENTS.md; "
+                    "do it after every saved round and when the user pauses. action « resume »: everything needed to "
+                    "continue a project where the user stopped (resume note, kanban cards, questions and answers, "
+                    "documents, latest fiche). action « list_projects »: the UQAC projects of this Hermes, most recent first."),
     "parameters": {
         "type": "object",
         "properties": {
-            "action": {"type": "string", "enum": ["create", "pick_folder", "pick_file", "save_file", "start_phase", "card_done", "write_fiche", "open_file", "read_fiche"]},
+            "action": {"type": "string", "enum": ["create", "pick_folder", "pick_file", "save_file", "start_phase", "card_done", "write_fiche", "open_file", "read_fiche", "list_references", "save_state", "resume", "list_projects"]},
             "path": {"type": "string", "description": "save_file: full path of the file or folder the user attached. open_file: full path of the project's document to open. read_fiche: the .docx to read (default: the latest version)."},
             "title": {"type": "string", "description": "pick_folder, pick_file: the question shown in the dialog's title bar."},
             "start": {"type": "string", "description": "pick_folder, pick_file: optional folder the dialog opens in."},
@@ -1818,7 +2027,10 @@ PROJECT_TOOL_SCHEMA = {
             "project": {"type": "string", "description": "pick_folder, pick_file (documents to copy), save_file, start_phase, card_done: full path of the project folder."},
             "phase": {"type": "integer", "description": "pick_folder, pick_file, save_file (default 1), start_phase, card_done: the phase number, 1 to 6."},
             "card": {"type": "string", "description": "card_done: the card's key (agents/phases.yaml), e.g. « redaction »."},
-            "summary": {"type": "string", "description": "card_done: one line on what was done."},
+            "summary": {"type": "string", "description": "card_done: one line on what was done. save_state: a few lines on what is settled and what remains."},
+            "step": {"type": "string", "description": "save_state: where the work stands, e.g. « 2 · Comprendre le besoin — ronde 3 »."},
+            "pending": {"type": "array", "items": {"type": "string"}, "description": "save_state: the questions asked but not answered yet, as asked."},
+            "next": {"type": "string", "description": "save_state: the next action when the user comes back."},
             "short_title": {"type": "string", "description": "write_fiche: 2 to 4 words for the file name, e.g. « Evaluation VMware » (default: from titre)."},
             "fiche": {
                 "type": "object",
@@ -1850,6 +2062,23 @@ PROJECT_TOOL_SCHEMA = {
 }
 
 
+def resume_project(ctx, session_key: str) -> str:
+    """Continue a project in the calling chat (a bundled agent's): the agent asks which, then reads its state."""
+    here = _current_home().resolve()
+    if not any(a.installed and a.home.resolve() == here for a in bundled_agents()):
+        return "Type /uqac resume in a chat with a UQAC agent (Agents → uqac)."
+    inject = getattr(ctx, "inject_message", None)
+    if inject is None:
+        return "/uqac resume works in a chat with a UQAC agent, not in a terminal."
+    try:
+        accepted = inject(_RESUME_PROMPT, role="user", session_key=session_key or None)
+    except Exception as exc:
+        return f"Could not resume a project: {exc}"
+    if not accepted:
+        return "Could not resume a project in this chat. Run /uqac init and approve what it lists, then restart Hermes Desktop."
+    return "Resume a UQAC project: the agent asks which one, then continues where you stopped."
+
+
 def new_project(ctx, session_key: str) -> str:
     """Start a new project in the calling chat (a bundled agent's): the agent asks the name and the folder."""
     here = _current_home().resolve()
@@ -1874,6 +2103,8 @@ def run(raw_args: str, *, session_key: str = "", ctx=None) -> str:
         return init(rest, session_key=session_key, ctx=ctx)
     if action == "newproject":
         return new_project(ctx, session_key)
+    if action in ("resume", "reprendre", "continue"):
+        return resume_project(ctx, session_key)
     if action == "update":
         return update(ctx, session_key)
     if action == "update-agents":

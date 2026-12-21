@@ -1,7 +1,7 @@
 ---
 name: fiche-initiative
 description: "Rédiger la nouvelle version de la fiche d'initiative d'un projet UQAC (formulaire FO-STI-001), en document Word, à partir des documents de référence de l'usager, d'une idée ou d'une fiche existante, après des rondes grill-me."
-version: 0.5.0
+version: 0.8.0
 author: "GuillemefrancAdmin"
 license: MIT
 platforms: [linux, macos, windows]
@@ -52,15 +52,50 @@ Les documents sont toujours conservés dans le projet ; travaille toujours sur l
 Enregistre chaque question, le choix de l'usager et le chemin de chaque copie dans le fichier du thème **1-Projet**
 (voir « Journal des questions et réponses »), à la suite des questions de démarrage.
 
-### 1b. Lire les documents
+### 1b. Revoir tous les documents (avant toute question)
 
-Lis en entier chaque document copié (dans un dossier copié : chaque document qu'il contient). Puis écris, en
-quelques lignes, la liste des documents reçus, chacun avec ce qu'il apporte au projet (une ligne par document).
-Repère parmi eux une **fiche d'initiative existante** (formulaire FO-STI-001, numéro FI-NNNNN, champs « Situation
-actuelle », « Personne promotrice »…).
+**Aucune question à l'usager** (ni l'étape 1c, ni l'étape 2) tant que chaque document reçu n'a pas été revu en
+entier. Cette revue est ce qui te permet de poser des questions qui vont plus loin que les documents.
 
-Tout ce que disent les documents est déjà connu : tu ne le redemandes pas à l'étape 2, tu le reprends (et tu
-creuses ce qui y reste vague). Note d'où vient chaque fait (le nom du document).
+1. Liste les documents : `uqac_project` avec `{"action": "list_references", "project": <dossier du projet>, "phase": 1}`.
+   L'outil rend chaque fichier de `1-fiche-initiative/userfileinput/`, sous-dossiers compris, numéroté.
+2. Lis **chaque fichier de la liste, en entier**, avec `read_file` (Word, PDF, Excel, PowerPoint, texte, courriel).
+   Un long document se lit par parties jusqu'à la fin : ne t'arrête pas à la première page. Une image : regarde-la
+   si tu le peux. Un fichier marqué « not a document », ou illisible : note-le, sans l'inventer.
+3. Écris la revue dans `1-fiche-initiative/userreference/<AAAAMMJJ>_FI_Revue-documents.md` :
+
+   ```markdown
+   # Fiche d'initiative : revue des documents de référence
+
+   Projet : <nom du projet>
+   Documents revus : <n> sur <n> (liste de list_references)
+
+   ## 1. <chemin du fichier>
+   - Type : <fiche d'initiative existante · courriel · notes · rapport · présentation · devis · autre>
+   - Lu : en entier · partiellement (<pourquoi>) · illisible (<pourquoi>)
+   - En bref : <deux ou trois phrases>
+   - Faits pour la fiche : <champ du gabarit> : <fait> (un par ligne : personnes, situation actuelle, difficultés,
+     situation souhaitée, bénéfices, parties prenantes, qualification, et les angles de découverte : déclencheur,
+     ampleur, façon de faire actuelle, coûts, critères de réussite, dépendances, tentatives passées)
+
+   ## Synthèse
+   - Ce que les documents établissent : <champ ou angle> — <fait> (<document>)
+   - Contradictions entre documents : <…> ou « aucune »
+   - Ce qui manque ou reste vague : <champ ou angle> — <ce qui manque>
+   - Pistes pour les questions : <ce qu'il faut creuser, et pourquoi>
+   ```
+
+   Chaque fait cite son document. N'écris que ce que disent les documents ; une déduction est marquée
+   « (déduit) ». « Documents revus » doit égaler le nombre de la liste ; sinon, lis ceux qui manquent.
+4. Dans ta réponse, montre en quelques lignes : chaque document et ce qu'il apporte (une ligne chacun), puis les
+   contradictions et ce qui manque. Donne le chemin de la revue.
+
+Les rondes de l'étape 2 partent de la synthèse de la revue : ce qui y est établi ne se redemande pas ; les
+contradictions et ce qui manque sont les premières questions ; les pistes guident les questions de découverte.
+Un document ajouté plus tard (dans une ronde, ou joint dans le clavardage) : copie-le, revois-le et ajoute sa
+section et la mise à jour de la synthèse à la fin de la revue, avant la question suivante.
+
+Sans aucun document, il n'y a pas de revue : passe à l'étape 1c.
 
 ### 1c. L'idée ou la fiche existante
 
@@ -145,7 +180,7 @@ ronde thème par thème, dans cet ordre :
 | 4-Qualification | Obligation légale ou réglementaire | Oui ou Non ; si Oui, quelle loi ou quel règlement. |
 
 Règles :
-- Ne demande jamais ce que tu peux trouver : les documents de référence (`userfileinput/`), la fiche fournie, le dossier du projet, le notebook SourceBook
+- Ne demande jamais ce que tu peux trouver : la revue des documents (`<AAAAMMJJ>_FI_Revue-documents.md`), les documents de référence (`userfileinput/`), la fiche fournie, le dossier du projet, le notebook SourceBook
   du projet, Memory Wiki.
 - Ne devine jamais un nom, un courriel ou une date. Ce qui reste inconnu sera « À préciser ».
 - « vas-y » : adopte toutes tes recommandations restantes comme réponses.
@@ -208,6 +243,18 @@ Projet : <nom du projet>
 Quand chaque champ est clair ou « À préciser », rédige sans demander la permission. Commence ta réponse
 par la synthèse de grill-me, en quelques lignes : chaque champ et sa réponse, puis ce qui reste « À préciser ».
 
+### Pause et reprise
+
+L'usager peut s'arrêter à tout moment et reprendre plus tard avec `/uqac resume` (voir « Pause et reprise » et
+« Reprendre un projet » dans tes instructions). Dans cette phase, mets à jour la note de reprise (`save_state`) :
+- après l'étape 1a (documents reçus) et après la revue (1b) ;
+- après chaque ronde enregistrée (étape 2), avec les questions encore en attente ;
+- après `write_fiche` (« Prochaine action : approbation de la fiche V<n> ») ;
+- après une relecture lue (`read_fiche`) dont les questions ne sont pas encore répondues.
+
+À la reprise dans cette phase, la note et les fichiers disent où reprendre : documents à revoir, questions en
+attente, rédaction, ou approbation (redonne alors le lien de la fiche et le formulaire d'approbation).
+
 ### Tableau kanban de la phase
 
 `/uqac newProject` a créé le tableau kanban de la phase 1 (« Tableau kanban » dans l'`AGENTS.md`), une
@@ -217,7 +264,7 @@ terminée : `uqac_project` avec `{"action": "card_done", "project": <dossier du 
 
 | Clé | Terminée quand |
 |---|---|
-| `entree` | Les documents de référence sont copiés et lus, et l'idée ou la fiche de départ est connue (étape 1). |
+| `entree` | Les documents de référence sont copiés, tous revus (revue écrite), et l'idée ou la fiche de départ est connue (étape 1). |
 | `personnes`, `besoin`, `qualification` | Les champs du thème ont une réponse ou sont assumés « À préciser » (étape 2). |
 | `redaction` | La fiche est enregistrée (étape 4). |
 | `approbation` | L'usager a choisi « Approuver » (étape 5). |
@@ -328,17 +375,44 @@ Enregistre la question et la décision de l'usager dans le fichier du thème **5
      avec `clarify` (une ronde grill-me).
 2. **Le texte actuel du document est ta base**, pas ta mémoire : l'usager a pu corriger le texte directement.
    Garde ses corrections et les modifications suivies (ajouts gardés, suppressions retirées).
-3. Traite **chaque commentaire non résolu**, dans l'ordre du document, avec ses réponses : applique-le au
-   champ qu'il vise (l'« Endroit » et le « Texte visé » le disent). Un commentaire résolu est déjà réglé.
-   Les règles de la rédaction tiennent toujours : n'invente rien ; un commentaire flou, contradictoire ou qui
-   demande un fait que tu n'as pas devient une question (une ronde grill-me avec `clarify`) avant la rédaction.
-4. Enregistre chaque commentaire dans le fichier du thème **5-Approbation**, comme une question : « Commentaire
-   <id> (<auteur>) sur <endroit> : <texte> », et en réponse ce que tu as changé dans la fiche (ou la question
-   posée, et la réponse de l'usager).
-5. Rédige la version suivante avec `write_fiche` : tous les champs, révisés ; le texte des commentaires n'est
-   pas recopié dans la fiche. Ajoute à **historique** la ligne « Révision V<n+1> selon les commentaires de
-   <auteur(s)> », avec la date du jour. La version commentée reste telle quelle : c'est la trace de la relecture.
-6. Dans ta réponse, résume en quelques lignes : chaque commentaire et ce que tu as fait. Puis redemande
+3. **Valide chaque commentaire non résolu avant de l'intégrer**, dans l'ordre du document, avec ses réponses (un
+   commentaire résolu est déjà réglé ; une modification suivie se valide de la même façon). Pour chacun, vérifie :
+   - **Clarté** : on comprend ce qu'il faut changer, et où (l'« Endroit » et le « Texte visé » le disent).
+   - **Cohérence** : il ne contredit pas une réponse déjà donnée (fichiers de questions et réponses), la revue des
+     documents, un autre commentaire ou un autre champ de la fiche. Signale la contradiction précise.
+   - **Exactitude** : un fait nouveau (chiffre, nom, courriel, date, loi) est plausible et a une source (l'usager,
+     un document) ; sinon il est marqué à confirmer, jamais inventé.
+   - **Place dans le formulaire** : il va dans le bon champ ; il ne fait pas nommer une solution dans la
+     « Situation souhaitée » ; il ne change pas le statut au-delà de « Brouillon » ; il ne sort pas de ce
+     qu'est une fiche d'initiative (un détail de solution, de budget ou de planification relève des phases suivantes).
+   - **Effet sur la fiche** : il améliore la fiche (plus précis, plus juste, plus complet) et n'enlève pas
+     d'information utile sans raison.
+
+   Classe chaque commentaire :
+
+   | Verdict | Quand | Ce que tu fais |
+   |---|---|---|
+   | **Intégrer** | Clair, cohérent, exact, à sa place. | L'appliquer tel quel, sans demander. |
+   | **Intégrer avec ajustement** | Juste sur le fond, mais mal placé, trop long, ou il nomme une solution. | Proposer ta formulation ou le bon champ. |
+   | **À clarifier** | Flou, ou il demande un fait que tu n'as pas. | Poser la question. |
+   | **Ne pas intégrer** | Il contredit une réponse ou un document, il est faux, ou il sort de la fiche. | Proposer de ne pas l'intégrer, avec la raison. |
+
+4. Montre ta validation dans ta réponse, avant tout formulaire : un tableau, une ligne par commentaire
+   (n°, endroit, commentaire résumé, verdict, raison en une phrase).
+5. Pour **chaque commentaire qui n'est pas « Intégrer »**, demande la décision de l'usager avec `clarify`
+   (au plus 5 par formulaire, comme une ronde grill-me) : la question cite le commentaire, ce qui pose
+   problème et ta proposition ; choix [« <ta proposition> » (recommandée), « Intégrer tel que demandé »,
+   « Ne pas intégrer », « À préciser »] ; pour « À clarifier », ta question avec tes réponses plausibles. Les
+   commentaires « Intégrer » ne font pas l'objet d'une question. « vas-y » : adopte toutes tes propositions.
+6. Enregistre chaque commentaire dans le fichier du thème **5-Approbation**, comme une question : « Commentaire
+   <id> (<auteur>) sur <endroit> : <texte> », puis « Validation : <verdict> — <raison> », et en réponse la
+   décision (ta proposition, l'usager, ou « intégré tel quel ») et ce qui a changé dans la fiche.
+7. Rédige la version suivante avec `write_fiche` : tous les champs, révisés selon les décisions ; un
+   commentaire « Ne pas intégrer » ne change rien ; « À préciser » laisse ou met « À préciser ». Le texte des
+   commentaires n'est pas recopié dans la fiche. Ajoute à **historique** la ligne « Révision V<n+1> selon les
+   commentaires de <auteur(s)> », avec la date du jour. La version commentée reste telle quelle : c'est la trace
+   de la relecture.
+8. Dans ta réponse, résume en quelques lignes : chaque commentaire, la décision et ce qui a changé. Puis redemande
    l'approbation de la nouvelle version (étape 5 : le lien, le dossier, puis le formulaire).
 
 ## Pièges
@@ -351,6 +425,10 @@ Enregistre la question et la décision de l'usager dans le fichier du thème **5
    actuelle, le coût du problème et les critères de réussite.
 4. **Écraser** une version : chaque rédaction est un nouveau fichier V<n>.
    **Écrire la fiche en Markdown** ou créer le `.docx` toi-même : utilise `write_fiche`.
+   **Questionner avant d'avoir tout revu** : chaque document de `list_references` est lu en entier et a sa
+   section dans la revue avant la première question.
+   **Intégrer un commentaire sans le valider** : chaque commentaire est vérifié (clarté, cohérence, exactitude,
+   place dans le formulaire) ; un commentaire douteux se décide avec l'usager, jamais en silence.
    **Réviser de mémoire** : relis la fiche commentée avec `read_fiche` ; le texte du document et chaque
    commentaire non résolu font foi.
 5. **Rédiger trop tôt** : pas de fiche tant qu'un champ reste flou sans être « À préciser ».
@@ -359,7 +437,8 @@ Enregistre la question et la décision de l'usager dans le fichier du thème **5
 
 ## Vérification
 
-- [ ] Les documents de référence ont été demandés en premier, copiés dans `userfileinput/` et lus
+- [ ] Les documents de référence ont été demandés en premier, copiés dans `userfileinput/`
+- [ ] Chaque document de `list_references` est revu en entier dans `<AAAAMMJJ>_FI_Revue-documents.md`, avant la première question
 - [ ] Chaque champ du gabarit est rempli ou marqué « À préciser »
 - [ ] Chaque angle de découverte (déclencheur, ampleur, façon de faire actuelle, coût du problème, coût de ne
       rien faire, critères de réussite, dépendances, tentatives passées, personnes) a un fait concret ou « À préciser »
@@ -370,5 +449,6 @@ Enregistre la question et la décision de l'usager dans le fichier du thème **5
 - [ ] Chaque tâche finie a sa carte terminée dans le tableau kanban de la phase
 - [ ] Chaque question posée et sa réponse, du nom du projet jusqu'à la décision d'approbation, est dans le fichier de son thème, dans `1-fiche-initiative/userreference/`
 - [ ] L'usager a reçu le lien et le chemin du fichier Word avant la question d'approbation
-- [ ] Après « Modifier selon mes commentaires », chaque commentaire non résolu est appliqué ou a donné une question, et est enregistré dans 5-Approbation
+- [ ] Après « Modifier selon mes commentaires », chaque commentaire non résolu est validé (verdict et raison montrés), les douteux décidés par l'usager, et tout est enregistré dans 5-Approbation
+- [ ] La note de reprise (`save_state`) est à jour après chaque ronde et chaque version
 - [ ] La fiche a été montrée à l'usager et sa décision (Approuver, Modifier, Rejeter) est connue
