@@ -47,8 +47,12 @@ All commands are under `/uqac`:
 
 ## Required plugins
 
-`uqac-project-management`, `kanban-empowered`, `memory-wiki` (installed as `hermes-memory-wiki`),
+`uqac-project-management`, `memory-wiki` (installed as `hermes-memory-wiki`),
 `sourcebook`. `/uqac init` lists them in its menu; approve each one there. Listed in [`../requirements.yaml`](../requirements.yaml): edit it to add or remove a plugin.
+
+## Required toolsets
+
+`kanban`: the standard Hermes kanban tools, off by default in Hermes. `/uqac init` asks to turn it on in every agent (`hermes -p <agent> tools enable kanban`). The phase boards are standard Hermes kanban boards.
 
 ## Required skills
 

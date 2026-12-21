@@ -5,6 +5,8 @@
 #     - name: <plugin>     the plugin's name in Hermes
 #       source: <source>   optional: what to give `hermes plugins install` (owner/repo, a Git URL or a
 #                          catalog name) when it differs from the name
+#   toolsets:              Hermes built-in toolsets turned on in every Hermes agent (each with the user's approval),
+#     - <toolset>          for example kanban: the standard Hermes kanban tools (`hermes tools enable kanban`)
 #   skills:                downloaded into this agent from the Hermes skills hub when the user approves it
 #     - <hub identifier>   for example official/software-development/grill-me
 #
@@ -14,9 +16,10 @@ uqac:
   plugins:
     - name: uqac-project-management
       source: GuillemefrancAdmin/hermeUqacPlugin
-    - name: kanban-empowered
     - name: memory-wiki
       source: hermes-memory-wiki
     - name: sourcebook
+  toolsets:
+    - kanban
   skills:
     - official/software-development/grill-me

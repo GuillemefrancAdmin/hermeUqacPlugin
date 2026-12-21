@@ -250,6 +250,11 @@ class Agent:
         return [i for i in self.required_skills()
                 if not any(skills_dir.glob(f"**/{i.rsplit('/', 1)[-1]}/SKILL.md"))]
 
+    def required_toolsets(self) -> list[str]:
+        """Hermes built-in toolsets this agent needs on in every agent (agents/requirements.yaml), e.g. kanban."""
+        names = _requirements(self.name).get("toolsets") or []
+        return [str(n).strip() for n in names if str(n).strip()] if isinstance(names, list) else []
+
     def required_plugins(self) -> list[str]:
         """The plugins this agent needs (agents/requirements.yaml), with this plugin always first."""
         names = [name for name, _source in _plugin_entries(self.name)]
@@ -415,6 +420,41 @@ def all_required_plugins() -> list[str]:
     for agent in bundled_agents():
         names.extend(n for n in agent.required_plugins() if n not in names)
     return names
+
+
+def all_required_toolsets() -> list[str]:
+    """Every built-in toolset any bundled agent needs, without duplicates."""
+    names: list[str] = []
+    for agent in bundled_agents():
+        names.extend(n for n in agent.required_toolsets() if n not in names)
+    return names
+
+
+def _toolset_on(home: Path, toolset: str) -> bool:
+    """Whether a built-in toolset is on in the agent at *home* for its local chats (Hermes Desktop, CLI and
+    TUI use the « cli » platform): in platform_toolsets.cli when that list is saved, else in the legacy
+    profile-wide « toolsets » list. Off by default (kanban is opt-in in Hermes)."""
+    config = _read_yaml(home / "config.yaml")
+    agent_cfg = config.get("agent") if isinstance(config.get("agent"), dict) else {}
+    if toolset in (agent_cfg.get("disabled_toolsets") or []):
+        return False
+    platforms = config.get("platform_toolsets") if isinstance(config.get("platform_toolsets"), dict) else {}
+    cli = platforms.get("cli")
+    if isinstance(cli, list):
+        return toolset in cli
+    return toolset in (config.get("toolsets") or [])
+
+
+def _enable_toolset(toolset: str) -> str:
+    """Turn on a built-in toolset in every agent where it is off. Runs only when the user approves it."""
+    todo = [a for a in existing_agents() if not _toolset_on(a.home, toolset)]
+    lines = []
+    for count, agent in enumerate(todo, 1):
+        _step(f"Turning on the toolset « {toolset} » in {agent.label} ({count} of {len(todo)})…")
+        code, out = _run_hermes(["-p", agent.name, "tools", "enable", toolset], CONFIG_TIMEOUT_S)
+        lines.append(f"✓ {agent.label}: toolset {toolset} — turned on" if code == 0 and _toolset_on(agent.home, toolset)
+                     else f"✗ {agent.label}: toolset {toolset} — failed (exit {code}):\n{_tail(out, 6)}")
+    return "\n".join(lines) or f"The toolset {toolset} is already on in every agent."
 
 
 def _plugin_states(home: Path, plugins: list[str]) -> list[tuple[str, str, str]]:
@@ -739,6 +779,12 @@ def _menu_items() -> list[tuple[str, str, str | None]]:
         if off:
             parts.append(f"off in {', '.join(off)}: turns it on")
         items.append(("plugin", plugin, "; ".join(parts) or None))
+    for toolset in all_required_toolsets():
+        off = [a.name for a in agents if not _toolset_on(a.home, toolset)]
+        off += [f"{a.name} (once installed)" for a in not_yet if toolset in a.required_toolsets()]
+        what = ("the standard Hermes kanban tools (boards, cards)" if toolset == "kanban"
+                else f"the Hermes toolset « {toolset} »")
+        items.append(("toolset", toolset, f"off in {', '.join(off)}: turns on {what}" if off else None))
     return items
 
 
@@ -792,6 +838,8 @@ def _current_item(session_key: str) -> tuple[str, str, str] | None:
 def _approve(kind: str, name: str) -> str:
     if kind == "agent":
         result = _install_agent(next(a for a in bundled_agents() if a.name == name))
+    elif kind == "toolset":
+        result = _enable_toolset(name)
     else:
         result = _install_plugin(name, _plugin_sources())
     _report(result)
@@ -799,9 +847,10 @@ def _approve(kind: str, name: str) -> str:
 
 
 def _approve_all() -> list[str]:
-    """Agents first, then the plugins still pending once those agents exist."""
+    """Agents first, then the plugins and toolsets still pending once those agents exist."""
     done = [_approve(k, n) for k, n, todo in _menu_items() if todo and k == "agent"]
     done += [_approve(k, n) for k, n, todo in _menu_items() if todo and k == "plugin"]
+    done += [_approve(k, n) for k, n, todo in _menu_items() if todo and k == "toolset"]
     return done
 
 
@@ -895,7 +944,7 @@ def setup_tool(args: dict | None = None, **_: Any) -> str:
     if not wanted:
         return "Nothing to install: no item was approved."
     results = []
-    for phase in ("agent", "plugin"):  # agents first, so their plugins go into them too
+    for phase in ("agent", "plugin", "toolset"):  # agents first, so their plugins and toolsets go into them too
         for kind, name, _t in _menu_items():
             if kind == phase and name in wanted:
                 current = next((t for k, n, t in _menu_items() if n == name), None)
