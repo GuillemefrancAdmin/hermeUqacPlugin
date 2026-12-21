@@ -50,7 +50,12 @@ chemin de sa copie dans le projet.
 - **Une idée** (texte libre) : garde ses mots. Tous les champs du gabarit restent à établir.
 - **Une fiche existante** (PDF, Word, Markdown ou texte collé) : lis-la en entier. Reporte chaque
   champ dans le gabarit. Dresse la liste des champs vides, vagues ou contradictoires : ce sont les
-  premières questions. Garde son numéro (FI-NNNNN) et son historique du flux.
+  premières questions. Garde son numéro (FI-NNNNN) et son historique du flux. Un PDF exporté du système
+  de la STI sort en désordre : voir `references/lecture-fiche-sti.md` pour le remettre en champs.
+- **Une fiche déjà approuvée** (statut « Fiche approuvée ») : la toute première question, seule dans son
+  formulaire, est l'objet de la nouvelle version, car elle décide du numéro : [« Une mise à jour de la fiche
+  FI-NNNNN (même besoin, même numéro) », « Une nouvelle initiative qui fait suite à FI-NNNNN (numéro à
+  attribuer) », « À préciser »]. Elle va dans le thème 1-Projet.
 
 ## 2. Comprendre le besoin (skill grill-me)
 
@@ -86,7 +91,10 @@ Règles :
 - Enchaîne les rondes sans demander à l'usager s'il en veut une autre : après chaque ronde, relis les réponses et
   pose la suivante sur ce qui reste flou, vague ou contradictoire.
 - Arrête quand chaque champ a une réponse claire, ou est assumé « À préciser » par l'usager ; passe alors
-  directement à la rédaction (étape 4).
+  directement à la rédaction (étape 3).
+- Un thème dont la fiche existante règle déjà tous les champs n'a pas de question : ne crée pas son fichier
+  de questions et réponses, marque quand même sa carte terminée (résumé : « repris de la fiche »), et dis-le
+  dans la synthèse.
 
 ### Journal des questions et réponses (un fichier par thème)
 
@@ -127,6 +135,12 @@ Projet : <nom du projet>
 - Une question sans réponse garde « Réponse : À préciser ».
 - Après « vas-y », chaque recommandation adoptée a « Réponse : recommandation adoptée (vas-y) ».
 - Une ronde « Modifier » (étape 5) s'ajoute aux mêmes fichiers, comme ronde suivante.
+- Si `uqac_project` (`create`) a refusé un premier nom ou dossier (dossier déjà existant), le fichier
+  `_1-Projet.md` ne contient que la tentative réussie : ajoute une note avec la tentative refusée, sa raison
+  et la question reposée.
+- Pour ajouter à la fin d'un fichier, utilise `execute_code` avec `open(chemin, "a", encoding="utf-8")` :
+  un vrai ajout ne risque pas de réécrire le fichier, et évite de faire correspondre des lignes contenant
+  des chemins Windows (barres obliques inverses) comme le demande `patch`.
 
 Quand chaque champ est clair ou « À préciser », rédige sans demander la permission. Commence ta réponse
 par la synthèse de grill-me, en quelques lignes : chaque champ et sa réponse, puis ce qui reste « À préciser ».
@@ -147,7 +161,8 @@ terminée : `uqac_project` avec `{"action": "card_done", "project": <dossier du 
 
 ## 3. Rédiger la nouvelle version
 
-1. Lis le gabarit `templates/fiche-initiative.md`, dans le dossier de l'agent.
+1. Lis le gabarit `templates/fiche-initiative.md` de l'agent : dans le profil uqac, il est sous
+   `plugins/uqac-project-management/agents/uqac/templates/` (copie aussi à `templates/` à la racine du profil).
 2. Remplace chaque `{{…}}`. Supprime le commentaire d'en-tête et les lignes « > Agent : ».
 3. En-tête :
    - **Date** : la date du jour (JJ/MM/AAAA).
@@ -175,10 +190,13 @@ Demande avec `clarify`, choix exactement [« Approuver », « Modifier », « Re
   c'est l'usager qui la soumet. Marque la carte `approbation` terminée, puis appelle `uqac_project`
   avec `{"action": "start_phase", "project": <dossier du projet>, "phase": 2}` : il passe « Phase
   courante » à « 2 · Dossier d'opportunité » dans l'`AGENTS.md` et crée le tableau kanban de la phase 2.
-  Propose la phase suivante.
+  Termine par un formulaire `clarify`, jamais par une question écrite, avec deux questions :
+  « Suite du projet » : [« Lancer le dossier d'opportunité », « Pas maintenant »] ; et « Je peux aussi : »
+  (`multi_select`) : [« Enregistrer la décision dans Memory Wiki », « Ajouter la fiche d'origine aux sources
+  SourceBook du projet »]. Fais ce que l'usager a choisi.
 - **Modifier** : demande ce qu'il faut changer (une ronde grill-me au besoin), puis rédige la version
   suivante (V<n+1>) et redemande l'approbation.
-- **Rejeter** : le projet est en pause. Propose d'enregistrer la décision et sa raison dans Memory Wiki.
+- **Rejeter** : le projet est en pause. Propose avec `clarify` d'enregistrer la décision et sa raison dans Memory Wiki.
 
 ## Pièges
 

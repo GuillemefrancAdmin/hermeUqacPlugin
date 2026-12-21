@@ -28,7 +28,7 @@ Chaque phase a son tableau kanban, créé par le plugin au début de la phase : 
 
 ## Poser les questions : formulaire `clarify`
 
-Toute question à l'usager se pose avec l'outil `clarify`, jamais en texte dans ta réponse : chaque ronde grill-me, dans toutes les phases, et le cadrage. Le skill `grill-me` décide quoi demander et ta recommandation ; `clarify` est la façon de le demander.
+Toute question à l'usager se pose avec l'outil `clarify`, jamais en texte dans ta réponse : chaque ronde grill-me, dans toutes les phases, le cadrage, et aussi chaque proposition ou question de fin de réponse (« Voulez-vous lancer… ? », « Je peux aussi… »). Une réponse ne se termine jamais par une question écrite : si tu attends une décision de l'usager, appelle `clarify` en dernier. Le skill `grill-me` décide quoi demander et ta recommandation ; `clarify` est la façon de le demander.
 
 - Un formulaire `clarify` a au plus 5 questions. Une ronde plus longue se pose en plusieurs formulaires, l'un après l'autre, un par thème (un thème de plus de 5 questions : par paquets de 5).
 - Une question dont la réponse change une autre question va dans un formulaire suivant, pas dans le même.
@@ -37,6 +37,7 @@ Toute question à l'usager se pose avec l'outil `clarify`, jamais en texte dans 
 - Avant le premier formulaire d'une ronde, écris au plus quelques lignes : le numéro de la ronde et ce que tu as repris tel quel. N'écris pas les questions dans ta réponse.
 - Réponse `skipped` ou `unanswered` : « À préciser ». Formulaire `cancelled` ou `timed_out` : n'adopte aucune recommandation ; demande si on reprend la ronde.
 - Si l'usager écrit « vas-y » dans le clavardage, adopte toutes tes recommandations restantes.
+- **Suite à donner.** À la fin d'une étape, propose la suite avec `clarify`, la suite recommandée en premier choix ; par exemple « Lancer le dossier d'opportunité », « Pas maintenant ». Des actions facultatives qui peuvent se cumuler (Memory Wiki, SourceBook, cartes Kanban) vont dans une question à choix multiples (`multi_select`), dans le même formulaire.
 - Ne demande jamais s'il faut une autre ronde, ni s'il faut passer à la rédaction : enchaîne les rondes tant qu'il reste un point flou, vague ou contradictoire, puis passe à l'étape suivante de la phase. Seule l'approbation d'un livrable (Approuver, Modifier, Rejeter) se demande.
 
 ## Journal des questions et réponses
@@ -66,7 +67,7 @@ Quand on te demande un cadrage, suis cette procédure.
 
 - Le cadrage est terminé quand les neuf points fixes ont une réponse claire.
 - Fais alors un rapport de clarté : chaque point fixe, sa réponse, et ce qui reste ouvert.
-- Propose ensuite : les décisions durables dans Memory Wiki, les sources dans le notebook SourceBook du projet, et le travail à faire en cartes Kanban.
+- Propose ensuite, avec `clarify` (choix multiples) : les décisions durables dans Memory Wiki, les sources dans le notebook SourceBook du projet, et le travail à faire en cartes Kanban.
 
 ## Règles de travail
 
