@@ -1,7 +1,7 @@
 ---
 name: fiche-initiative
-description: "Rédiger la nouvelle version de la fiche d'initiative d'un projet UQAC (formulaire FO-STI-001), en document Word, à partir d'une idée ou d'une fiche existante, après des rondes grill-me."
-version: 0.4.1
+description: "Rédiger la nouvelle version de la fiche d'initiative d'un projet UQAC (formulaire FO-STI-001), en document Word, à partir des documents de référence de l'usager, d'une idée ou d'une fiche existante, après des rondes grill-me."
+version: 0.5.0
 author: "GuillemefrancAdmin"
 license: MIT
 platforms: [linux, macos, windows]
@@ -24,38 +24,61 @@ C'est la première phase du processus LGGRI ; la suivante est le dossier d'oppor
 
 ## 1. Recevoir l'entrée
 
-Demande avec `clarify` : « Avez-vous une idée de projet à décrire, ou une fiche d'initiative existante ? »,
-choix exactement [« Décrire une idée », « Parcourir… (un fichier) », « Parcourir… (un dossier) », « Coller le texte de la fiche existante »].
+### 1a. Documents de référence (toujours la première question)
 
-- **Décrire une idée** : demande-lui de décrire son idée en texte libre.
-- **Parcourir… (un fichier)** : ouvre tout de suite la boîte de dialogue de choix de fichier, outil `uqac_project`
-  avec `{"action": "pick_file", "title": "Choisir la fiche d'initiative existante", "project": <dossier du projet>, "phase": 1}`.
-  L'outil copie la fiche dans `1-fiche-initiative/userfileinput/` du projet ; lis cette copie.
-- **Parcourir… (un dossier)** : ouvre la boîte de dialogue de choix de dossier, `{"action": "pick_folder", "title":
-  "Choisir le dossier de la fiche d'initiative existante", "project": <dossier du projet>, "phase": 1}`. L'outil copie le
-  dossier avec tout son contenu dans `1-fiche-initiative/userfileinput/` ; lis-en les documents et trouve la fiche.
-- **Coller le texte de la fiche existante** : demande-lui de coller le texte de la fiche, puis enregistre-le tel quel
-  dans `1-fiche-initiative/userfileinput/<AAAAMMJJ>_FI_Fiche-existante.md`.
+Dès que le projet existe, avant toute autre question, demande avec `clarify` : « Avez-vous des documents de
+référence pour cette fiche ou ce projet ? Par exemple une fiche d'initiative existante, des notes, des courriels,
+une présentation, un rapport, une soumission ou un devis. », choix exactement
+[« Parcourir… (un fichier) », « Parcourir… (un dossier) », « Coller du texte », « Aucun document »].
+
+- **Parcourir… (un fichier)** : ouvre tout de suite la boîte de dialogue, outil `uqac_project` avec
+  `{"action": "pick_file", "title": "Choisir un document de référence du projet", "project": <dossier du projet>, "phase": 1}`.
+  L'outil copie le fichier dans `1-fiche-initiative/userfileinput/` du projet.
+- **Parcourir… (un dossier)** : `{"action": "pick_folder", "title": "Choisir le dossier des documents de référence du
+  projet", "project": <dossier du projet>, "phase": 1}`. L'outil copie le dossier avec tout son contenu dans
+  `1-fiche-initiative/userfileinput/`.
+- **Coller du texte** : demande-lui de coller le texte (une fiche, un courriel, des notes), puis enregistre-le tel quel
+  dans `1-fiche-initiative/userfileinput/<AAAAMMJJ>_FI_Texte-colle-<n>.md`.
+- Un chemin tapé dans la ligne libre : copie-le avec `{"action": "save_file", "project": …, "phase": 1, "path": <chemin>}`.
+- Un fichier ou un dossier joint dans le clavardage (`[User attached file: …]`) : copie-le de la même façon.
 
 Si l'outil répond par ✗, montre sa raison et repose la question à choix.
 
-La fiche existante est toujours conservée dans le projet. Si l'usager joint la fiche (ou un dossier) dans le clavardage
-(`[User attached file: …]`) plutôt que de la choisir, copie-la avec `uqac_project`
-`{"action": "save_file", "project": <dossier du projet>, "phase": 1, "path": <chemin du fichier joint>}`, puis lis la copie.
+Après chaque document ajouté, repose la question : « Avez-vous un autre document de référence ? », choix exactement
+[« Parcourir… (un fichier) », « Parcourir… (un dossier) », « Coller du texte », « C'est tout »], jusqu'à « C'est tout »
+ou « Aucun document ». Ne les lis pas encore un à un : tu les liras tous à l'étape 1b.
 
-Enregistre cette question, le choix de l'usager et ce qu'il a fourni dans le fichier du thème **1-Projet** (voir « Journal des
-questions et réponses »), à la suite des questions de démarrage. Une fiche fournie en fichier : note dans la réponse le
-chemin de sa copie dans le projet.
+Les documents sont toujours conservés dans le projet ; travaille toujours sur les copies de `userfileinput/`.
+Enregistre chaque question, le choix de l'usager et le chemin de chaque copie dans le fichier du thème **1-Projet**
+(voir « Journal des questions et réponses »), à la suite des questions de démarrage.
 
-- **Une idée** (texte libre) : garde ses mots. Tous les champs du gabarit restent à établir.
-- **Une fiche existante** (PDF, Word, Markdown ou texte collé) : lis-la en entier. Reporte chaque
-  champ dans le gabarit. Dresse la liste des champs vides, vagues ou contradictoires : ce sont les
-  premières questions. Garde son numéro (FI-NNNNN) et son historique du flux. Un PDF exporté du système
-  de la STI sort en désordre : voir `references/lecture-fiche-sti.md` pour le remettre en champs.
+### 1b. Lire les documents
+
+Lis en entier chaque document copié (dans un dossier copié : chaque document qu'il contient). Puis écris, en
+quelques lignes, la liste des documents reçus, chacun avec ce qu'il apporte au projet (une ligne par document).
+Repère parmi eux une **fiche d'initiative existante** (formulaire FO-STI-001, numéro FI-NNNNN, champs « Situation
+actuelle », « Personne promotrice »…).
+
+Tout ce que disent les documents est déjà connu : tu ne le redemandes pas à l'étape 2, tu le reprends (et tu
+creuses ce qui y reste vague). Note d'où vient chaque fait (le nom du document).
+
+### 1c. L'idée ou la fiche existante
+
+- **Une fiche existante parmi les documents** (PDF, Word, Markdown ou texte collé) : reporte chaque champ dans le
+  gabarit. Dresse la liste des champs vides, vagues ou contradictoires : ce sont les premières questions. Garde
+  son numéro (FI-NNNNN) et son historique du flux. Un PDF exporté du système de la STI sort en désordre : voir
+  `references/lecture-fiche-sti.md` pour le remettre en champs. Plusieurs fiches : demande avec `clarify` laquelle
+  est la fiche de départ (un choix par fiche, au plus 4).
 - **Une fiche déjà approuvée** (statut « Fiche approuvée ») : la toute première question, seule dans son
   formulaire, est l'objet de la nouvelle version, car elle décide du numéro : [« Une mise à jour de la fiche
   FI-NNNNN (même besoin, même numéro) », « Une nouvelle initiative qui fait suite à FI-NNNNN (numéro à
   attribuer) », « À préciser »]. Elle va dans le thème 1-Projet.
+- **Pas de fiche, mais des documents qui décrivent le projet** : ne demande pas de décrire l'idée ; passe à
+  l'étape 2, qui part de ce que disent les documents.
+- **Aucun document, ou des documents qui ne disent pas ce qu'est le projet** : demande-lui de décrire son idée en
+  texte libre, et garde ses mots. Tous les champs du gabarit restent à établir.
+
+Enregistre ces questions et réponses dans le thème **1-Projet**.
 
 ## 2. Comprendre le besoin (skill grill-me)
 
@@ -122,7 +145,7 @@ ronde thème par thème, dans cet ordre :
 | 4-Qualification | Obligation légale ou réglementaire | Oui ou Non ; si Oui, quelle loi ou quel règlement. |
 
 Règles :
-- Ne demande jamais ce que tu peux trouver : la fiche fournie, le dossier du projet, le notebook SourceBook
+- Ne demande jamais ce que tu peux trouver : les documents de référence (`userfileinput/`), la fiche fournie, le dossier du projet, le notebook SourceBook
   du projet, Memory Wiki.
 - Ne devine jamais un nom, un courriel ou une date. Ce qui reste inconnu sera « À préciser ».
 - « vas-y » : adopte toutes tes recommandations restantes comme réponses.
@@ -143,7 +166,7 @@ Chaque question posée à l'usager est enregistrée, avec sa réponse, dans le f
 
 | Fichier | Questions |
 |---|---|
-| `<AAAAMMJJ>_FI_Questions-Reponses_1-Projet.md` | Nom du projet, dossier (enregistrés par l'outil `uqac_project`), idée ou fiche existante (étape 1) |
+| `<AAAAMMJJ>_FI_Questions-Reponses_1-Projet.md` | Nom du projet, dossier (enregistrés par l'outil `uqac_project`), documents de référence et chemin de leurs copies, idée ou fiche existante (étape 1) |
 | `<AAAAMMJJ>_FI_Questions-Reponses_2-Personnes.md` | Personnes promotrice, mandataire et initiatrice |
 | `<AAAAMMJJ>_FI_Questions-Reponses_3-Besoin.md` | Titre, situations actuelle et souhaitée, difficultés, bénéfices, parties prenantes |
 | `<AAAAMMJJ>_FI_Questions-Reponses_4-Qualification.md` | Cartographie, actif informationnel, obligation légale |
@@ -194,7 +217,7 @@ terminée : `uqac_project` avec `{"action": "card_done", "project": <dossier du 
 
 | Clé | Terminée quand |
 |---|---|
-| `entree` | L'usager a donné son idée ou sa fiche existante (étape 1). |
+| `entree` | Les documents de référence sont copiés et lus, et l'idée ou la fiche de départ est connue (étape 1). |
 | `personnes`, `besoin`, `qualification` | Les champs du thème ont une réponse ou sont assumés « À préciser » (étape 2). |
 | `redaction` | La fiche est enregistrée (étape 4). |
 | `approbation` | L'usager a choisi « Approuver » (étape 5). |
@@ -286,7 +309,7 @@ Enregistre la question et la décision de l'usager dans le fichier du thème **5
   courante » à « 2 · Dossier d'opportunité » dans l'`AGENTS.md` et crée le tableau kanban de la phase 2.
   Termine par un formulaire `clarify`, jamais par une question écrite, avec deux questions :
   « Suite du projet » : [« Lancer le dossier d'opportunité », « Pas maintenant »] ; et « Je peux aussi : »
-  (`multi_select`) : [« Enregistrer la décision dans Memory Wiki », « Ajouter la fiche d'origine aux sources
+  (`multi_select`) : [« Enregistrer la décision dans Memory Wiki », « Ajouter les documents de référence aux sources
   SourceBook du projet »]. Fais ce que l'usager a choisi.
 - **Modifier selon mes commentaires dans Word** (ou des changements tapés dans la ligne libre) : voir
   « Réviser selon les commentaires » ci-dessous.
@@ -336,6 +359,7 @@ Enregistre la question et la décision de l'usager dans le fichier du thème **5
 
 ## Vérification
 
+- [ ] Les documents de référence ont été demandés en premier, copiés dans `userfileinput/` et lus
 - [ ] Chaque champ du gabarit est rempli ou marqué « À préciser »
 - [ ] Chaque angle de découverte (déclencheur, ampleur, façon de faire actuelle, coût du problème, coût de ne
       rien faire, critères de réussite, dépendances, tentatives passées, personnes) a un fait concret ou « À préciser »

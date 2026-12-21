@@ -1198,7 +1198,8 @@ _NEW_PROJECT_PROMPT = (
     "Appelle ensuite l'outil "
     "`uqac_project` avec {\"action\": \"create\", \"name\": …, \"parent\": …} (s'il n'est pas dans ta liste "
     "d'outils, appelle-le par `tool_call`) : il enregistre ces deux questions dans le thème 1-Projet des questions "
-    "et réponses. Puis suis le skill `fiche-initiative` : enregistre chaque question suivante et ma réponse dans "
+    "et réponses. Puis suis le skill `fiche-initiative` : sa première question me demande mes documents de "
+    "référence (fichiers ou dossiers, copiés dans le projet), avant toute autre question ; enregistre chaque question suivante et ma réponse dans "
     "le fichier de son thème, et la fiche dans le dossier 1-fiche-initiative du projet."
 )
 
