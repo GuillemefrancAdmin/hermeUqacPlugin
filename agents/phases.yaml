@@ -1,6 +1,11 @@
 # The LGGRI phases of a UQAC project. At the start of each phase, the plugin creates a Hermes kanban board
-# for it (`<project>-<phase folder>`, workspace: the phase folder) with one card per task below.
-# Edit this file to change a phase's name or cards.
+# for it (`<project>-<phase folder>`, workspace: the phase folder) with one card per step below, IN THIS ORDER:
+# each card has the one before it as parent, so the board is a chain that follows the process exactly.
+# Finishing a card makes the next one the current step; reopening a card sends the later ones back to todo
+# (uqac_kanban.py). The agent resumes a project at the current card (/uqac resume).
+# Edit this file to change a phase's name or steps; boards already made get the missing cards, in order, the
+# next time the agent resumes the project. Never set kanban.default_assignee in Hermes: the cards must stay
+# unassigned, or Hermes would start an agent on them by itself.
 #
 # <phase folder>:          one of 1-fiche-initiative … 6-cloture
 #   name: <phase name>     shown in the board's name and in AGENTS.md (« Phase courante »)
@@ -8,17 +13,20 @@
 #     - key: <key>         stable id of the card (lowercase, -): the agent marks it done with it
 #       title: <title>     the card's title
 #       who: usager|agent  who does the task: the cards have no assignee, so no agent runs them on its own
+#       step: <text>       optional: the step of the phase's skill this card follows (shown to the agent)
 
 1-fiche-initiative:
   name: Fiche d'initiative
   cards:
-    - {key: nom-dossier, title: "Nom du projet et dossier", who: usager}
-    - {key: entree, title: "Idée du projet ou fiche d'initiative existante", who: usager}
-    - {key: personnes, title: "Questions : personnes promotrice, mandataire, initiatrice", who: usager}
-    - {key: besoin, title: "Questions : besoin (situations, difficultés, bénéfices, parties prenantes)", who: usager}
-    - {key: qualification, title: "Questions : qualification (cartographie, actif, obligation légale)", who: usager}
-    - {key: redaction, title: "Rédiger la fiche d'initiative (gabarit FO-STI-001)", who: agent}
-    - {key: approbation, title: "Approuver la fiche d'initiative", who: usager}
+    - {key: nom-dossier, title: "Nom du projet et dossier", who: usager, step: "/uqac newProject"}
+    - {key: documents, title: "Documents de référence", who: usager, step: "1a. Documents de référence"}
+    - {key: revue, title: "Revue des documents de référence", who: agent, step: "1b. Revoir tous les documents"}
+    - {key: depart, title: "Idée ou fiche de départ", who: usager, step: "1c. L'idée ou la fiche existante"}
+    - {key: personnes, title: "Questions : personnes promotrice, mandataire, initiatrice", who: usager, step: "2. Comprendre le besoin — thème 2-Personnes"}
+    - {key: besoin, title: "Questions : besoin (découverte, situations, difficultés, bénéfices, parties prenantes)", who: usager, step: "2. Comprendre le besoin — thème 3-Besoin"}
+    - {key: qualification, title: "Questions : qualification (cartographie, actif, obligation légale)", who: usager, step: "2. Comprendre le besoin — thème 4-Qualification"}
+    - {key: redaction, title: "Rédaction de la fiche d'initiative V1 (Word)", who: agent, step: "3–4. Rédiger et enregistrer"}
+    - {key: approbation, title: "Relecture et approbation de la fiche V1", who: usager, step: "5. Faire relire et approuver"}
 
 2-dossier-opportunite:
   name: Dossier d'opportunité

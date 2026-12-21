@@ -1199,7 +1199,8 @@ _RESUME_PROMPT = (
     "avec `clarify` lequel reprendre : un choix par projet, les plus récents d'abord (au plus 3), puis « Parcourir… "
     "(un dossier) » ; sur « Parcourir… », ouvre la boîte de dialogue avec {\"action\": \"pick_folder\"}. Un seul "
     "projet : reprends-le sans demander. Puis appelle {\"action\": \"resume\", \"project\": <dossier du projet>} et "
-    "suis la section « Reprendre un projet » de tes instructions."
+    "suis la section « Reprendre un projet » de tes instructions : le tableau kanban de la phase dit à quelle étape "
+    "reprendre ; demande-moi si on reprend à l'étape courante ou à une étape précédente."
 )
 
 _NEW_PROJECT_PROMPT = (
@@ -1579,7 +1580,7 @@ def _phase_cards(phase: int) -> list[dict[str, str]]:
     for card in _phase_spec(phase).get("cards") or []:
         if isinstance(card, dict) and str(card.get("key") or "").strip() and str(card.get("title") or "").strip():
             cards.append({"key": str(card["key"]).strip(), "title": str(card["title"]).strip(),
-                          "who": str(card.get("who") or "").strip()})
+                          "who": str(card.get("who") or "").strip(), "step": str(card.get("step") or "").strip()})
     return cards
 
 
@@ -1601,6 +1602,11 @@ def _boards() -> set[str]:
         return set()
 
 
+def _card_body(root: Path, phase: int, card: dict[str, str]) -> str:
+    return (f"Responsable : {card.get('who') or 'à préciser'}\nPhase {phase} · {_phase_name(phase)}\nProjet : {root}\n"
+            f"Carte : {card['key']}" + (f"\nÉtape du skill : {card['step']}" if card.get("step") else ""))
+
+
 def create_phase_board(root: Path, phase: int) -> str:
     """The kanban board of *phase* for the project at *root*: one card per task of agents/phases.yaml, no
     assignee (so no agent runs a card on its own), the phase folder as workspace. Safe to repeat."""
@@ -1611,9 +1617,16 @@ def create_phase_board(root: Path, phase: int) -> str:
                                  "--default-workdir", str(root / PHASE_FOLDERS[phase - 1])], CONFIG_TIMEOUT_S)
         if code != 0:
             return f"✗ Kanban board « {slug} » not created (exit {code}):\n{_tail(out, 4)}"
+    try:
+        from . import uqac_kanban
+        done = uqac_kanban.ensure_board(slug, _phase_cards(phase), lambda c: _card_body(root, phase, c))
+        return (f"✓ Kanban board « {slug} » for phase {phase} · {name}: {len(_phase_cards(phase))} step(s), "
+                f"chained in process order ({done}).")
+    except Exception as exc:  # outside Hermes: plain cards through the CLI
+        log.info("uqac: kanban library unavailable (%s); creating cards through the CLI", exc)
     failed = []
     for card in _phase_cards(phase):
-        body = f"Responsable : {card['who'] or 'à préciser'}\nPhase {phase} · {name}\nProjet : {root}\nCarte : {card['key']}"
+        body = _card_body(root, phase, card)
         code, out = _run_hermes(["kanban", "--board", slug, "create", card["title"], "--body", body,
                                  "--idempotency-key", f"{slug}:{card['key']}", "--created-by", "uqac"], CONFIG_TIMEOUT_S)
         if code != 0:
@@ -1624,8 +1637,16 @@ def create_phase_board(root: Path, phase: int) -> str:
 
 
 def complete_card(root: Path, phase: int, key: str, summary: str = "") -> str:
-    """Move the card *key* of the phase's board to Done."""
+    """Move the card *key* of the phase's board to Done; the next step becomes the current one."""
     slug = _board_slug_for(_project_name(root), phase)
+    try:
+        from . import uqac_kanban
+        return uqac_kanban.done(slug, key, summary)
+    except ImportError:
+        pass
+    except Exception as exc:
+        if type(exc).__name__ != "KanbanUnavailable":
+            return f"✗ Could not complete « {key} »: {exc}"
     title = next((c["title"] for c in _phase_cards(phase) if c["key"] == key), None)
     if title is None:
         return f"✗ Phase {phase} has no card « {key} ». Its cards: {', '.join(c['key'] for c in _phase_cards(phase))}."
@@ -1726,7 +1747,15 @@ def save_state(root: Path, phase: int, values: dict[str, Any]) -> str:
     body = (pattern.sub(lambda _m: section + "\n", body, count=1) if pattern.search(body)
             else body.rstrip() + "\n\n" + section)
     path.write_text(body.rstrip() + "\n", encoding="utf-8")
-    return f"✓ Resume note saved in {path} (« {RESUME_HEADING} »)."
+    out = [f"✓ Resume note saved in {path} (« {RESUME_HEADING} »)."]
+    cards = _board_cards(root, phase)
+    current = next((c for c in cards or [] if c.get("current")), None)
+    if current is not None:
+        comment = "\n".join(line for line in section.splitlines()[2:] if line.strip())
+        out.append(card_action(root, phase, "card_note", current["key"], comment))
+        if values.get("pause"):
+            out.append(card_action(root, phase, "card_wait", current["key"], f"Pause — {text(values.get('step'))}"))
+    return "\n".join(out)
 
 
 def _current_phase_of(root: Path) -> int:
@@ -1735,6 +1764,19 @@ def _current_phase_of(root: Path) -> int:
     except OSError:
         return 1
     return int(m.group(1)) if m and 1 <= int(m.group(1)) <= len(PHASE_FOLDERS) else 1
+
+
+def _board_cards(root: Path, phase: int) -> list[dict[str, Any]] | None:
+    """The phase's cards in process order (made up to date first: missing steps added, chained), or None
+    when the kanban library is not available."""
+    try:
+        from . import uqac_kanban
+        slug = _board_slug_for(_project_name(root), phase)
+        uqac_kanban.ensure_board(slug, _phase_cards(phase), lambda c: _card_body(root, phase, c))
+        return uqac_kanban.board(slug)
+    except Exception as exc:
+        log.info("uqac: board of %s not read: %s", root, exc)
+        return None
 
 
 def _board_state(root: Path, phase: int) -> list[tuple[str, str]]:
@@ -1792,8 +1834,29 @@ def project_state(root: Path) -> str:
         lines += [f"- {label} : {state[key]}" for key, label in RESUME_FIELDS if state.get(key)]
     else:
         lines.append("Aucune : reconstruis où on en est à partir des fichiers ci-dessous.")
-    lines += ["", "## Tableau kanban de la phase"]
-    lines += [f"- {'✓' if st == 'done' else '○'} {title} ({st})" for title, st in _board_state(root, phase)]
+    lines += ["", "## Tableau kanban de la phase (les étapes, dans l'ordre du processus)"]
+    cards = _board_cards(root, phase)
+    if cards is None:
+        lines += [f"- {'✓' if st == 'done' else '○'} {title} ({st})" for title, st in _board_state(root, phase)]
+    else:
+        steps = {c["key"]: c.get("step", "") for c in _phase_cards(phase)}
+        marks = {"done": "✓", "blocked": "⏸", "ready": "▶", "todo": "○"}
+        for c in cards:
+            label = {"done": "terminée", "ready": "étape courante", "blocked": "en attente de l'usager",
+                     "todo": "à venir"}.get(c["status"], c["status"])
+            line = f"- {marks.get(c['status'], '○')} {c['title']} [{c['key']}] — {label}"
+            if c["status"] == "done" and c.get("result"):
+                line += f" — {c['result'][:120]}"
+            if steps.get(c["key"]):
+                line += f" (skill : {steps[c['key']]})"
+            lines.append(line)
+        current = next((c for c in cards if c.get("current")), None)
+        if current is not None:
+            lines += ["", f"Étape courante : {current['title']} [{current['key']}]"
+                      + (" — en attente de l'usager (card_start pour la reprendre)" if current["status"] == "blocked" else "")]
+            lines += [f"  Commentaire : {c}" for c in current.get("comments") or []]
+        else:
+            lines += ["", "Toutes les étapes de la phase sont terminées."]
     lines += ["", f"## Questions et réponses ({folder.name}/{USER_REF}/)"]
     qa_files = sorted((folder / USER_REF).glob("*.md"))
     revue_time = 0.0
@@ -1903,6 +1966,28 @@ def open_file(root: Path, path: str) -> str:
     return f"✓ Opened on the user's screen: {target}"
 
 
+def card_action(root: Path, phase: int, action: str, key: str, text: str = "", title: str = "") -> str:
+    """card_wait, card_start, card_note, card_reopen, card_add on the phase's board."""
+    from . import uqac_kanban
+    slug = _board_slug_for(_project_name(root), phase)
+    if not key:
+        return "✗ « card » is required: the key of the step (see the board in « resume »)."
+    try:
+        if action == "card_wait":
+            return uqac_kanban.wait(slug, key, text or "en attente de l'usager")
+        if action == "card_start":
+            return uqac_kanban.start(slug, key, text)
+        if action == "card_note":
+            return uqac_kanban.note(slug, key, text) if text else "✗ « summary » is required: the comment."
+        if action == "card_reopen":
+            return uqac_kanban.reopen(slug, key, text)
+        if not title:
+            return "✗ « title » is required to add a step."
+        return uqac_kanban.add(slug, key, title, _card_body(root, phase, {"key": key, "who": "", "step": text}))
+    except Exception as exc:
+        return f"✗ Kanban « {slug} »: {exc}"
+
+
 def _project_name(root: Path) -> str:
     """The project name: the « # » title of its AGENTS.md, else the folder name."""
     try:
@@ -1948,17 +2033,19 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
         return pick_path(action[5:], str(args.get("title") or ""), str(args.get("start") or ""))
     if action not in ("pick_folder", "pick_file", "save_file", "start_phase", "card_done", "write_fiche",
                       "open_file", "read_fiche", "list_references", "save_state",
-                      "resume", "list_projects"):
+                      "resume", "list_projects", "card_wait", "card_start", "card_note", "card_reopen",
+                      "card_add"):
         return ("Unknown action. Use « create », « pick_folder », « pick_file », « save_file », « start_phase », "
                 "« card_done », « write_fiche », « open_file », « read_fiche », « list_references », « save_state », "
-                "« resume » or « list_projects ».")
+                "« resume », « list_projects », « card_wait », « card_start », « card_note », « card_reopen » or « card_add ».")
     root = _uqac_root(str(args.get("project") or ""))
     if root is None:
         return "✗ « project » must be the full path of a UQAC project folder (its AGENTS.md has « Type : UQAC »)."
     try:
         phase = int(args.get("phase") or (1 if action in ("pick_folder", "pick_file", "save_file", "write_fiche",
                                                           "open_file", "read_fiche", "list_references") else 0))
-        if action in ("save_state", "resume") and not args.get("phase"):
+        if action in ("save_state", "resume", "card_wait", "card_start", "card_note", "card_reopen", "card_add",
+                      "card_done") and not args.get("phase"):
             phase = _current_phase_of(root)
     except (TypeError, ValueError):
         phase = 0
@@ -1973,6 +2060,9 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
         return save_file(root, phase, str(args.get("path") or ""))
     if action == "resume":
         return project_state(root)
+    if action in ("card_wait", "card_start", "card_note", "card_reopen", "card_add"):
+        return card_action(root, phase, action, str(args.get("card") or "").strip(),
+                           str(args.get("summary") or "").strip(), str(args.get("title") or "").strip())
     if action == "save_state":
         return save_state(root, phase, args)
     if action == "list_references":
@@ -2014,21 +2104,28 @@ PROJECT_TOOL_SCHEMA = {
                     "stands (step, summary, pending, next) in the « ## Reprise » section of the project's AGENTS.md; "
                     "do it after every saved round and when the user pauses. action « resume »: everything needed to "
                     "continue a project where the user stopped (resume note, kanban cards, questions and answers, "
-                    "documents, latest fiche). action « list_projects »: the UQAC projects of this Hermes, most recent first."),
+                    "documents, latest fiche). action « list_projects »: the UQAC projects of this Hermes, most recent first. "
+                    "The phase's kanban board is the exact list of the process's steps, chained in order (one "
+                    "current step): « card_done » finishes the current step (the next becomes current), « card_wait » "
+                    "marks it waiting for the user (pause, Word review), « card_start » resumes it, « card_note » adds a "
+                    "comment, « card_reopen » restarts at an earlier step (later steps go back to todo), « card_add » "
+                    "adds a step at the end (« card », « title »), e.g. a revision."),
     "parameters": {
         "type": "object",
         "properties": {
-            "action": {"type": "string", "enum": ["create", "pick_folder", "pick_file", "save_file", "start_phase", "card_done", "write_fiche", "open_file", "read_fiche", "list_references", "save_state", "resume", "list_projects"]},
+            "action": {"type": "string", "enum": ["create", "pick_folder", "pick_file", "save_file", "start_phase", "card_done", "write_fiche", "open_file", "read_fiche", "list_references", "save_state", "resume", "list_projects",
+                                                   "card_wait", "card_start", "card_note", "card_reopen", "card_add"]},
             "path": {"type": "string", "description": "save_file: full path of the file or folder the user attached. open_file: full path of the project's document to open. read_fiche: the .docx to read (default: the latest version)."},
-            "title": {"type": "string", "description": "pick_folder, pick_file: the question shown in the dialog's title bar."},
+            "title": {"type": "string", "description": "pick_folder, pick_file: the question shown in the dialog's title bar. card_add: the new step's title."},
             "start": {"type": "string", "description": "pick_folder, pick_file: optional folder the dialog opens in."},
             "name": {"type": "string", "description": "create: the project name the user gave."},
             "parent": {"type": "string", "description": "create: full path of the existing folder the user chose."},
             "project": {"type": "string", "description": "pick_folder, pick_file (documents to copy), save_file, start_phase, card_done: full path of the project folder."},
             "phase": {"type": "integer", "description": "pick_folder, pick_file, save_file (default 1), start_phase, card_done: the phase number, 1 to 6."},
-            "card": {"type": "string", "description": "card_done: the card's key (agents/phases.yaml), e.g. « redaction »."},
-            "summary": {"type": "string", "description": "card_done: one line on what was done. save_state: a few lines on what is settled and what remains."},
+            "card": {"type": "string", "description": "card_done, card_wait, card_start, card_note, card_reopen, card_add: the step's key (agents/phases.yaml, or as listed by « resume »), e.g. « redaction »."},
+            "summary": {"type": "string", "description": "card_done: one line on what was done. card_wait: what the user is waiting on. card_note: the comment. card_reopen: why. save_state: a few lines on what is settled and what remains."},
             "step": {"type": "string", "description": "save_state: where the work stands, e.g. « 2 · Comprendre le besoin — ronde 3 »."},
+            "pause": {"type": "boolean", "description": "save_state: true when the user pauses: the current step waits for the user."},
             "pending": {"type": "array", "items": {"type": "string"}, "description": "save_state: the questions asked but not answered yet, as asked."},
             "next": {"type": "string", "description": "save_state: the next action when the user comes back."},
             "short_title": {"type": "string", "description": "write_fiche: 2 to 4 words for the file name, e.g. « Evaluation VMware » (default: from titre)."},

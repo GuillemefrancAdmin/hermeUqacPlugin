@@ -1,7 +1,7 @@
 ---
 name: fiche-initiative
 description: "Rédiger la nouvelle version de la fiche d'initiative d'un projet UQAC (formulaire FO-STI-001), en document Word, à partir des documents de référence de l'usager, d'une idée ou d'une fiche existante, après des rondes grill-me."
-version: 0.8.0
+version: 0.9.0
 author: "GuillemefrancAdmin"
 license: MIT
 platforms: [linux, macos, windows]
@@ -252,22 +252,42 @@ L'usager peut s'arrêter à tout moment et reprendre plus tard avec `/uqac resum
 - après `write_fiche` (« Prochaine action : approbation de la fiche V<n> ») ;
 - après une relecture lue (`read_fiche`) dont les questions ne sont pas encore répondues.
 
-À la reprise dans cette phase, la note et les fichiers disent où reprendre : documents à revoir, questions en
-attente, rédaction, ou approbation (redonne alors le lien de la fiche et le formulaire d'approbation).
+À la reprise dans cette phase, l'étape courante du tableau dit où reprendre (sa carte indique l'étape du skill), et
+la note et les fichiers disent où en était cette étape : documents à revoir, questions en attente, rédaction, ou
+approbation (redonne alors le lien de la fiche et le formulaire d'approbation).
 
-### Tableau kanban de la phase
+### Tableau kanban de la phase : une carte par étape
 
-`/uqac newProject` a créé le tableau kanban de la phase 1 (« Tableau kanban » dans l'`AGENTS.md`), une
-carte par tâche ; la carte `nom-dossier` est déjà terminée. Quand une tâche est finie, marque sa carte
-terminée : `uqac_project` avec `{"action": "card_done", "project": <dossier du projet>, "phase": 1,
-"card": <clé>, "summary": <une ligne>}`.
+`/uqac newProject` a créé le tableau kanban de la phase 1 (« Tableau kanban » dans l'`AGENTS.md`) : une carte par
+étape de ce skill, dans l'ordre, liées entre elles ; la carte `nom-dossier` est déjà terminée. Le tableau est la
+référence de l'avancement (voir « Tableau kanban de chaque phase » dans tes instructions). À la fin de chaque étape,
+termine sa carte : `uqac_project` avec `{"action": "card_done", "project": <dossier du projet>, "phase": 1, "card":
+<clé>, "summary": <une ligne : ce qui a été fait>}` ; l'étape suivante devient l'étape courante.
 
-| Clé | Terminée quand |
-|---|---|
-| `entree` | Les documents de référence sont copiés, tous revus (revue écrite), et l'idée ou la fiche de départ est connue (étape 1). |
-| `personnes`, `besoin`, `qualification` | Les champs du thème ont une réponse ou sont assumés « À préciser » (étape 2). |
-| `redaction` | La fiche est enregistrée (étape 4). |
-| `approbation` | L'usager a choisi « Approuver » (étape 5). |
+| Ordre | Clé | Étape du skill | Terminée quand |
+|---|---|---|---|
+| 1 | `nom-dossier` | `/uqac newProject` | Le projet est créé (fait par l'outil). |
+| 2 | `documents` | 1a | L'usager a choisi « C'est tout » ou « Aucun document » ; les documents sont copiés. |
+| 3 | `revue` | 1b | Chaque document est revu en entier et la revue est écrite (sans document : « aucun document »). |
+| 4 | `depart` | 1c | L'idée ou la fiche de départ est connue. |
+| 5 | `personnes` | 2 (thème 2-Personnes) | Les champs du thème ont une réponse ou sont assumés « À préciser ». |
+| 6 | `besoin` | 2 (thème 3-Besoin) | Les champs du thème et les angles de découverte ont une réponse ou sont « À préciser ». |
+| 7 | `qualification` | 2 (thème 4-Qualification) | Les champs du thème ont une réponse ou sont assumés « À préciser ». |
+| 8 | `redaction` | 3–4 | La fiche V1 est enregistrée en Word (`write_fiche`). |
+| 9 | `approbation` | 5 | L'usager a choisi « Approuver », ou « Modifier » (voir ci-dessous). |
+
+- Les rondes de l'étape 2 touchent plusieurs thèmes : termine les cartes `personnes`, `besoin`, `qualification`
+  dans cet ordre, chacune dès que son thème est réglé et que la précédente est terminée. Entre-temps, `card_note`
+  sur l'étape courante dit où en est la ronde.
+- Pendant que l'usager relit la fiche dans Word : `card_wait` sur la carte d'approbation courante (« Relecture de la
+  fiche V<n> dans Word ») ; à son retour (« Modifier selon mes commentaires dans Word » ou « Approuver »),
+  `card_start` puis la suite.
+- **Modifier** (une révision) : ajoute d'abord deux étapes, `card_add` `{"card": "revision-v<n+1>", "title":
+  "Révision V<n+1> selon les commentaires"}` puis `{"card": "approbation-v<n+1>", "title": "Relecture et approbation
+  de la fiche V<n+1>"}` ; puis termine la carte d'approbation courante (« Modifier — relecture de V<n> »). La révision
+  devient l'étape courante ; termine-la quand V<n+1> est enregistrée.
+- **Approuver** : termine la carte d'approbation courante (« Approuvée — V<n> »), puis `start_phase` (étape 5).
+- Un thème « repris de la fiche » (sans question) : termine quand même sa carte, résumé « repris de la fiche ».
 
 ## 3. Rédiger la nouvelle version
 
@@ -351,7 +371,8 @@ Puis demande avec `clarify` ; la question nomme le fichier (« Approuvez-vous la
 Enregistre la question et la décision de l'usager dans le fichier du thème **5-Approbation**, puis :
 
 - **Approuver** : la fiche est prête à être soumise dans le système de la STI (formulaire FO-STI-001) ;
-  c'est l'usager qui la soumet. Marque la carte `approbation` terminée, puis appelle `uqac_project`
+  c'est l'usager qui la soumet. Termine la carte d'approbation courante (`approbation`, ou `approbation-v<n>`
+  après une révision), puis appelle `uqac_project`
   avec `{"action": "start_phase", "project": <dossier du projet>, "phase": 2}` : il passe « Phase
   courante » à « 2 · Dossier d'opportunité » dans l'`AGENTS.md` et crée le tableau kanban de la phase 2.
   Termine par un formulaire `clarify`, jamais par une question écrite, avec deux questions :
@@ -446,7 +467,7 @@ Enregistre la question et la décision de l'usager dans le fichier du thème **5
 - [ ] Aucun nom, courriel, date ou chiffre inventé
 - [ ] La situation souhaitée ne nomme pas de solution
 - [ ] La fiche est un document Word (`.docx`) écrit par `write_fiche` : une nouvelle version, au bon nom, dans le bon dossier
-- [ ] Chaque tâche finie a sa carte terminée dans le tableau kanban de la phase
+- [ ] Chaque étape finie a sa carte terminée, dans l'ordre, et le tableau montre l'étape courante (révisions comprises)
 - [ ] Chaque question posée et sa réponse, du nom du projet jusqu'à la décision d'approbation, est dans le fichier de son thème, dans `1-fiche-initiative/userreference/`
 - [ ] L'usager a reçu le lien et le chemin du fichier Word avant la question d'approbation
 - [ ] Après « Modifier selon mes commentaires », chaque commentaire non résolu est validé (verdict et raison montrés), les douteux décidés par l'usager, et tout est enregistré dans 5-Approbation

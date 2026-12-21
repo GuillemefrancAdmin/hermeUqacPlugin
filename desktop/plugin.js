@@ -47,7 +47,8 @@ async function backendFetch(path, options = {}) {
 
 const STATUS_LABEL = { done: 'Terminée', current: 'En cours', upcoming: 'À venir' }
 const STATUS_MARK = { done: '✓', current: '●', upcoming: '○' }
-const CARD_LABEL = { done: 'Terminé', ready: 'À faire', todo: 'À faire', blocked: 'Bloqué', running: 'En cours',
+// The cards are the process's steps, chained: one current step (ready), or waiting for the user (blocked).
+const CARD_LABEL = { done: 'Terminée', ready: 'Étape courante', todo: 'À venir', blocked: 'En attente de vous', running: 'En cours',
   scheduled: 'Planifié', triage: 'À trier', archived: 'Archivé' }
 
 // ---------------------------------------------------------------------------
@@ -82,7 +83,7 @@ function CardsSection({ phase }) {
       jsxs('div', {
         className: 'flex items-center justify-between',
         children: [
-          jsx('h3', { className: 'text-sm font-semibold', children: 'Tableau kanban' }),
+          jsx('h3', { className: 'text-sm font-semibold', children: 'Étapes (tableau kanban)' }),
           phase.board_exists && jsx(Badge, { variant: 'outline', className: 'text-[10px]', children: `${done} / ${cards.length}` })
         ]
       }),
@@ -96,16 +97,26 @@ function CardsSection({ phase }) {
           })
         : jsx('div', {
             className: 'flex flex-col gap-1.5',
-            children: cards.map((c) =>
+            children: cards.map((c, i) =>
               jsxs('div', {
                 key: c.id,
-                className: 'flex items-center justify-between gap-2 rounded-lg border border-(--ui-stroke-secondary) px-3 py-2 text-xs',
+                className: `flex flex-col gap-1 rounded-lg border px-3 py-2 text-xs ${c.current ? 'border-(--ui-stroke-primary) bg-(--ui-surface-secondary)' : 'border-(--ui-stroke-secondary)'}`,
                 children: [
-                  jsx('span', {
-                    className: c.status === 'done' ? 'min-w-0 flex-1 truncate text-(--ui-text-tertiary) line-through' : 'min-w-0 flex-1 truncate font-medium',
-                    children: c.title
+                  jsxs('div', {
+                    className: 'flex items-center justify-between gap-2',
+                    children: [
+                      jsx('span', {
+                        className: c.status === 'done' ? 'min-w-0 flex-1 truncate text-(--ui-text-tertiary) line-through'
+                          : c.current ? 'min-w-0 flex-1 truncate font-semibold' : 'min-w-0 flex-1 truncate font-medium',
+                        children: `${i + 1}. ${c.current ? '▶ ' : ''}${c.title}`
+                      }),
+                      jsx(Badge, { variant: c.current ? 'secondary' : 'outline', className: 'text-[10px]', children: CARD_LABEL[c.status] || c.status })
+                    ]
                   }),
-                  jsx(Badge, { variant: c.status === 'done' ? 'secondary' : 'outline', className: 'text-[10px]', children: CARD_LABEL[c.status] || c.status })
+                  c.current && (c.comments || []).length > 0 && jsx('div', {
+                    className: 'whitespace-pre-line text-[11px] text-(--ui-text-tertiary)',
+                    children: c.comments[c.comments.length - 1]
+                  })
                 ]
               })
             )

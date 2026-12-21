@@ -326,12 +326,25 @@ def _board_cards(slug: str) -> list[dict[str, Any]] | None:
         return None
     if not (Path(get_default_hermes_root()) / "kanban" / "boards" / slug / "kanban.db").is_file():
         return None
-    try:
-        with kdbc.connect_closing(board=slug) as conn:
-            tasks = kdb.list_tasks(conn, limit=500, order_by="created-asc")
+    try:  # the steps in process order (uqac_kanban: the cards are chained), the current one marked
+        import importlib.util, sys
+        name = "uqac_project_management_kanban"
+        if name not in sys.modules:
+            spec = importlib.util.spec_from_file_location(name, Path(__file__).resolve().parent.parent / "uqac_kanban.py")
+            module = importlib.util.module_from_spec(spec)
+            sys.modules[name] = module
+            spec.loader.exec_module(module)
+        cards = sys.modules[name].board(slug)
     except Exception:
-        return None
-    return [{"id": t.id, "title": t.title, "status": t.status} for t in tasks]
+        try:
+            with kdbc.connect_closing(board=slug) as conn:
+                tasks = kdb.list_tasks(conn, limit=500, order_by="created")
+        except Exception:
+            return None
+        return [{"id": t.id, "title": t.title, "status": t.status} for t in tasks]
+    return [{"id": c["id"], "title": c["title"], "status": c["status"], "key": c["key"],
+             "current": bool(c.get("current")), "result": c.get("result") or "",
+             "comments": c.get("comments") or []} for c in cards]
 
 
 @router.get("/workspace/{project_id}/phases")

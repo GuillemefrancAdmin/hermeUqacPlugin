@@ -18,13 +18,27 @@ Quand l'usager tape `/uqac newProject` :
 
 Chaque phase enregistre ses livrables dans son dossier du projet.
 
-## Tableau kanban de chaque phase
+## Tableau kanban de chaque phase : les étapes du processus
 
-Chaque phase a son tableau kanban, créé par le plugin au début de la phase : une carte par tâche de la phase (liste dans `agents/phases.yaml` du plugin), sans agent assigné. Le nom du tableau courant est la ligne « Tableau kanban » de l'`AGENTS.md` du projet.
+Chaque phase a son tableau kanban, créé par le plugin au début de la phase : **une carte par étape du processus,
+dans l'ordre** (liste dans `agents/phases.yaml` du plugin), chacune liée à la précédente, sans agent assigné. Le
+tableau est la **référence de l'avancement** : il dit à quelle étape en est le projet, et c'est de là qu'on reprend.
+Le nom du tableau courant est la ligne « Tableau kanban » de l'`AGENTS.md` du projet.
 
-- Début de la phase 1 : `uqac_project` (`create`) crée le tableau avec le projet.
-- Début des phases suivantes : quand l'usager approuve une phase, appelle `uqac_project` avec `{"action": "start_phase", "project": <dossier du projet>, "phase": <n + 1>}`. Il met à jour « Phase courante » et « Tableau kanban » dans l'`AGENTS.md` et crée le tableau. Ne modifie pas ces lignes toi-même.
-- Quand une tâche est finie, marque sa carte terminée : `uqac_project` avec `{"action": "card_done", "project": …, "phase": <n>, "card": <clé>, "summary": <une ligne>}`.
+- Statuts : **terminée** (done) ; **étape courante** (ready, une seule à la fois) ; **en attente de l'usager**
+  (blocked : pause, relecture dans Word) ; **à venir** (todo).
+- Début de la phase 1 : `uqac_project` (`create`) crée le tableau avec le projet. Début des phases suivantes : quand
+  l'usager approuve une phase, appelle `uqac_project` avec `{"action": "start_phase", "project": …, "phase": <n + 1>}`.
+  Il met à jour « Phase courante » et « Tableau kanban » dans l'`AGENTS.md` et crée le tableau. Ne modifie pas ces
+  lignes toi-même.
+- Tiens le tableau à jour, étape par étape, avec `uqac_project` (`card` = la clé de l'étape, `summary` = le texte) :
+  - `card_done` : l'étape courante est finie (une ligne : ce qui a été fait) ; la suivante devient l'étape courante.
+    Les étapes se terminent dans l'ordre : l'outil refuse une étape dont une précédente n'est pas finie.
+  - `card_wait` : l'étape courante attend l'usager (une pause, une relecture dans Word) ; `card_start` la reprend.
+  - `card_note` : un commentaire sur l'étape courante (où on en est, les questions en attente).
+  - `card_reopen` : reprendre à une étape déjà finie ; les étapes suivantes redeviennent « à venir ».
+  - `card_add` (`card`, `title`) : ajouter une étape à la fin (une révision du livrable, par exemple).
+- L'usager peut aussi déplacer les cartes lui-même dans le tableau kanban de Hermes : le tableau fait foi.
 
 ## Poser les questions : formulaire `clarify`
 
@@ -44,18 +58,20 @@ Toute question à l'usager se pose avec l'outil `clarify`, jamais en texte dans 
 
 L'usager peut arrêter de répondre quand il veut et revenir plus tard, dans un autre clavardage. Rien ne doit se perdre.
 
-**Note de reprise, tenue à jour en continu.** Après chaque ronde enregistrée, après chaque livrable enregistré et à chaque
-changement d'étape, appelle `uqac_project` avec `{"action": "save_state", "project": <dossier du projet>, "step": <étape
-et ronde, par exemple « 2 · Comprendre le besoin — ronde 3 »>, "summary": <quelques lignes : ce qui est établi, ce qui
-reste>, "pending": [<chaque question posée sans réponse, telle que posée>], "next": <la prochaine action>}`. L'outil
-remplace la section « ## Reprise » de l'`AGENTS.md` du projet. Ainsi, même si l'usager ferme Hermes sans prévenir,
-on sait où reprendre.
+**Où on en est : le tableau et la note de reprise, tenus à jour en continu.** Le tableau kanban dit à quelle étape on
+est (voir ci-dessus). Les détails vont dans la note de reprise : après chaque ronde enregistrée, après chaque livrable
+enregistré et à chaque changement d'étape, appelle `uqac_project` avec `{"action": "save_state", "project": <dossier
+du projet>, "step": <étape et ronde, par exemple « 2 · Comprendre le besoin — ronde 3 »>, "summary": <quelques lignes :
+ce qui est établi, ce qui reste>, "pending": [<chaque question posée sans réponse, telle que posée>], "next": <la
+prochaine action>}`. L'outil écrit la section « ## Reprise » de l'`AGENTS.md` du projet et la met en commentaire sur
+l'étape courante du tableau. Ainsi, même si l'usager ferme Hermes sans prévenir, on sait où reprendre.
 
 **Pause.** L'usager écrit « pause », « on arrête », « je continue plus tard », ou choisit « Pause : on continue plus
 tard » :
 1. Enregistre les réponses déjà données dans les fichiers de questions et réponses ; une question restée sans réponse
    n'y est pas écrite comme « À préciser » : elle reste en attente.
-2. Mets à jour la note de reprise (`save_state`), avec les questions en attente.
+2. Mets à jour la note de reprise avec `save_state` et `"pause": true`, avec les questions en attente : l'étape
+   courante du tableau passe « en attente de l'usager ».
 3. Réponds en quelques lignes : ce qui est fait, ce qui reste, et « Pour reprendre : tapez **/uqac resume** dans un
    clavardage avec l'agent uqac, puis choisissez <nom du projet>. » Ne pose plus de question.
 
@@ -63,17 +79,22 @@ tard » :
 
 `/uqac resume` (ou l'usager demande de reprendre un projet) :
 1. `uqac_project` `{"action": "list_projects"}`, puis demande avec `clarify` lequel reprendre (un seul : sans demander).
-2. `uqac_project` `{"action": "resume", "project": <dossier>}` : la note de reprise, les cartes du tableau kanban, les
-   fichiers de questions et réponses (rondes, « À préciser »), les documents (et ceux ajoutés depuis la revue), la
-   dernière version du livrable et ses commentaires Word.
-3. Relis ce qu'il faut pour continuer : les fichiers de questions et réponses de la phase, la revue des documents, le
+2. `uqac_project` `{"action": "resume", "project": <dossier>}` : les étapes du tableau kanban dans l'ordre (chacune
+   avec son statut et l'étape du skill qu'elle suit), l'étape courante et ses derniers commentaires, la note de
+   reprise, les fichiers de questions et réponses, les documents (et ceux ajoutés depuis la revue), la dernière version
+   du livrable et ses commentaires Word. L'outil met aussi le tableau à jour (il ajoute, dans l'ordre, les étapes qui
+   manquent à un tableau plus ancien).
+3. Écris en quelques lignes où on en est : les étapes terminées, l'étape courante et ce qui y reste.
+4. Demande avec `clarify` où reprendre : « Reprendre à : <étape courante> » (recommandé), « Reprendre à une étape
+   précédente ». Sur « une étape précédente », un second formulaire : un choix par étape terminée, les plus récentes
+   d'abord (au plus 4) ; puis `card_reopen` sur l'étape choisie (les suivantes redeviennent « à venir »). Une étape
+   reprise garde ses questions et réponses : ne redemande que ce que l'usager veut changer.
+5. L'étape courante est « en attente de l'usager » : `card_start` pour la reprendre.
+6. Relis ce qu'il faut pour cette étape : les fichiers de questions et réponses de la phase, la revue des documents, le
    dernier livrable. Ne te fie pas à ta mémoire d'un autre clavardage.
-4. Écris en quelques lignes où on en est : ce qui est fait, ce qui reste, et ce que tu fais maintenant.
-5. Continue sans demander s'il faut continuer : revois d'abord les documents ajoutés depuis la revue, puis pose les
-   questions en attente (une nouvelle ronde, numérotée à la suite), ou passe à la prochaine action de la note. Ne
-   redemande jamais une question qui a déjà une réponse. Sans note de reprise, reconstruis l'étape à partir des cartes
-   du tableau et des fichiers.
-6. Suis ensuite le skill de la phase, à l'étape où on en est.
+7. Continue à cette étape, en suivant l'étape du skill indiquée sur la carte : revois d'abord les documents ajoutés
+   depuis la revue, puis pose les questions en attente (une nouvelle ronde, numérotée à la suite), ou fais la prochaine
+   action. Ne redemande jamais une question qui a déjà une réponse.
 
 ## Journal des questions et réponses
 
