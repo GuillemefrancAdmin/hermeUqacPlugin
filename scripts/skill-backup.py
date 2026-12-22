@@ -69,10 +69,15 @@ def env_value(name: str) -> str:
     return os.environ.get(name, "").strip()
 
 
+class NotReady(Exception):
+    """No way to sign in on this computer (no key, no GitHub CLI signed in): the copy is optional, so it stays
+    quiet and tries again next time."""
+
+
 def find_gh() -> str:
     found = shutil.which("gh") or next((p for p in GH_PLACES if Path(p).is_file()), "")
     if not found:
-        raise BackupError("ni clé ni GitHub CLI : installez GitHub CLI (https://cli.github.com), puis lancez « gh auth login ».")
+        raise NotReady("ni clé ni GitHub CLI")
     return found
 
 
@@ -101,7 +106,7 @@ def login(gh: str) -> str:
     proc = run([gh, "api", "user", "--jq", ".login"], check=False)
     name = proc.stdout.strip()
     if proc.returncode != 0 or not name:
-        raise BackupError("GitHub CLI n'est pas connecté : lancez « gh auth login ».")
+        raise NotReady("GitHub CLI n'est pas connecté")
     return name
 
 
@@ -217,6 +222,8 @@ def main() -> int:
         work = checkout(access)
         mirror(work, user)
         result = push(access, work, user)
+    except NotReady:
+        return 0  # optional: no line in the cron output; /uqac init does not offer it without GitHub CLI
     except (BackupError, OSError, subprocess.SubprocessError) as exc:
         print(f"✗ La copie des skills de {AGENT} vers {REPO} a échoué : {exc}")
         return 1

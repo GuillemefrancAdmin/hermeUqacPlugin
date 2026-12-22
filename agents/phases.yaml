@@ -31,12 +31,12 @@
 2-dossier-opportunite:
   name: Dossier d'opportunité
   cards:
-    - {key: faisabilite, title: "Analyser la faisabilité et l'alignement stratégique", who: agent}
-    - {key: valider-analyse, title: "Valider l'analyse", who: usager}
-    - {key: options, title: "Proposer les options de solution", who: agent}
-    - {key: evaluer-options, title: "Évaluer les options", who: usager}
-    - {key: redaction, title: "Rédiger le dossier d'opportunité", who: agent}
-    - {key: approbation, title: "Valider la recommandation de poursuite", who: usager}
+    - {key: faisabilite, title: "Analyser la faisabilité et l'alignement stratégique", who: agent, step: "1. Analyser (relire la phase 1, nouveaux documents, analyse)"}
+    - {key: valider-analyse, title: "Valider l'analyse", who: usager, step: "2. Valider l'analyse — thèmes 1-Contexte, 2-Besoins, 3-Portee"}
+    - {key: options, title: "Proposer les options de solution", who: agent, step: "3. Proposer les options (initiatives comparables, scénarios)"}
+    - {key: evaluer-options, title: "Évaluer les options", who: usager, step: "4. Évaluer les options et chiffrer — thèmes 4 à 6"}
+    - {key: redaction, title: "Rédiger le dossier d'opportunité", who: agent, step: "5. Rédiger (write_dossier)"}
+    - {key: approbation, title: "Valider la recommandation de poursuite", who: usager, step: "6. Faire relire et approuver"}
 
 3-dossier-affaires:
   name: Dossier d'affaires

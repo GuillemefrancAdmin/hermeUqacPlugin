@@ -85,17 +85,63 @@ def _plugin_data_dir() -> Path:
     return d
 
 
+def _project_dbs() -> list[Path]:
+    """The projects.db of every agent of this Hermes: the uqac agent first (/uqac newProject registers the
+    project in the agent the chat runs in), then the others, then the default agent."""
+    try:
+        from hermes_constants import get_default_hermes_root
+        root = Path(get_default_hermes_root())
+    except Exception:
+        root = _hermes_home()
+    profiles = sorted((d for d in (root / "profiles").glob("*") if d.is_dir() and not d.name.startswith(".")),
+                      key=lambda d: (d.name != "uqac", d.name)) if (root / "profiles").is_dir() else []
+    return [d / "projects.db" for d in profiles if (d / "projects.db").is_file()] + [root / "projects.db"]
+
+
 def _get_project(project_id: str) -> dict[str, Any] | None:
     from hermes_cli import projects_db as pdb
-    with pdb.connect_closing() as conn:
-        proj = pdb.get_project(conn, project_id)
-        return proj.to_dict() if proj else None
+    for db in _project_dbs():
+        try:
+            with pdb.connect_closing(db_path=db) as conn:
+                proj = pdb.get_project(conn, project_id)
+                if proj:
+                    return proj.to_dict()
+        except Exception as exc:
+            log.warning("uqac: could not read %s: %s", db, exc)
+    return None
 
 
 def _list_projects() -> list[dict[str, Any]]:
+    """Every agent's projects, once per folder (the first agent that has it wins)."""
     from hermes_cli import projects_db as pdb
-    with pdb.connect_closing() as conn:
-        return [p.to_dict() for p in pdb.list_projects(conn, include_archived=True)]
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for db in _project_dbs():
+        try:
+            with pdb.connect_closing(db_path=db) as conn:
+                projects = [p.to_dict() for p in pdb.list_projects(conn, include_archived=True)]
+        except Exception as exc:
+            log.warning("uqac: could not read %s: %s", db, exc)
+            continue
+        for proj in projects:
+            key = os.path.normcase(os.path.normpath(str(proj.get("primary_path") or proj.get("id"))))
+            if key not in seen:
+                seen.add(key)
+                out.append(proj)
+    return out
+
+
+def _known_folder(folder: str) -> bool:
+    """Whether any agent of this Hermes has a project with this folder."""
+    from hermes_cli import projects_db as pdb
+    for db in _project_dbs():
+        try:
+            with pdb.connect_closing(db_path=db) as conn:
+                if pdb.find_by_primary_path(conn, folder, include_archived=True):
+                    return True
+        except Exception:
+            continue
+    return False
 
 
 # --- A UQAC project missing from Hermes's projects comes back ----------------------------------------
@@ -146,11 +192,12 @@ def _recover_projects() -> list[str]:
         return []
     added = []
     try:
-        with pdb.connect_closing() as conn:
+        # Back into the uqac agent's projects (where /uqac newProject puts them), never a copy in another agent.
+        with pdb.connect_closing(db_path=_project_dbs()[0]) as conn:
             for folder in sorted(_board_project_folders()):
                 root = Path(folder)
                 agents_md = root / "AGENTS.md"
-                if not agents_md.is_file() or pdb.find_by_primary_path(conn, folder, include_archived=True):
+                if not agents_md.is_file() or _known_folder(folder):
                     continue
                 text = agents_md.read_text(encoding="utf-8", errors="replace")
                 if not re.search(r"Type\s*:\s*UQAC", text):
@@ -455,7 +502,50 @@ def get_phases(project_id: str):
             "planned_cards": [c["title"] for c in ua._phase_cards(number)],
             "resume": state if number == current and state else None,
         })
-    return {"project": {"id": proj.get("id"), "name": name, "folder": str(root)}, "current": current, "phases": phases}
+    fiche, dossier = _latest_fiche(root), _latest_dossier(root)
+    return {"project": {"id": proj.get("id"), "name": name, "folder": str(root),
+                        "fiche": fiche.name if fiche else None, "dossier": dossier.name if dossier else None},
+            "current": current, "phases": phases}
+
+
+def _latest_fiche(root: Path, phase: int = 1, prefix: str = "FI") -> Path | None:
+    """The fiche d'initiative of the highest version (FI_<date>_<titre>_V<n>.docx), or None."""
+    folder = root / _uqac_agent().PHASE_FOLDERS[phase - 1]
+    found = [(int(m.group(1)), f) for f in folder.glob(f"{prefix}_*_V*.docx")
+             if not f.name.startswith("~$") and (m := re.search(r"_V(\d+)\.docx$", f.name, re.I))]
+    return max(found, key=lambda t: (t[0], t[1].stat().st_mtime))[1] if found else None
+
+
+def _latest_dossier(root: Path) -> Path | None:
+    """The dossier d'opportunité of the highest version (DO_<date>_<titre>_V<n>.docx), or None."""
+    return _latest_fiche(root, 2, "DO")
+
+
+@router.post("/workspace/{project_id}/open")
+def open_in_windows(project_id: str, body: dict = Body(...)):
+    """Open the project's folder (Explorer), or its latest fiche or dossier d'opportunité (Word), on this
+    computer. Only those three."""
+    root, error = _uqac_project_root(project_id)
+    if error:
+        return error
+    what = str(body.get("what") or "")
+    target = {"folder": lambda: root, "fiche": lambda: _latest_fiche(root),
+              "dossier": lambda: _latest_dossier(root)}.get(what, lambda: None)()
+    if target is None:
+        missing = {"fiche": "Aucune fiche d'initiative dans ce projet.",
+                   "dossier": "Aucun dossier d'opportunité dans ce projet."}
+        return JSONResponse({"error": {"code": "not_found", "message": missing.get(what, "Choix inconnu.")}},
+                            status_code=404)
+    try:
+        if hasattr(os, "startfile"):
+            os.startfile(str(target))  # noqa: S606 — a path inside the project, chosen above
+        else:
+            import subprocess
+            subprocess.Popen(["open" if os.uname().sysname == "Darwin" else "xdg-open", str(target)])
+    except OSError as exc:
+        return JSONResponse({"error": {"code": "open_failed", "message": f"Impossible d'ouvrir {target.name} : {exc}"}},
+                            status_code=500)
+    return {"ok": True, "opened": str(target)}
 
 
 def _uqac_project_root(project_id: str) -> tuple[Path | None, JSONResponse | None]:

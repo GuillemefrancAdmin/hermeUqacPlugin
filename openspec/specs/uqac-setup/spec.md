@@ -14,21 +14,34 @@ Installing or updating agents and plugins SHALL happen only through `/uqac init`
 
 ### Requirement: Pending items in a fixed order
 `/uqac init` SHALL compute the pending items in a fixed order:
-1. Each bundled agent that is not installed, is out of date, or is linked to another source.
+1. Each bundled agent that is not installed, is out of date, or is linked to another source. Approving the `uqac` agent also sets up its morning reminder.
 2. Each required plugin that is missing or disabled in at least one existing Hermes agent, including the default agent.
 3. Each required toolset that is off in at least one existing Hermes agent.
-4. Each skill backup (`skill_backup` in `agents/requirements.yaml`) that is not set up, or out of date, in its agent.
+4. The setting `kanban-default-assignee` when `kanban.default_assignee` is filled in any agent: with it, Hermes's kanban dispatcher would run the current step of every UQAC project on its own. Approving it empties the setting (`hermes -p <agent> config set kanban.default_assignee ""`).
+5. The morning reminder `uqac-morning-reminder-uqac`, only when the `uqac` agent is installed and current but its reminder job is missing or out of date (no job, another schedule, another prompt, a `--no-agent` job, or a script that differs from `scripts/morning-reminder.py`).
+6. Each skill backup (`skill_backup` in `agents/requirements.yaml`) that is not set up, or out of date, in its agent. The skill backup is optional: without the shared key and without the GitHub CLI signed in (`gh auth token`), it is not offered, and the backup script prints nothing and exits 0 when it cannot sign in.
 
 The required plugins are the plugins listed for each bundled agent in `agents/requirements.yaml`. The UQAC plugin is never a question: it is on by default (see below).
 
 #### Scenario: Fresh machine
 - **WHEN** no UQAC agent is installed and none of the required plugins is present
-- **THEN** the items are the `uqac` agent followed by `memory-wiki`, `sourcebook` and the `kanban` toolset (the standard Hermes kanban tools, turned on in every agent with `hermes tools enable kanban`), then the `uqac` skill backup: 5 questions in all
+- **THEN** the items are the `uqac` agent followed by `memory-wiki`, `sourcebook` and the `kanban` toolset (the standard Hermes kanban tools, turned on in every agent with `hermes tools enable kanban`), then the `uqac` skill backup when the GitHub CLI is signed in: 5 questions in all (4 without it). The morning reminder is not a question: approving the agent sets it up
 
 #### Scenario: Plugins of an agent not installed yet
 - **WHEN** a bundled agent is not installed yet
 - **THEN** each plugin it needs is listed as missing in that agent "(once installed)"
 - **AND** the UQAC plugin is not listed
+
+### Requirement: Morning reminder of the projects that wait
+Installing or updating the `uqac` agent, or approving the reminder item, SHALL copy `scripts/morning-reminder.py` to the agent's `scripts/uqac-morning-reminder.py` and create one Hermes cron job `uqac-morning-reminder` in that agent, every weekday at 8:00 (`0 8 * * 1-5`), delivered to the agent's Inbox, with catch-up on. The script SHALL read the kanban boards read-only and list the blocked cards of UQAC projects (folder with « Type : UQAC » in its `AGENTS.md`): project, phase, card title, days waiting, last comment, and how to continue (`/uqac resume <dossier>`). When no card waits, it SHALL print the wake gate `{"wakeAgent": false}` so that Hermes skips the agent: no model call and no message.
+
+#### Scenario: A project waits
+- **WHEN** a UQAC project has a card « En attente de vous » at 8:00 on a weekday
+- **THEN** the uqac agent's Inbox gets one message listing it, with « Pour continuer : UQAC Projets → Reprendre, ou /uqac resume <dossier> »
+
+#### Scenario: Nothing waits
+- **WHEN** no UQAC card is blocked
+- **THEN** the agent is not run and nothing is delivered
 
 ### Requirement: Daily copy of the agent's skills to GitHub
 When the user approves the skill backup item, `/uqac init` SHALL write `scripts/uqac-skill-backup.py` into the agent's home and create a Hermes cron job `uqac-skill-backup` in that agent (`--no-agent`, on the schedule of `agents/requirements.yaml`), then run the copy once and show its result. Each run copies the agent's `skills/` folder (without Hermes's dot files) into `<folder>/<agent>/` of the shared repository, commits and pushes only when something changed, and prints nothing then.

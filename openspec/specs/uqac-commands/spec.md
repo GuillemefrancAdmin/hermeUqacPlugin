@@ -6,7 +6,7 @@ Give the user one entry point, `/uqac`, for everything the UQAC plugin does: ins
 ## Requirements
 
 ### Requirement: Single chat command
-The plugin SHALL register one chat command, `/uqac`, with the subcommands `init`, `update`, `newProject`, `resume`, `status` and `help`. Every reply the user reads SHALL be in French and every error line SHALL say what to do next; the answers of the agent-facing `uqac_project` tool MAY stay in English. French aliases SHALL be accepted: `nouveau` / `nouveauprojet` (newProject), `maj` (update), `etat` / `état` (status), `aide` (help). It SHALL NOT register any other chat command, such as a separate setup command.
+The plugin SHALL register one chat command, `/uqac`, with the subcommands `init`, `update`, `newProject`, `resume`, `status` and `help`. Every reply the user reads SHALL be in French and every error line SHALL say what to do next; the answers of the agent-facing `uqac_project` tool MAY stay in English. `/uqac resume <dossier>` SHALL resume that UQAC project directly (a folder that is not a UQAC project is refused with what to do). French aliases SHALL be accepted: `nouveau` / `nouveauprojet` (newProject), `maj` (update), `etat` / `état` (status), `aide` (help). It SHALL NOT register any other chat command, such as a separate setup command.
 
 #### Scenario: Unknown or missing subcommand
 - **WHEN** the user types `/uqac` with no subcommand, with `help`, or with an unknown word

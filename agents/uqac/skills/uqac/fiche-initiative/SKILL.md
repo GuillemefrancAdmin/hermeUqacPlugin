@@ -306,10 +306,12 @@ l'outil `uqac_project`, qui remplit le gabarit.
    une source réelle. Un fait de ta mémoire est marqué [non vérifié]. Ce qui reste inconnu : « À préciser ».
    Un texte de plusieurs paragraphes : sépare-les par un saut de ligne. **benefices** et **parties_prenantes** sont
    des listes, un élément par bénéfice ou par service.
-4. **historique** : pour une fiche existante, garde ses lignes et ajoute la tienne ; pour une idée, une seule
-   ligne : `{"version": "V<n>", "acteur": "agent uqac", "action": "Rédaction de la version V<n> par l'agent uqac",
-   "date": <JJ/MM/AAAA>}`. Chaque ligne a sa colonne **version** : celle de la fiche produite par cette action ;
-   une ligne reprise du système de la STI sans version garde une version vide (« — » dans la fiche).
+4. **historique** : pour une fiche existante, garde ses lignes et ajoute la tienne à la fin ; pour une idée, une
+   seule ligne : `{"version": "V<n>", "acteur": "agent uqac", "action": "Rédaction de la version V<n> par l'agent
+   uqac", "date": <JJ/MM/AAAA>}`. Chaque ligne a sa colonne **version** : celle de la fiche produite par cette
+   action. Une fiche reprise du système de la STI est la **V1** : ses lignes, sans version, deviennent « V1 » et ta
+   première version est la **V2** (fichier `_V2.docx`). `write_fiche` numérote lui-même : il met la bonne version
+   dans ta ligne (colonne et texte) et l'ajoute si elle manque ; annonce la version qu'il répond.
 5. **obligation_legale** : « Non », ou « Oui — <loi ou règlement> ».
 
 ## 4. Enregistrer (document Word)

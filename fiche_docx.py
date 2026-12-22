@@ -356,7 +356,8 @@ def fill(fields: dict[str, Any], out: Path, template: Path = TEMPLATE) -> Path:
 # --- Reading a fiche the user commented in Word ---------------------------------------------------
 
 _TOKEN = re.compile(r"<(/?)w:(delText|t|commentRangeStart|commentRangeEnd|tab|br|pStyle|p|tc|tr|ins|del)\b([^>]*)>")
-_HEADINGS = {"Title": "# ", "Heading1": "## ", "Heading2": "### ", "Titre": "# ", "Titre1": "## ", "Titre2": "### "}
+_HEADINGS = {"Title": "# ", "Heading1": "## ", "Heading2": "### ", "Heading3": "#### ", "Titre": "# ", "Titre1": "## ",
+             "Titre2": "### ", "Titre3": "#### "}
 
 
 def _attr(attrs: str, name: str) -> str:

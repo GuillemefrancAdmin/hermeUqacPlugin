@@ -10,6 +10,11 @@
  * Data: GET /projects and GET /workspace/{id}/phases (dashboard/plugin_api.py).
  * « Supprimer » (each project): GET /workspace/{id}/delete-plan, then POST /workspace/{id}/delete removes the project's
  * kanban boards, its entry in each agent's projects, the chats about it only, and its folder.
+ * « Nouveau projet » / « Reprendre »: open a chat with the uqac agent (host.newChat) and send /uqac newProject or
+ * /uqac resume <dossier> in it (host.composer.submit); when the app cannot, the command is copied to the clipboard.
+ * « Ouvrir la fiche » / « Ouvrir le dossier d'opportunité » / « Ouvrir le dossier »: POST /workspace/{id}/open
+ *   (Word, Explorer, on this computer).
+ * « À faire maintenant » (each project): the current card of the current phase, and the agent's next action.
  *
  * Plain ESM, uncompiled — uses jsx()/jsxs() from react/jsx-runtime.
  */
@@ -44,6 +49,44 @@ async function backendFetch(path, options = {}) {
   const res = await pluginCtx.rest(path, { timeoutMs: 12000, ...options })
   if (res?.error) throw new Error(res.error.message || String(res.error))
   return res
+}
+
+// Open a chat with the uqac agent and send a /uqac command in it, as if typed. Falls back to the clipboard.
+async function sendToUqacChat(text) {
+  try {
+    if (typeof host.newChat === 'function' && typeof host.composer?.submit === 'function') {
+      await host.newChat('uqac')
+      // The uqac agent's backend connects after the draft shows: a prompt sent before that is refused
+      // (« Submission destination changed »). Wait until the chat is the uqac agent's, connected, for 1 s.
+      const ready = () => host.state?.profile?.get?.() === 'uqac' && host.state?.gateway?.get?.() === 'open'
+      let steady = 0
+      for (let i = 0; i < 60 && steady < 4; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 250))
+        steady = ready() ? steady + 1 : 0
+      }
+      for (let i = 0; i < 20; i++) {  // the fresh draft's composer mounts a moment after newChat resolves
+        if (host.composer.submit('new', text)) return true
+        await new Promise((resolve) => setTimeout(resolve, 250))
+      }
+    }
+  } catch (e) {
+    console.warn('[uqac] could not start the chat', e)
+  }
+  try {
+    await navigator.clipboard.writeText(text)
+    host.notify?.({ kind: 'info', title: 'Commande copiée', message: `${text} — collez-la dans une conversation avec l\u2019agent uqac.` })
+  } catch {
+    host.notify?.({ kind: 'warning', message: `Tapez ${text} dans une conversation avec l\u2019agent uqac.` })
+  }
+  return false
+}
+
+async function openInWindows(project, what) {
+  try {
+    await backendFetch(`/workspace/${encodeURIComponent(project.id)}/open`, { method: 'POST', body: { what } })
+  } catch (e) {
+    host.notify?.({ kind: 'error', message: String(e?.message || e) })
+  }
 }
 
 const STATUS_LABEL = { done: 'Terminée', current: 'En cours', upcoming: 'À venir' }
@@ -198,13 +241,83 @@ function ResumeSection({ phase }) {
       ),
       jsx('div', {
         className: 'text-[11px] text-(--ui-text-tertiary)',
-        children: 'Pour continuer : tapez /uqac resume dans un clavardage avec l\u2019agent uqac.'
+        children: 'Pour continuer : bouton « Reprendre » en haut, ou /uqac resume dans une conversation avec l\u2019agent uqac.'
       })
     ]
   })
 }
 
 const PHASE_SECTIONS = [StatusSection, ResumeSection, CardsSection]
+
+// ---------------------------------------------------------------------------
+// « À faire maintenant » : the current step of the project, with its buttons
+// ---------------------------------------------------------------------------
+
+export function nextAction(data) {
+  const phase = (data?.phases || []).find((p) => p.number === data.current) || null
+  const cards = phase?.cards || []
+  const card = cards.find((c) => c.status === 'blocked') || cards.find((c) => c.current) ||
+    cards.find((c) => c.status === 'ready') || null
+  return {
+    phase,
+    card,
+    waiting: card?.status === 'blocked',
+    next: phase?.resume?.next || '',
+    note: card ? (card.comments || []).slice(-1)[0] || '' : ''
+  }
+}
+
+function NextActionBanner({ data }) {
+  const project = data.project
+  const { phase, card, waiting, next, note } = nextAction(data)
+  const title = card ? card.title : phase && !phase.board_exists ? 'La phase n\u2019a pas encore commencé' : 'Rien en cours'
+  return jsxs('section', {
+    className: `mx-5 mt-3 flex flex-col gap-2 rounded-lg border p-3 ${waiting ? 'border-[#f87171]' : 'border-(--ui-stroke-secondary)'}`,
+    children: [
+      jsxs('div', {
+        className: 'flex flex-wrap items-center gap-2',
+        children: [
+          jsx('span', { className: 'text-xs font-semibold uppercase tracking-wide text-(--ui-text-tertiary)', children: 'À faire maintenant' }),
+          waiting && jsx(Badge, { variant: 'outline', className: 'border-[#f87171] text-[10px] text-[#f87171]', children: 'En attente de vous' }),
+          phase && jsx('span', { className: 'text-[11px] text-(--ui-text-tertiary)', children: `Phase ${phase.number} · ${phase.name}` })
+        ]
+      }),
+      jsx('div', { className: 'text-sm font-semibold', children: title }),
+      (next || note) && jsx('div', { className: 'line-clamp-3 whitespace-pre-line text-xs text-(--ui-text-secondary)', children: next || note }),
+      jsxs('div', {
+        className: 'flex flex-wrap gap-2 pt-1',
+        children: [
+          jsx(Button, {
+            size: 'sm',
+            onClick: () => sendToUqacChat(`/uqac resume ${project.folder}`),
+            children: 'Reprendre'
+          }),
+          project.fiche && jsx(Button, {
+            size: 'sm',
+            variant: 'outline',
+            title: project.fiche,
+            onClick: () => openInWindows(project, 'fiche'),
+            children: 'Ouvrir la fiche'
+          }),
+          project.dossier && jsx(Button, {
+            size: 'sm',
+            variant: 'outline',
+            title: project.dossier,
+            onClick: () => openInWindows(project, 'dossier'),
+            children: "Ouvrir le dossier d'opportunité"
+          }),
+          jsx(Button, {
+            size: 'sm',
+            variant: 'outline',
+            title: project.folder,
+            onClick: () => openInWindows(project, 'folder'),
+            children: 'Ouvrir le dossier'
+          })
+        ]
+      })
+    ]
+  })
+}
 
 // ---------------------------------------------------------------------------
 // « Supprimer » : delete a project everywhere in this Hermes
@@ -338,6 +451,7 @@ function ProjectPhases({ project, onDeleted }) {
           })
         }), jsx(DeleteProjectButton, { project: { ...project, name: data.project?.name || project.name }, onDeleted })]
       }),
+      jsx(NextActionBanner, { data }),
       jsx(ScrollArea, {
         className: 'min-h-0 flex-1',
         children: jsx('div', {
@@ -367,6 +481,12 @@ function UqacPage() {
         className: 'flex shrink-0 flex-wrap items-center gap-2 border-b border-(--ui-stroke-secondary) px-5 py-3',
         children: [
           jsx('h2', { className: 'mr-2 text-base font-semibold', children: 'UQAC Projets' }),
+          jsx(Button, {
+            size: 'sm',
+            variant: 'outline',
+            onClick: () => sendToUqacChat('/uqac newProject'),
+            children: '+ Nouveau projet'
+          }),
           ...projects.map((p) =>
             jsx(Button, {
               key: p.id,
@@ -386,7 +506,7 @@ function UqacPage() {
           : !project
             ? jsx(EmptyState, {
                 title: 'Aucun projet UQAC',
-                description: 'Tapez /uqac newProject dans une conversation avec l\u2019agent uqac.'
+                description: 'Bouton « + Nouveau projet » en haut, ou /uqac newProject dans une conversation avec l\u2019agent uqac.'
               })
             : jsx(ProjectPhases, {
                 key: project.id,

@@ -59,16 +59,28 @@ USAGE = (
 )
 
 # The kinds of /uqac init items, as the user reads them.
-_KIND = {"agent": "agent", "plugin": "plugin", "toolset": "outils", "backup": "copie"}
+_KIND = {"agent": "agent", "plugin": "plugin", "toolset": "outils", "setting": "réglage", "reminder": "rappel",
+         "backup": "copie"}
 # Plugin states (_plugin_states), as the user reads them.
 _STATE = {"enabled": "activé", "disabled": "désactivé", "missing": "absent"}
 
 
 # --- Small helpers --------------------------------------------------------------------------------
 
-def _read_yaml(path: Path) -> dict[str, Any]:
+def _yaml():
+    """PyYAML when it is there, else Hermes's own YAML module: Hermes 1.0.8 and later run on a Python with
+    ruamel.yaml (through hermes_yaml) and no PyYAML. Both offer safe_load and safe_dump."""
     try:
         import yaml
+        return yaml
+    except ImportError:
+        import hermes_yaml
+        return hermes_yaml
+
+
+def _read_yaml(path: Path) -> dict[str, Any]:
+    try:
+        yaml = _yaml()
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
         return data if isinstance(data, dict) else {}
     except Exception:
@@ -76,7 +88,7 @@ def _read_yaml(path: Path) -> dict[str, Any]:
 
 
 def _write_yaml(path: Path, data: dict[str, Any]) -> None:
-    import yaml
+    yaml = _yaml()
     tmp = path.with_suffix(".yaml.tmp")
     tmp.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")
     os.replace(tmp, path)
@@ -106,6 +118,14 @@ def _run_hermes(args: list[str], timeout: int) -> tuple[int, str]:
     cmd = [sys.executable, "-m", "hermes_cli.main", *args]
     env = dict(os.environ)
     env.pop("HERMES_HOME", None)  # let -p / the profile commands pick the home, not the calling agent
+    root = _root_home()
+    try:
+        from hermes_constants import _get_platform_default_hermes_home
+        default = Path(_get_platform_default_hermes_home())
+    except Exception:
+        default = root
+    if _norm(root) != _norm(default):  # a Hermes in another folder (a test copy): stay in it
+        env["HERMES_HOME"] = str(root)
     env["PYTHONIOENCODING"] = "utf-8"
     try:
         proc = subprocess.run(
@@ -535,11 +555,39 @@ def _backup_todo(agent: Agent) -> str | None:
 
 def _schedule_label(expr: str) -> str:
     """« chaque jour à 18:00 » for a daily cron expression, else the expression itself."""
-    m = re.fullmatch(r"(\d{1,2}) (\d{1,2}) \* \* \*", expr.strip())
-    return f"chaque jour à {int(m.group(2))}:{int(m.group(1)):02d}" if m else f"« {expr} »"
+    m = re.fullmatch(r"(\d{1,2}) (\d{1,2}) \* \* (\*|1-5)", expr.strip())
+    if not m:
+        return f"« {expr} »"
+    days = "chaque jour de semaine" if m.group(3) == "1-5" else "chaque jour"
+    return f"{days} à {int(m.group(2))}:{int(m.group(1)):02d}"
+
+
+_GH_PLACES = [r"C:\Program Files\GitHub CLI\gh.exe", r"C:\Program Files (x86)\GitHub CLI\gh.exe",
+              "/usr/local/bin/gh", "/opt/homebrew/bin/gh", "/usr/bin/gh"]
+_GH_READY: tuple[float, bool] | None = None
+
+
+def _gh_ready() -> bool:
+    """GitHub CLI is installed and signed in (`gh auth token`, local, no network). Kept a minute."""
+    global _GH_READY
+    if _GH_READY is not None and time.time() - _GH_READY[0] < 60:
+        return _GH_READY[1]
+    gh = shutil.which("gh") or next((p for p in _GH_PLACES if Path(p).is_file()), "")
+    try:
+        ready = bool(gh) and subprocess.run(
+            [gh, "auth", "token"], capture_output=True, timeout=15, stdin=subprocess.DEVNULL,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        ready = False
+    _GH_READY = (time.time(), ready)
+    return ready
 
 
 def _backup_agents() -> list[Agent]:
+    """The bundled agents with a skill backup that can work here: with the shared key, or GitHub CLI signed
+    in. Without either, the backup is optional and not offered (nothing would be sent)."""
+    if not _shipped_key() and not _gh_ready():
+        return []
     return [a for a in bundled_agents() if a.skill_backup()]
 
 
@@ -580,6 +628,69 @@ def _backup_first_copy(agent: Agent) -> str:
     except (OSError, subprocess.SubprocessError) as exc:
         first = f"✗ la première copie n'a pas pu s'exécuter : {exc}"
     return first
+
+
+# --- Morning reminder: the UQAC projects that wait for the user -------------------------------------------
+# A Hermes cron job of the uqac agent runs scripts/morning-reminder.py on weekday mornings. Hermes's Inbox files
+# only agent runs, so: with no project waiting, the script prints the wake gate {"wakeAgent": false} and Hermes
+# skips the agent (no model call, nothing delivered); else the agent copies the reminder (one line per project
+# with a card « En attente de vous ») as its answer, which Hermes files in the uqac agent's Inbox.
+
+REMINDER_JOB = "uqac-morning-reminder"
+REMINDER_SCRIPT = REMINDER_JOB + ".py"
+REMINDER_SOURCE = Path(__file__).resolve().parent / "scripts" / "morning-reminder.py"
+REMINDER_SCHEDULE = "0 8 * * 1-5"  # weekdays, 8:00
+REMINDER_PROMPT = ("Rappel du matin des projets UQAC. Réponds uniquement par le texte du rappel fourni par le "
+                   "script, tel quel, sans rien ajouter, sans le commenter et sans appeler d'outil.")
+
+
+def _jobs_named(home: Path, name: str) -> list[dict[str, Any]]:
+    try:
+        jobs = json.loads((home / "cron" / "jobs.json").read_text(encoding="utf-8")).get("jobs") or []
+    except (OSError, ValueError, AttributeError):
+        return []
+    return [j for j in jobs if isinstance(j, dict) and j.get("name") == name]
+
+
+def _reminder_agents() -> list[Agent]:
+    return [a for a in bundled_agents() if a.name == "uqac"]
+
+
+def _reminder_todo(agent: Agent) -> str | None:
+    what = (f"{_schedule_label(REMINDER_SCHEDULE)}, liste dans la Boîte de réception (Inbox) de l'agent uqac les "
+            "projets UQAC qui attendent votre réponse (une tâche planifiée Hermes ; un court appel au modèle "
+            "seulement les matins où un projet attend, rien sinon)")
+    if not agent.installed:
+        return f"{what} — une fois l'agent installé"
+    jobs = _jobs_named(agent.home, REMINDER_JOB)
+    if not jobs:
+        return what
+    script = agent.home / "scripts" / REMINDER_SCRIPT
+    expr = ((jobs[0].get("schedule") or {}).get("expr") or "") if isinstance(jobs[0].get("schedule"), dict) else ""
+    current = script.is_file() and script.read_text(encoding="utf-8") == REMINDER_SOURCE.read_text(encoding="utf-8")
+    if len(jobs) > 1 or expr != REMINDER_SCHEDULE or not current or jobs[0].get("no_agent") \
+            or jobs[0].get("prompt") != REMINDER_PROMPT:
+        return f"pas à jour : le met à jour — {what}"
+    return None
+
+
+def _install_reminder(agent: Agent) -> str:
+    if not agent.installed:
+        return f"✗ {agent.label} : rappel du matin — installez d'abord l'agent (/uqac init)."
+    _step(f"Mise en place du rappel du matin dans {agent.label}…")
+    script = agent.home / "scripts" / REMINDER_SCRIPT
+    script.parent.mkdir(parents=True, exist_ok=True)
+    script.write_text(REMINDER_SOURCE.read_text(encoding="utf-8"), encoding="utf-8")
+    for job in _jobs_named(agent.home, REMINDER_JOB):
+        _run_hermes(["-p", agent.name, "cron", "remove", str(job.get("id"))], CONFIG_TIMEOUT_S)
+    code, out = _run_hermes(["-p", agent.name, "cron", "add", REMINDER_SCHEDULE, REMINDER_PROMPT,
+                             "--name", REMINDER_JOB, "--script", REMINDER_SCRIPT, "--deliver", "inbox",
+                             "--no-wrap-response", "--catch-up", "on"], CONFIG_TIMEOUT_S)
+    if code != 0 or not _jobs_named(agent.home, REMINDER_JOB):
+        return (f"✗ {agent.label} : rappel du matin — la tâche planifiée n'a pas pu être créée (code {code}) :\n"
+                f"{_tail(out, 6)}\n   Réessayez /uqac init.")
+    return (f"✓ {agent.label} : rappel du matin — activé, {_schedule_label(REMINDER_SCHEDULE)}, dans la Boîte de "
+            "réception (Inbox).")
 
 
 def _folder_needed() -> list[Agent]:
@@ -675,7 +786,10 @@ def _agent_todo(agent: Agent) -> str | None:
         skills = ", ".join(i.rsplit("/", 1)[-1] for i in agent.required_skills())
         return (f"installe l'agent {agent.label} (version {bundled_version}) avec le plugin UQAC"
                 + (f", le skill {skills}" if skills else "")
-                + f", le modèle, le fournisseur et la clé de cet agent, dans la section « {SECTION_NAME} »")
+                + f", le modèle, le fournisseur et la clé de cet agent, dans la section « {SECTION_NAME} »"
+                + (f" ; et son rappel du matin ({_schedule_label(REMINDER_SCHEDULE)}, dans sa Boîte de réception, "
+                   "seulement quand un projet attend votre réponse)"
+                   if agent.name in [a.name for a in _reminder_agents()] else ""))
     bundled_version = str(_read_yaml(agent.source / "distribution.yaml").get("version") or "")
     recorded = str(_read_yaml(agent.home / "distribution.yaml").get("source") or "").strip()
     try:
@@ -741,6 +855,9 @@ def _install_agent(agent: Agent) -> str:
                      else f"✗ {agent.label} : {PLUGIN_NAME} — échec (code {code}) :\n{_tail(out, 6)}")
     note = _allow_replies(agent.name, agent.home)
     lines.extend(_install_skills(agent))
+    # Its morning reminder comes with the agent, so a fresh setup stays one form of at most 5 questions.
+    if agent.name in [a.name for a in _reminder_agents()] and _reminder_todo(agent):
+        lines.append(_install_reminder(agent))
     return "\n".join([*lines, *([note] if note else [])])
 
 
@@ -953,9 +1070,51 @@ def _menu_items() -> list[tuple[str, str, str | None]]:
         what = ("les outils kanban standard de Hermes (tableaux, cartes)" if toolset == "kanban"
                 else f"les outils Hermes « {toolset} »")
         items.append(("toolset", toolset, f"désactivé dans {', '.join(off)} : active {what}" if off else None))
+    items.append(("setting", ASSIGNEE_ITEM, _assignee_todo()))
+    for agent in _reminder_agents():
+        # Approving the agent sets up its reminder too: a separate item only when the agent is current.
+        if agent.installed and not _agent_todo(agent):
+            items.append(("reminder", f"{REMINDER_JOB}-{agent.name}", _reminder_todo(agent)))
     for agent in _backup_agents():
         items.append(("backup", f"skill-backup-{agent.name}", _backup_todo(agent)))
     return items
+
+
+# --- kanban.default_assignee: with it, Hermes's dispatcher runs every unassigned « ready » card --------------
+# The UQAC cards have no assignee on purpose: the current step waits for the user, it is not a job for an agent.
+
+ASSIGNEE_ITEM = "kanban-default-assignee"
+
+
+def _assignee_set() -> list[tuple[HermesAgent, str]]:
+    found = []
+    for agent in existing_agents():
+        kanban = _read_yaml(agent.home / "config.yaml").get("kanban")
+        value = str(kanban.get("default_assignee") or "").strip() if isinstance(kanban, dict) else ""
+        if value:
+            found.append((agent, value))
+    return found
+
+
+def _assignee_todo() -> str | None:
+    found = _assignee_set()
+    if not found:
+        return None
+    where = ", ".join(f"{a.name} (« {v} »)" for a, v in found)
+    return (f"kanban.default_assignee est rempli dans {where} : Hermes lancerait tout seul l'étape courante de "
+            "chaque projet UQAC ; le vide")
+
+
+def _clear_assignee() -> str:
+    lines = []
+    for agent, value in _assignee_set():
+        _step(f"Vidage de kanban.default_assignee dans {agent.label}…")
+        code, out = _run_hermes(["-p", agent.name, "config", "set", "kanban.default_assignee", ""], CONFIG_TIMEOUT_S)
+        lines.append(f"✓ {agent.label} : kanban.default_assignee vidé (était « {value} »)"
+                     if code == 0 and agent not in [a for a, _v in _assignee_set()]
+                     else f"✗ {agent.label} : kanban.default_assignee non vidé (code {code}) :\n{_tail(out, 4)}\n"
+                          "   Réessayez /uqac init.")
+    return "\n".join(lines) or "kanban.default_assignee est déjà vide dans tous les agents."
 
 
 def _status_lines(items: list[tuple[str, str, str | None]]) -> list[str]:
@@ -971,6 +1130,10 @@ def _status_lines(items: list[tuple[str, str, str | None]]) -> list[str]:
             settings = agent.skill_backup() or {}
             lines.append(f"  {number}. ✓ {_KIND[kind]} {name} — activée, {_schedule_label(settings.get('schedule') or '')}, "
                          f"vers {settings.get('repo')}")
+        elif kind == "setting":
+            lines.append(f"  {number}. ✓ {_KIND[kind]} {name} — vide dans tous les agents")
+        elif kind == "reminder":
+            lines.append(f"  {number}. ✓ {_KIND[kind]} {name} — activé, {_schedule_label(REMINDER_SCHEDULE)}")
         else:
             lines.append(f"  {number}. ✓ {_KIND[kind]} {name} — activé dans tous les agents")
     return lines
@@ -1016,6 +1179,10 @@ def _approve(kind: str, name: str) -> str:
         result = _install_agent(next(a for a in bundled_agents() if a.name == name))
     elif kind == "toolset":
         result = _enable_toolset(name)
+    elif kind == "setting":
+        result = _clear_assignee()
+    elif kind == "reminder":
+        result = _install_reminder(next(a for a in _reminder_agents() if f"{REMINDER_JOB}-{a.name}" == name))
     elif kind == "backup":
         result = _install_backup(next(a for a in _backup_agents() if f"skill-backup-{a.name}" == name))
     else:
@@ -1029,6 +1196,8 @@ def _approve_all() -> list[str]:
     done = [_approve(k, n) for k, n, todo in _menu_items() if todo and k == "agent"]
     done += [_approve(k, n) for k, n, todo in _menu_items() if todo and k == "plugin"]
     done += [_approve(k, n) for k, n, todo in _menu_items() if todo and k == "toolset"]
+    done += [_approve(k, n) for k, n, todo in _menu_items() if todo and k == "setting"]
+    done += [_approve(k, n) for k, n, todo in _menu_items() if todo and k == "reminder"]
     done += [_approve(k, n) for k, n, todo in _menu_items() if todo and k == "backup"]
     return done
 
@@ -1133,7 +1302,7 @@ def setup_tool(args: dict | None = None, **_: Any) -> str:
     if not wanted:
         return "Nothing to install: no item was approved."
     results = []
-    for phase in ("agent", "plugin", "toolset", "backup"):  # agents first, so their plugins and toolsets go into them too
+    for phase in ("agent", "plugin", "toolset", "setting", "reminder", "backup"):  # agents first, so their plugins and toolsets go into them too
         for kind, name, _t in _menu_items():
             if kind == phase and name in wanted:
                 current = next((t for k, n, t in _menu_items() if n == name), None)
@@ -1238,8 +1407,9 @@ def init(args: str = "", session_key: str = "", ctx=None) -> str:
     done = []
     for index in sorted(chosen):  # numbers are in a safe order: agents before plugins
         kind, name, _todo = items[index]
-        current = _menu_items()[index]  # re-read: an earlier approval may have changed it
-        done.append(_approve(kind, name) if current[2] else f"✓ {_KIND[kind]} {name} — rien à faire")
+        # Re-read by name: an earlier approval may have changed it (an agent sets up its reminder too).
+        current = next((todo for _k, n, todo in _menu_items() if n == name), None)
+        done.append(_approve(kind, name) if current else f"✓ {_KIND[kind]} {name} — rien à faire")
     return _finish(done, session_key)
 
 
@@ -1249,7 +1419,7 @@ def _interactive_init() -> None:
     if done:
         print(done + "\n")
     print(_menu_text(_menu_items()))
-    for phase in ("agent", "plugin"):  # plugins are asked after the agents exist
+    for phase in ("agent", "plugin", "toolset", "setting", "reminder", "backup"):  # agents first: the rest needs them
         for number, (kind, name, todo) in enumerate(_menu_items(), 1):
             if kind != phase or not todo:
                 continue
@@ -1919,6 +2089,36 @@ def _title_slug(title: str) -> str:
     return "-".join(kept[:5]) or "Fiche"
 
 
+def _is_agent_row(row: Any, actor: str = "acteur") -> bool:
+    return isinstance(row, dict) and "agent" in str(row.get(actor) or "").lower()
+
+
+def _number_version(fiche: dict, last_file: int, actor: str = "acteur", text: str = "action") -> tuple[int, dict]:
+    """The version this write produces, and the fiche with its history numbered to match.
+
+    The version follows the last one written to the project (a file) and the last one in the history. A fiche
+    taken from the STI system has rows without a version: that fiche is V1, so its rows get « V1 » and the
+    first version written by the agent is V2. The agent's row for this write (the last row, whose actor is
+    the agent) gets this version, in its version column and in its text; it is added when missing."""
+    rows = [dict(r) for r in (fiche.get("historique") or []) if isinstance(r, dict)]
+    own = rows.pop() if rows and _is_agent_row(rows[-1], actor) else None
+    previous = [int(m.group(1)) for r in rows if (m := re.fullmatch(r"\s*V(\d+)\s*", str(r.get("version") or ""), re.I))]
+    unnumbered = [r for r in rows if not str(r.get("version") or "").strip() or str(r.get("version")).strip() in ("—", "-")]
+    if unnumbered and not previous and not last_file:
+        for r in unnumbered:  # the rows of the original STI fiche
+            r["version"] = "V1"
+        previous = [1]
+    version = max([last_file, *previous]) + 1
+    tag = f"V{version}"
+    today = f"{datetime.now():%d/%m/%Y}"
+    if own is None:
+        own = {actor: "agent uqac", text: f"Rédaction de la version {tag} par l'agent uqac", "date": today}
+    own["version"] = tag
+    own[text] = re.sub(r"\bV\d+\b", tag, str(own.get(text) or "")) or f"Rédaction de la version {tag}"
+    own["date"] = own.get("date") or today
+    return version, {**fiche, "historique": [*rows, own]}
+
+
 def write_fiche(root: Path, fiche: Any, short_title: str = "") -> str:
     """Fill the Word template of the fiche d'initiative and save it as the next version in 1-fiche-initiative/."""
     from . import fiche_docx
@@ -1934,7 +2134,7 @@ def write_fiche(root: Path, fiche: Any, short_title: str = "") -> str:
     folder = root / PHASE_FOLDERS[0]
     versions = [int(m.group(1)) for f in folder.glob("FI_*_V*.*")
                 if (m := re.search(r"_V(\d+)\.(?:docx|md)$", f.name, re.I))]
-    version = max(versions, default=0) + 1
+    version, fiche = _number_version(fiche, max(versions, default=0))
     name = f"FI_{datetime.now():%Y%m%d}_{_title_slug(short_title or str(fiche.get('titre') or ''))}_V{version}.docx"
     try:
         out = fiche_docx.fill(fiche, folder / name)
@@ -1942,6 +2142,35 @@ def write_fiche(root: Path, fiche: Any, short_title: str = "") -> str:
         return f"✗ Could not write the Word fiche: {exc}"
     return (f"✓ Fiche d'initiative V{version} saved (Word): {out}\nLink: [{out.name}]({out.as_uri()})"
             + (f"\n⚠ Ignored fields (not in the template): {', '.join(unknown)}." if unknown else ""))
+
+
+def write_dossier(root: Path, dossier: Any, short_title: str = "") -> str:
+    """Fill the Word template of the dossier d'opportunité and save it as the next version in
+    2-dossier-opportunite/, with the totals of its tables computed here."""
+    from . import dossier_docx
+    if isinstance(dossier, str):
+        try:
+            dossier = json.loads(dossier)
+        except ValueError:
+            dossier = None
+    if not isinstance(dossier, dict) or not dossier:
+        return "✗ « dossier » must be an object with the fields of the dossier: " + ", ".join(dossier_docx.FIELDS) + "."
+    unknown = sorted(set(dossier) - set(dossier_docx.FIELDS))
+    folder = root / PHASE_FOLDERS[1]
+    versions = [int(m.group(1)) for f in folder.glob("DO_*_V*.docx") if (m := re.search(r"_V(\d+)\.docx$", f.name, re.I))]
+    version, dossier = _number_version(dossier, max(versions, default=0), actor="contributeur", text="description")
+    dossier = {**dossier, "version": f"V{version}", "statut": dossier.get("statut") or "Brouillon",
+               "date": dossier.get("date") or f"{datetime.now():%d/%m/%Y}"}
+    name = f"DO_{datetime.now():%Y%m%d}_{_title_slug(short_title or str(dossier.get('titre') or ''))}_V{version}.docx"
+    try:
+        out = dossier_docx.fill(dossier, folder / name)
+    except (OSError, KeyError, ValueError) as exc:
+        return f"✗ Could not write the Word dossier: {exc}"
+    notes = dossier_docx.check(dossier)
+    return (f"✓ Dossier d'opportunité V{version} saved (Word): {out}\nLink: [{out.name}]({out.as_uri()})"
+            + (f"\n⚠ Ignored fields (not in the template): {', '.join(unknown)}." if unknown else "")
+            + ("\n⚠ À revoir selon le guide du SCT (tell the user, or fix and write again):\n"
+               + "\n".join(f"- {n}" for n in notes) if notes else ""))
 
 
 RESUME_HEADING = "## Reprise"
@@ -2109,7 +2338,7 @@ def project_state(root: Path) -> str:
         text = f.read_text(encoding="utf-8", errors="replace")
         rounds = re.findall(r"(?m)^## Ronde (\d+)", text)
         open_count = len(re.findall(r"(?m)^- Réponse : À préciser", text))
-        if "Revue-documents" in f.name:
+        if "Revue-documents" in f.name or "_DO_Analyse" in f.name:
             revue_time = f.stat().st_mtime
             m = re.search(r"(?m)^Documents revus\s*:\s*(.+)$", text)
             lines.append(f"- {f.name} — revue des documents ({m.group(1).strip() if m else 'nombre inconnu'})")
@@ -2125,9 +2354,9 @@ def project_state(root: Path) -> str:
     lines += ["", f"## Documents de référence ({folder.name}/{USER_FILES}/)",
               f"- {len(refs)} document(s)" + (" ; pas encore de revue écrite" if refs and not revue_time else "")]
     lines += [f"- Ajouté après la revue, à revoir : {f.relative_to(folder / USER_FILES)}" for f in newer]
-    if phase == 1:
-        fiche = _latest_fiche(root)
-        lines += ["", "## Fiche d'initiative (Word)"]
+    if phase in (1, 2):
+        fiche = _latest_fiche(root) if phase == 1 else _latest_dossier(root)
+        lines += ["", "## Fiche d'initiative (Word)" if phase == 1 else "## Dossier d'opportunité (Word)"]
         if fiche is None:
             lines.append("Pas encore rédigée.")
         else:
@@ -2171,12 +2400,21 @@ def _latest_fiche(root: Path) -> Path | None:
     return max(found)[1] if found else None
 
 
-def read_fiche(root: Path, path: str = "") -> str:
-    """The fiche as the user left it in Word: its text, their comments and their tracked changes."""
+def _latest_dossier(root: Path) -> Path | None:
+    found = [(int(m.group(1)), f) for f in (root / PHASE_FOLDERS[1]).glob("DO_*_V*.docx")
+             if (m := re.search(r"_V(\d+)\.docx$", f.name, re.I))]
+    return max(found)[1] if found else None
+
+
+def read_fiche(root: Path, path: str = "", phase: int = 1) -> str:
+    """The fiche (phase 1) or the dossier d'opportunité (phase 2) as the user left it in Word: its text,
+    their comments and their tracked changes."""
     from . import fiche_docx
-    target = Path(path.strip().strip('"')) if path.strip() else _latest_fiche(root)
+    latest = _latest_dossier if phase == 2 else _latest_fiche
+    target = Path(path.strip().strip('"')) if path.strip() else latest(root)
     if target is None or not target.is_file():
-        return f"✗ No Word fiche found{f' at {target}' if target else ' in 1-fiche-initiative/'}."
+        where = f"{PHASE_FOLDERS[1]}/" if phase == 2 else f"{PHASE_FOLDERS[0]}/"
+        return f"✗ No Word document found{f' at {target}' if target else ' in ' + where}."
     note = ""
     if (target.parent / ("~$" + target.name[2:])).exists():
         note = ("⚠ The document is open in Word: changes not saved yet are not in this report. Ask the user to "
@@ -2277,18 +2515,20 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
     if action in ("pick_folder", "pick_file") and not args.get("project"):
         return pick_path(action[5:], str(args.get("title") or ""), str(args.get("start") or ""))
     if action not in ("pick_folder", "pick_file", "save_file", "start_phase", "card_done", "write_fiche",
-                      "open_file", "read_fiche", "list_references", "save_state",
+                      "write_dossier", "read_dossier", "open_file", "read_fiche", "list_references", "save_state",
                       "resume", "list_projects", "card_wait", "card_start", "card_note", "card_reopen",
                       "card_add"):
         return ("Unknown action. Use « create », « pick_folder », « pick_file », « save_file », « start_phase », "
-                "« card_done », « write_fiche », « open_file », « read_fiche », « list_references », « save_state », "
+                "« card_done », « write_fiche », « write_dossier », « open_file », « read_fiche », « read_dossier », "
+                "« list_references », « save_state », "
                 "« resume », « list_projects », « card_wait », « card_start », « card_note », « card_reopen » or « card_add ».")
     root = _uqac_root(str(args.get("project") or ""))
     if root is None:
         return "✗ « project » must be the full path of a UQAC project folder (its AGENTS.md has « Type : UQAC »)."
     try:
         phase = int(args.get("phase") or (1 if action in ("pick_folder", "pick_file", "save_file", "write_fiche",
-                                                          "open_file", "read_fiche", "list_references") else 0))
+                                                          "open_file", "read_fiche", "list_references") else
+                                2 if action in ("write_dossier", "read_dossier") else 0))
         if action in ("save_state", "resume", "card_wait", "card_start", "card_note", "card_reopen", "card_add",
                       "card_done") and not args.get("phase"):
             phase = _current_phase_of(root)
@@ -2314,6 +2554,10 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
         return list_references(root, phase)
     if action == "read_fiche":
         return read_fiche(root, str(args.get("path") or ""))
+    if action == "read_dossier":
+        return read_fiche(root, str(args.get("path") or ""), phase=2)
+    if action == "write_dossier":
+        return write_dossier(root, args.get("dossier"), str(args.get("short_title") or ""))
     if action == "open_file":
         return open_file(root, str(args.get("path") or ""))
     if action == "write_fiche":
@@ -2339,7 +2583,11 @@ PROJECT_TOOL_SCHEMA = {
                     "project to the next phase (AGENTS.md) and create that phase's kanban board. action « card_done »: "
                     "move a card of a phase's board to Done when its task is finished. action « write_fiche »: write the "
                     "fiche d'initiative as a Microsoft Word document (.docx) from the UQAC Word template, saved as the "
-                    "next version FI_<AAAAMMJJ>_<Titre-court>_V<n>.docx in 1-fiche-initiative/ (never overwrites). action « open_file »: "
+                    "next version FI_<AAAAMMJJ>_<Titre-court>_V<n>.docx in 1-fiche-initiative/ (never overwrites). action "
+                    "« write_dossier » (phase 2): write the dossier d'opportunité (SCT « DO allégé ») as a Word document, "
+                    "next version DO_<AAAAMMJJ>_<Titre-court>_V<n>.docx in 2-dossier-opportunite/; the tool computes every "
+                    "total and percentage of its tables and reports what does not follow the SCT guide. action "
+                    "« read_dossier »: like read_fiche, for the dossier d'opportunité. action « open_file »: "
                     "open a document of the project (« path ») in its default app on the user's computer, e.g. the "
                     "fiche in Word, when the user asks to see it. action « read_fiche »: read the Word fiche the user "
                     "reviewed (« path », default: the latest version): its current text, the user's Word comments with "
@@ -2358,7 +2606,7 @@ PROJECT_TOOL_SCHEMA = {
     "parameters": {
         "type": "object",
         "properties": {
-            "action": {"type": "string", "enum": ["create", "pick_folder", "pick_file", "save_file", "start_phase", "card_done", "write_fiche", "open_file", "read_fiche", "list_references", "save_state", "resume", "list_projects",
+            "action": {"type": "string", "enum": ["create", "pick_folder", "pick_file", "save_file", "start_phase", "card_done", "write_fiche", "write_dossier", "open_file", "read_fiche", "read_dossier", "list_references", "save_state", "resume", "list_projects",
                                                    "card_wait", "card_start", "card_note", "card_reopen", "card_add"]},
             "path": {"type": "string", "description": "save_file: full path of the file or folder the user attached. open_file: full path of the project's document to open. read_fiche: the .docx to read (default: the latest version)."},
             "title": {"type": "string", "description": "pick_folder, pick_file: the question shown in the dialog's title bar. card_add: the new step's title."},
@@ -2373,7 +2621,7 @@ PROJECT_TOOL_SCHEMA = {
             "pause": {"type": "boolean", "description": "save_state: true when the user pauses: the current step waits for the user."},
             "pending": {"type": "array", "items": {"type": "string"}, "description": "save_state: the questions asked but not answered yet, as asked."},
             "next": {"type": "string", "description": "save_state: the next action when the user comes back."},
-            "short_title": {"type": "string", "description": "write_fiche: 2 to 4 words for the file name, e.g. « Evaluation VMware » (default: from titre)."},
+            "short_title": {"type": "string", "description": "write_fiche, write_dossier: 2 to 4 words for the file name, e.g. « Evaluation VMware » (default: from titre)."},
             "fiche": {
                 "type": "object",
                 "description": ("write_fiche: the fields of the fiche, in French. A text with line breaks gives one "
@@ -2395,8 +2643,52 @@ PROJECT_TOOL_SCHEMA = {
                     "actif_informationnel": {"type": "string", "description": "Oui · Non · Partiellement"},
                     "obligation_legale": {"type": "string", "description": "Non, or « Oui — <loi ou règlement> »."},
                     "historique": {"type": "array", "items": {"type": "object", "properties": {
-                        "version": {"type": "string", "description": "V1, V2… ; empty for rows of the STI system"},
+                        "version": {"type": "string", "description": "V1, V2… ; empty for rows of the STI system (write_fiche numbers them V1 and the agent's last row with the version it writes)"},
                         "acteur": {"type": "string"}, "action": {"type": "string"}, "date": {"type": "string"}}}},
+                },
+            },
+            "dossier": {
+                "type": "object",
+                "description": ("write_dossier: the fields of the dossier d'opportunité, in French (see the skill "
+                                "dossier-opportunite and templates/dossier-opportunite.md). Texts: line breaks give "
+                                "paragraphs, lists give bullets; a field left out is « À préciser ». Amounts in k$, "
+                                "efforts in jours-personnes: give the parts only, the tool computes the totals."),
+                "properties": {
+                    **{k: {"type": "string"} for k in ("titre", "code_projet", "date", "statut", "approuve_par",
+                                                       "approuve_le", "contexte", "donnees", "criteres_note",
+                                                       "problematique", "besoins", "approche", "situation_souhaitee",
+                                                       "contexte_technologique", "dependances", "scenarios_note",
+                                                       "debut_planification", "reserves_justification",
+                                                       "capitalisation")},
+                    **{k: {"type": "array", "items": {"type": "string"}} for k in ("portee_inclus", "portee_exclus",
+                                                                                   "benefices")},
+                    "historique": {"type": "array", "items": {"type": "object", "properties": {
+                        "version": {"type": "string"}, "description": {"type": "string"}, "date": {"type": "string"},
+                        "contributeur": {"type": "string", "description": "« agent uqac » for your row: the tool numbers it"}}}},
+                    "criteres": {"type": "object", "description": "Each: « Oui — <justification> » or « Non ».",
+                                 "properties": {"loi": {"type": "string"}, "benefices": {"type": "string"},
+                                                "desuetude": {"type": "string"}}},
+                    "clientele": {"type": "array", "items": {"type": "object", "properties": {
+                        "categorie": {"type": "string"}, "precisions": {"type": "string"}}}},
+                    "initiatives": {"type": "array", "items": {"type": "object", "properties": {
+                        "nom": {"type": "string"}, "description": {"type": "string"}, "cout": {"type": "string"},
+                        "duree": {"type": "string"}}}},
+                    "scenarios": {"type": "array", "items": {"type": "object", "properties": {
+                        "nom": {"type": "string"}, "description": {"type": "string"},
+                        "retenu": {"type": "string", "description": "« Oui », « Oui (référence) » or « Non — <raison> »"}}}},
+                    "duree_planification_mois": {"type": "number"},
+                    "duree_execution_mois": {"type": "array", "items": {"type": "number"}, "description": "[min, max]"},
+                    "budget_execution_k": {"type": "array", "items": {"type": "number"}, "description": "[min, max] in k$"},
+                    "jalons": {"type": "array", "items": {"type": "object", "properties": {
+                        "description": {"type": "string"}, "debut": {"type": "string"}, "fin": {"type": "string"}}},
+                        "description": "2 to 4 strategic milestones of the planning phase"},
+                    "efforts": {"type": "object", "description": ("Keys mise_en_oeuvre, gestion_projet, "
+                                "gestion_risques; each {internes, externes} in jours-personnes.")},
+                    "budget": {"type": "object", "description": ("Keys mise_en_oeuvre, gestion_projet, gestion_risques, "
+                               "aleas, imprevus; each {remuneration, ressources_externes, impartition, acquisition} in k$.")},
+                    "repartition": {"type": "object", "description": ("{annees: [up to 4 labels like « 2027-2028 »], "
+                                    "contributeurs: [{nom, investissements: [k$ per year], depenses: [k$ per year]}]}; "
+                                    "its total must equal the budget's grand total.")},
                 },
             },
         },
@@ -2405,8 +2697,17 @@ PROJECT_TOOL_SCHEMA = {
 }
 
 
-def resume_project(ctx, session_key: str) -> str:
-    """Continue a project in the calling chat (a bundled agent's): the agent asks which, then reads its state."""
+def _resume_prompt_for(root: Path) -> str:
+    return (f"/uqac resume — Reprendre le projet UQAC « {_project_name(root)} », dossier {root}. Appelle "
+            f"`uqac_project` avec {{\"action\": \"resume\", \"project\": {json.dumps(str(root))}}} (s'il n'est pas dans ta "
+            "liste d'outils, appelle-le par `tool_call`) et suis la section « Reprendre un projet » de tes "
+            "instructions : le tableau kanban de la phase dit à quelle étape reprendre ; demande-moi si on reprend à "
+            "l'étape courante ou à une étape précédente.")
+
+
+def resume_project(ctx, session_key: str, folder: str = "") -> str:
+    """Continue a project in the calling chat (a bundled agent's): the agent asks which, then reads its state.
+    With a folder (the UQAC Projets page's « Reprendre »), that project directly."""
     here = _current_home().resolve()
     if not any(a.installed and a.home.resolve() == here for a in bundled_agents()):
         return "Tapez /uqac resume dans une conversation avec l'agent uqac (Agents → uqac)."
@@ -2414,12 +2715,19 @@ def resume_project(ctx, session_key: str) -> str:
     if inject is None:
         return "/uqac resume fonctionne dans une conversation avec l'agent uqac, pas dans un terminal."
     try:
-        accepted = inject(_RESUME_PROMPT, role="user", session_key=session_key or None)
+        root = _uqac_root(folder.strip().strip('"«» ')) if folder.strip() else None
+        if folder.strip() and root is None:
+            return (f"« {folder.strip()} » n'est pas un dossier de projet UQAC. Tapez /uqac resume sans dossier pour "
+                    "choisir dans la liste.")
+        accepted = inject(_resume_prompt_for(root) if root else _RESUME_PROMPT, role="user",
+                          session_key=session_key or None)
     except Exception as exc:
         return f"Impossible de reprendre un projet : {exc}"
     if not accepted:
         return ("Impossible de reprendre un projet dans cette conversation. Tapez /uqac init, approuvez ce qu'il "
                 "propose, puis redémarrez Hermes Desktop.")
+    if folder.strip():
+        return f"Reprendre « {_project_name(_uqac_root(folder.strip().strip(chr(34) + '«» ')))} » : l'agent relit où vous en étiez et continue."
     return "Reprendre un projet UQAC : l'agent vous demande lequel, puis continue là où vous vous êtes arrêté."
 
 
@@ -2449,7 +2757,7 @@ def run(raw_args: str, *, session_key: str = "", ctx=None) -> str:
     if action in ("newproject", "nouveau", "nouveauprojet"):
         return new_project(ctx, session_key)
     if action in ("resume", "reprendre", "continue"):
-        return resume_project(ctx, session_key)
+        return resume_project(ctx, session_key, rest)
     if action in ("update", "maj"):
         return update(ctx, session_key)
     if action == "update-agents":

@@ -18,6 +18,10 @@ Quand l'usager tape `/uqac newProject` :
 
 Chaque phase enregistre ses livrables dans son dossier du projet.
 
+## Dossier d'opportunité (phase 2)
+
+Quand la fiche d'initiative est approuvée et que l'usager lance la suite, ou quand un projet repris est en phase 2, charge le skill `dossier-opportunite` et suis-le : il relit toute la phase 1, demande les nouveaux documents, écrit l'analyse de faisabilité et d'alignement, la fait valider par des rondes `grill-me`, propose les scénarios de solution (dont le statu quo), fait chiffrer l'échéancier, le budget et la phase de planification, puis rédige le dossier en document Word (gabarit « Dossier d'opportunité allégé » du SCT) avec l'action `write_dossier` de `uqac_project`, dans `2-dossier-opportunite/`. L'outil calcule les totaux des tableaux.
+
 ## Tableau kanban de chaque phase : les étapes du processus
 
 Chaque phase a son tableau kanban, créé par le plugin au début de la phase : **une carte par étape du processus,
