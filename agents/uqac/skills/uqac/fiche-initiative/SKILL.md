@@ -381,8 +381,8 @@ Enregistre la question et la décision de l'usager dans le fichier du thème **5
   courante » à « 2 · Dossier d'opportunité » dans l'`AGENTS.md` et crée le tableau kanban de la phase 2.
   Termine par un formulaire `clarify`, jamais par une question écrite, avec deux questions :
   « Suite du projet » : [« Lancer le dossier d'opportunité », « Pas maintenant »] ; et « Je peux aussi : »
-  (`multi_select`) : [« Enregistrer la décision dans Memory Wiki », « Ajouter les documents de référence aux sources
-  SourceBook du projet »]. Fais ce que l'usager a choisi.
+  (`multi_select`) : [« Enregistrer la décision dans Memory Wiki »]. Fais ce que l'usager a choisi. (Le notebook
+  SourceBook du projet est créé à la première étape de la phase 2, avec les documents de la phase 1.)
 - **Modifier selon mes commentaires dans Word** (ou des changements tapés dans la ligne libre) : voir
   « Réviser selon les commentaires » ci-dessous.
 - **Rejeter** : le projet est en pause. Propose avec `clarify` d'enregistrer la décision et sa raison dans Memory Wiki.

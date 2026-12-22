@@ -505,7 +505,156 @@ def get_phases(project_id: str):
     fiche, dossier = _latest_fiche(root), _latest_dossier(root)
     return {"project": {"id": proj.get("id"), "name": name, "folder": str(root),
                         "fiche": fiche.name if fiche else None, "dossier": dossier.name if dossier else None},
-            "current": current, "phases": phases}
+            "current": current, "phases": phases, "summary": _summary(root, fiche, dossier)}
+
+
+# --- « Tableau de bord » : the project at a glance, from its Word documents and its folders ----------------
+
+_DOC_CACHE: dict[tuple[str, float], dict[str, Any]] = {}
+
+
+def _fiche_docx():
+    """The plugin's fiche_docx module (its reader also reads the dossier d'opportunité)."""
+    import importlib.util
+    import sys
+    name = "uqac_project_management_fiche_docx"
+    if name not in sys.modules:
+        spec = importlib.util.spec_from_file_location(name, Path(__file__).resolve().parent.parent / "fiche_docx.py")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        spec.loader.exec_module(module)
+    return sys.modules[name]
+
+
+def _doc_tables(path: Path) -> dict[str, Any]:
+    """A Word deliverable's tables, as rows of cells under their heading, and its count of comments.
+    Read again only when the file changes; {} when Word holds it or it cannot be read."""
+    try:
+        key = (str(path), path.stat().st_mtime)
+    except OSError:
+        return {}
+    if key in _DOC_CACHE:
+        return _DOC_CACHE[key]
+    try:
+        text = _fiche_docx().read(path)
+    except Exception as exc:  # Word holds it, or it is not a docx
+        log.debug("uqac: could not read %s: %s", path, exc)
+        return {}
+    rows: list[tuple[str, list[str]]] = []
+    heading, comments = "", 0
+    for line in text.splitlines():
+        if line.startswith("#"):
+            heading = line.lstrip("# ").strip()
+            m = re.match(r"Commentaires \((\d+)\)", heading)
+            if m:
+                comments = int(m.group(1))
+        elif line.startswith("|") and line.endswith("|"):
+            rows.append((heading, [c.strip() for c in line.strip("|").split(" | ")]))
+    if len(_DOC_CACHE) > 50:
+        _DOC_CACHE.clear()
+    _DOC_CACHE[key] = result = {"rows": rows, "comments": comments}
+    return result
+
+
+def _row_value(rows: list[tuple[str, list[str]]], label: str, index: int = 1) -> str:
+    """The value next to the first row whose label starts with `label`; "" when none."""
+    for _heading, cells in rows:
+        if cells and cells[0].lower().startswith(label.lower()) and len(cells) > index:
+            value = cells[index]
+            return "" if value in ("À préciser", "—") else value
+    return ""
+
+
+def _history(rows: list[tuple[str, list[str]]], document: str, columns: tuple[int, int, int, int]) -> list[dict]:
+    """The rows of the document's history table (version, actor, action, date), header left out."""
+    out = []
+    table = [cells for heading, cells in rows if heading.startswith("Historique")]
+    for cells in table[1:]:
+        if len(cells) >= 4:
+            v, a, t, d = (cells[i] for i in columns)
+            out.append({"document": document, "version": v, "actor": a, "action": t, "date": d})
+    return out
+
+
+def _deliverable(path: Path, phase: int, label: str, kind: str, comments: int, statut: str) -> dict:
+    m = re.search(r"_V(\d+)\.docx$", path.name, re.I)
+    versions = sorted(path.parent.glob(path.name.split("_")[0] + "_*_V*.docx"))
+    return {"phase": phase, "label": label, "kind": kind, "file": path.name,
+            "version": f"V{m.group(1)}" if m else "", "versions": len([v for v in versions if not v.name.startswith("~$")]),
+            "modified": time.strftime("%Y-%m-%d %H:%M", time.localtime(path.stat().st_mtime)),
+            "statut": statut, "comments": comments, "open_in_word": (path.parent / ("~$" + path.name[2:])).exists()}
+
+
+def _notebook(agents_md: str) -> dict[str, Any] | None:
+    """The project's SourceBook notebook (« Notebook SourceBook : nb_… (« titre ») » in AGENTS.md), with its count
+    of sources when its folder is found in this Hermes (any agent's SourceBook data); None when there is none."""
+    m = re.search(r"(?m)^Notebook SourceBook\s*:\s*(nb_[\w-]+)\s*(?:\(« (.+?) »\))?", agents_md)
+    if not m:
+        return None
+    out: dict[str, Any] = {"id": m.group(1), "title": m.group(2) or "", "sources": None}
+    try:
+        from hermes_constants import get_default_hermes_root
+        home = Path(get_default_hermes_root())
+        for base in [home, *sorted((home / "profiles").glob("*"))]:
+            sources = base / "plugin-data" / "sourcebook" / "notebooks" / m.group(1) / "sources"
+            if sources.is_dir():
+                out["sources"] = sum(1 for d in sources.iterdir() if d.is_dir())
+                break
+    except Exception:
+        pass
+    return out
+
+
+def _summary(root: Path, fiche: Path | None, dossier: Path | None) -> dict[str, Any]:
+    """What the « Tableau de bord » tab shows: who and what the project is (from the fiche), its deliverables
+    and their latest versions, the dossier's key figures, the history of the documents, and per phase how many
+    question rounds were saved and how many files the user gave."""
+    ua = _uqac_agent()
+    try:
+        agents_md = (root / "AGENTS.md").read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        agents_md = ""
+    created = (re.search(r"(?m)^Créé le\s*:\s*(.+)$", agents_md) or [None, ""])[1].strip()
+    notebook = _notebook(agents_md)
+    identity: dict[str, str] = {}
+    deliverables: list[dict] = []
+    history: list[dict] = []
+    figures: list[list[str]] = []
+    if fiche:
+        doc = _doc_tables(fiche)
+        rows = doc.get("rows", [])
+        identity = {"numero": _row_value(rows, "Numéro"), "titre": _row_value(rows, "Titre"),
+                    "promoteur": _row_value(rows, "Personne promotrice"),
+                    "service": _row_value(rows, "Service de la personne promotrice"),
+                    "mandataire": _row_value(rows, "Personne mandataire"), "initiateur": _row_value(rows, "Personne initiatrice")}
+        deliverables.append(_deliverable(fiche, 1, "Fiche d'initiative", "fiche", doc.get("comments", 0),
+                                         _row_value(rows, "Statut")))
+        history += _history(rows, "Fiche d'initiative", (0, 1, 2, 3))
+    if dossier:
+        doc = _doc_tables(dossier)
+        rows = doc.get("rows", [])
+        if not identity.get("titre"):
+            identity["titre"] = _row_value(rows, "Projet")
+        deliverables.append(_deliverable(dossier, 2, "Dossier d'opportunité", "dossier", doc.get("comments", 0),
+                                         _row_value(rows, "Statut")))
+        history += _history(rows, "Dossier d'opportunité", (0, 3, 1, 2))
+        for label, name in (("Durée globale du projet", "Durée globale"), ("Coût total prévu", "Coût total prévu"),
+                            ("Phase de planification (voir 4.3)", "Budget de la planification"),
+                            ("Code du projet", "Code du projet")):
+            value = _row_value(rows, label)
+            if value:
+                figures.append([name, value])
+    activity = []
+    for number, folder in enumerate(ua.PHASE_FOLDERS, 1):
+        base = root / folder
+        rounds = list((base / "userreference").glob("*Questions-Reponses*.md")) if base.is_dir() else []
+        given = [f for f in (base / "userfileinput").rglob("*") if f.is_file()] if (base / "userfileinput").is_dir() else []
+        notes = [f for f in (base / "userreference").glob("*.md") if f not in rounds] if base.is_dir() else []
+        if rounds or given or notes:
+            activity.append({"phase": number, "rounds": len(rounds), "files": len(given), "notes": len(notes),
+                             "themes": sorted(re.sub(r"^.*Questions-Reponses_", "", f.stem) for f in rounds)})
+    return {"created": created, "notebook": notebook, "identity": {k: v for k, v in identity.items() if v},
+            "deliverables": deliverables, "figures": figures, "history": history, "activity": activity}
 
 
 def _latest_fiche(root: Path, phase: int = 1, prefix: str = "FI") -> Path | None:
@@ -519,6 +668,80 @@ def _latest_fiche(root: Path, phase: int = 1, prefix: str = "FI") -> Path | None
 def _latest_dossier(root: Path) -> Path | None:
     """The dossier d'opportunité of the highest version (DO_<date>_<titre>_V<n>.docx), or None."""
     return _latest_fiche(root, 2, "DO")
+
+
+def _bring_to_front_later(target: Path) -> None:
+    """Windows keeps a window that a background process opens behind the one in use (here Hermes), so the
+    page's buttons seemed to do nothing. Wait for the new window — Word's title holds the file name, Explorer's
+    starts with the folder name — and bring it to the front. Gives up after 20 s; never raises."""
+    import threading
+
+    def run() -> None:
+        try:
+            import ctypes
+            from ctypes import wintypes
+            user32, kernel32 = ctypes.windll.user32, ctypes.windll.kernel32
+            folder = target.is_dir()
+            key = (target.name if folder else target.stem).lower()
+            proc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+            def find() -> int:
+                found: list[int] = []
+
+                def check(hwnd, _lparam):
+                    if not user32.IsWindowVisible(hwnd):
+                        return True
+                    title = ctypes.create_unicode_buffer(512)
+                    user32.GetWindowTextW(hwnd, title, 512)
+                    text = title.value.lower()
+                    if folder:
+                        cls = ctypes.create_unicode_buffer(64)
+                        user32.GetClassNameW(hwnd, cls, 64)
+                        hit = cls.value == "CabinetWClass" and (text == key or text.startswith(key + " - ")  # « lims - File Explorer »
+                                                             or str(target).lower() in text)
+                    else:
+                        hit = key in text
+                    if hit:
+                        found.append(hwnd)
+                        return False
+                    return True
+
+                user32.EnumWindows(proc(check), 0)
+                return found[0] if found else 0
+
+            hwnd = 0
+            for _ in range(80):  # Word can take several seconds to start
+                hwnd = find()
+                if hwnd:
+                    break
+                time.sleep(0.25)
+            if not hwnd:
+                return
+            if user32.IsIconic(hwnd):
+                user32.ShowWindow(hwnd, 9)  # SW_RESTORE
+            me = kernel32.GetCurrentThreadId()
+            for _ in range(4):  # Windows may refuse while the user is typing or clicking: try again shortly
+                # Share input with the window in use, so Windows lets this process hand the focus over.
+                fg_thread = user32.GetWindowThreadProcessId(user32.GetForegroundWindow(), None)
+                attached = bool(fg_thread) and fg_thread != me and user32.AttachThreadInput(me, fg_thread, True)
+                try:
+                    user32.BringWindowToTop(hwnd)
+                    user32.SetForegroundWindow(hwnd)
+                finally:
+                    if attached:
+                        user32.AttachThreadInput(me, fg_thread, False)
+                if user32.GetForegroundWindow() == hwnd:
+                    return
+                time.sleep(0.5)
+            if user32.GetForegroundWindow() != hwnd:  # at least put it above the others
+                flags = 0x0001 | 0x0002 | 0x0040  # SWP_NOSIZE | SWP_NOMOVE | SWP_SHOWWINDOW
+                user32.SetWindowPos(hwnd, -1, 0, 0, 0, 0, flags)  # HWND_TOPMOST
+                user32.SetWindowPos(hwnd, -2, 0, 0, 0, 0, flags)  # HWND_NOTOPMOST
+        except Exception as exc:  # only a convenience: the file is open either way
+            log.debug("uqac: could not bring %s to the front: %s", target, exc)
+
+    if os.name == "nt":
+        threading.Thread(target=run, name="uqac-bring-to-front", daemon=True).start()
 
 
 @router.post("/workspace/{project_id}/open")
@@ -539,6 +762,7 @@ def open_in_windows(project_id: str, body: dict = Body(...)):
     try:
         if hasattr(os, "startfile"):
             os.startfile(str(target))  # noqa: S606 — a path inside the project, chosen above
+            _bring_to_front_later(target)
         else:
             import subprocess
             subprocess.Popen(["open" if os.uname().sysname == "Darwin" else "xdg-open", str(target)])

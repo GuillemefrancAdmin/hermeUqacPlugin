@@ -1,7 +1,7 @@
 ---
 name: dossier-opportunite
-description: "Rédiger le dossier d'opportunité d'un projet UQAC (phase 2 du processus LGGRI, gabarit « Dossier d'opportunité allégé » du Secrétariat du Conseil du trésor), en document Word, à partir de la fiche d'initiative approuvée, d'une analyse de faisabilité et d'alignement, des options de solution et des rondes grill-me."
-version: 0.1.0
+description: "Rédiger le dossier d'opportunité d'un projet UQAC (phase 2 du processus LGGRI, gabarit « Dossier d'opportunité allégé » du Secrétariat du Conseil du trésor), en document Word : d'abord le notebook SourceBook du projet (documents du projet et recherche approfondie des meilleures solutions actuelles, la référence de tout le projet), puis la fiche d'initiative approuvée, une analyse de faisabilité et d'alignement, les options de solution et des rondes grill-me."
+version: 0.2.0
 author: "GuillemefrancAdmin"
 license: MIT
 platforms: [linux, macos, windows]
@@ -41,17 +41,76 @@ propose de terminer la phase 1.
 
 | Ordre | Clé | Étape | Terminée quand |
 |---|---|---|---|
-| 1 | `faisabilite` | 1. Analyser | L'analyse de faisabilité et d'alignement est écrite. |
-| 2 | `valider-analyse` | 2. Valider l'analyse | Chaque point de l'analyse a une réponse de l'usager ou est « À préciser ». |
-| 3 | `options` | 3. Proposer les options | Les initiatives comparables et les scénarios sont proposés. |
-| 4 | `evaluer-options` | 4. Évaluer les options et chiffrer | Scénarios retenus, échéancier, budget, jalons et efforts sont décidés. |
-| 5 | `redaction` | 5. Rédiger | Le dossier est enregistré en Word (`write_dossier`). |
-| 6 | `approbation` | 6. Faire relire et approuver | L'usager a choisi « Approuver » ou « Modifier ». |
+| 1 | `sourcebook` | 1. Constituer le SourceBook | Le notebook du projet existe, avec ses documents et la recherche, et l'état de l'art est écrit. |
+| 2 | `faisabilite` | 2. Analyser | L'analyse de faisabilité et d'alignement est écrite. |
+| 3 | `valider-analyse` | 3. Valider l'analyse | Chaque point de l'analyse a une réponse de l'usager ou est « À préciser ». |
+| 4 | `options` | 4. Proposer les options | Les initiatives comparables et les scénarios sont proposés. |
+| 5 | `evaluer-options` | 5. Évaluer les options et chiffrer | Scénarios retenus, échéancier, budget, jalons et efforts sont décidés. |
+| 6 | `redaction` | 6. Rédiger | Le dossier est enregistré en Word (`write_dossier`). |
+| 7 | `approbation` | 7. Faire relire et approuver | L'usager a choisi « Approuver » ou « Modifier ». |
 
 Pendant une relecture dans Word : `card_wait`, puis `card_start` au retour. Une révision ajoute ses cartes comme
 dans la fiche d'initiative (`revision-v<n+1>`, `approbation-v<n+1>`).
 
-## 1. Analyser la faisabilité et l'alignement (carte `faisabilite`)
+## 1. Constituer le SourceBook du projet (carte `sourcebook`)
+
+Le notebook SourceBook du projet est **la référence de tout le projet** : ses documents et l'état de l'art des
+solutions. Il se constitue au tout début de la phase 2, avant toute analyse et toute question.
+
+1. Appelle `uqac_project` avec `{"action": "create_sourcebook", "project": <dossier>}`. Il crée le notebook une
+   seule fois (« UQAC · <projet> », son id dans l'`AGENTS.md` : « Notebook SourceBook : nb_… ») et y ajoute les
+   documents du projet : la dernière fiche, les questions et réponses, les notes et les documents fournis de
+   chaque phase. Rappelé plus tard, il garde le notebook et n'ajoute que ce qui est nouveau. Si SourceBook n'est
+   pas chargé, l'outil le dit : transmets-le à l'usager (`/uqac init`) et continue à l'étape 2 sans notebook, en
+   notant « SourceBook à constituer » dans la note de reprise.
+2. Formule le **type de projet** en une phrase, à partir de la fiche : le domaine et le besoin, sans nommer de
+   solution (ex. « gestion des données et des rapports d'essais d'un laboratoire universitaire accrédité,
+   système LIMS »).
+3. Appelle `sourcebook_deep_research` avec `{"notebook": <nb_…>, "topic": <ce que tu cherches>, "depth": "deep"}`,
+   en français et en anglais si le domaine s'y prête (deux appels). Ce que tu cherches : les meilleures
+   solutions actuelles pour ce type de projet, les familles de solutions (marché, libre, infonuagique, sur mesure),
+   les solutions retenues par des universités et des organismes publics (au Québec et ailleurs), les bonnes
+   pratiques, les normes et les exigences (sécurité, Loi 25, accréditations), les coûts et les durées publiés.
+   La recherche lit le web, ajoute les sources au notebook et en fait une synthèse citée.
+4. Avec `sourcebook_search` sur le notebook (mode `hybrid`, puis `exhaustive` au besoin), rassemble ce qu'il
+   faut pour l'état de l'art et écris `2-dossier-opportunite/userreference/<AAAAMMJJ>_DO_Etat-de-l-art.md` :
+
+   ```markdown
+   # État de l'art : <type de projet>
+
+   Notebook SourceBook : <nb_…> (« UQAC · <projet> »)  ·  Recherche du <JJ/MM/AAAA>
+
+   ## Familles de solutions
+   - <famille> : <ce que c'est, pour qui, forces, limites> (<source>)
+
+   ## Solutions et produits les plus cités
+   | Solution | Type | Utilisée par | Coût ou durée publiés | Source |
+
+   ## Ce qu'ont fait des organismes comparables
+   - <organisme> : <solution, résultat, durée, coût> (<source>)
+
+   ## Bonnes pratiques, normes et exigences
+   - <pratique ou exigence> (<source>)
+
+   ## Ce que ça veut dire pour ce projet
+   - <piste pour l'analyse, les initiatives comparables (2.1) et les scénarios (2.2)> (déduit)
+   ```
+
+   Chaque fait cite sa source du notebook ; rien sans source (une déduction est marquée « (déduit) »).
+5. Enregistre ce résumé dans le notebook (`sourcebook_save_note`, titre « État de l'art — <JJ/MM/AAAA> ») pour
+   qu'il serve aux phases suivantes.
+6. Montre à l'usager en quelques lignes : le notebook (nom, nombre de sources), les familles de solutions et les
+   solutions les plus citées, et le chemin de l'état de l'art. Puis `card_done` (`sourcebook`) et passe à
+   l'étape 2, sans demander de confirmation.
+
+**Pour tout le reste du projet**, le notebook est la première référence : cherche-y (`sourcebook_search`) avant
+d'affirmer un fait externe ; chaque nouveau document de l'usager y est ajouté en rappelant `create_sourcebook` ;
+une nouvelle recherche (`sourcebook_deep_research`) s'y fait quand une question sort de ce qu'il contient.
+
+Si le tableau de la phase a été créé avant cette étape, `resume` l'ajoute en tête : fais-la d'abord, même si
+l'analyse est commencée.
+
+## 2. Analyser la faisabilité et l'alignement (carte `faisabilite`)
 
 **Aucune question avant que tout soit relu.**
 
@@ -63,8 +122,10 @@ dans la fiche d'initiative (`revision-v<n+1>`, `approbation-v<n+1>`).
    « Parcourir… (un dossier) », « Coller du texte », « Aucun document »] ; `pick_file` / `pick_folder` avec
    `"phase": 2` les copient dans `2-dossier-opportunite/userfileinput/`. Répète jusqu'à « C'est tout ».
    Lis chaque document en entier (`list_references`, phase 2) avant d'aller plus loin.
-3. Lis les références de l'UQAC quand elles sont utiles et accessibles : le notebook SourceBook du projet,
-   Memory Wiki (décisions passées, systèmes en place), et le guide LGGRI si l'usager l'a fourni.
+   Chaque nouveau document est ajouté au notebook du projet : rappelle `create_sourcebook`.
+3. Lis l'état de l'art (`<AAAAMMJJ>_DO_Etat-de-l-art.md`) et cherche dans le notebook SourceBook du projet
+   (`sourcebook_search`) ; lis aussi Memory Wiki (décisions passées, systèmes en place) et le guide LGGRI si
+   l'usager l'a fourni.
 4. Écris l'analyse dans `2-dossier-opportunite/userreference/<AAAAMMJJ>_DO_Analyse.md` :
 
    ```markdown
@@ -90,7 +151,7 @@ dans la fiche d'initiative (`revision-v<n+1>`, `approbation-v<n+1>`).
    Chaque fait cite sa source ; une déduction est marquée « (déduit) » ; un fait de ta mémoire « [non vérifié] ».
 5. Montre l'analyse en quelques lignes (établi, alignement, ce qui manque) et donne son chemin.
 
-## 2. Valider l'analyse (carte `valider-analyse`)
+## 3. Valider l'analyse (carte `valider-analyse`)
 
 Charge le skill `grill-me` et pose des rondes `clarify` (au plus 5 questions par formulaire, ta recommandation
 en premier choix), en partant de « Ce qui manque ». Thèmes et fichiers (`2-dossier-opportunite/userreference/`) :
@@ -108,13 +169,14 @@ demander s'il en faut une autre. Enregistre chaque ronde tout de suite (même fo
 du fichier avec `execute_code` (`open(chemin, "a", encoding="utf-8")`). Mets à jour l'analyse (section « Ce qui
 manque ») et la note de reprise (`save_state`) après chaque ronde.
 
-## 3. Proposer les options (carte `options`)
+## 4. Proposer les options (carte `options`)
 
 1. **Initiatives comparables (2.1)** : des projets semblables d'autres universités ou organismes publics
    québécois, avec le potentiel de mutualisation (un service commun, une solution partagée entre universités).
-   Cherche-les si tu as un outil de recherche ; cite la source. Sans source, marque « [non vérifié] » et ne
-   donne ni coût ni durée.
-2. **Scénarios (2.2)** : toutes les options envisageables, y compris celles à écarter, avec une ligne de
+   Pars de l'état de l'art et du notebook SourceBook du projet (`sourcebook_search`) ; s'il en manque, lance une
+   recherche ciblée (`sourcebook_deep_research` sur le même notebook). Cite la source. Sans source, marque
+   « [non vérifié] » et ne donne ni coût ni durée.
+2. **Scénarios (2.2)** : toutes les options envisageables, à partir des familles de solutions de l'état de l'art, y compris celles à écarter, avec une ligne de
    description et ta recommandation (retenu pour analyse ou non, et pourquoi). Toujours le **statu quo**,
    comme référence. Options du guide du SCT : modernisation de l'existant ; réutilisation d'une solution d'un
    autre organisme public ; service commun gouvernemental ; développement sur mesure ; acquisition d'une
@@ -124,7 +186,7 @@ manque ») et la note de reprise (`save_state`) après chaque ronde.
 
 À ce stade, **aucune solution n'est choisie** : on retient les scénarios qui seront analysés à la planification.
 
-## 4. Évaluer les options et chiffrer (carte `evaluer-options`)
+## 5. Évaluer les options et chiffrer (carte `evaluer-options`)
 
 Rondes `clarify` sur les thèmes suivants (fichiers `<AAAAMMJJ>_DO_Questions-Reponses_<thème>.md`) :
 
@@ -141,7 +203,7 @@ Rondes `clarify` sur les thèmes suivants (fichiers `<AAAAMMJJ>_DO_Questions-Rep
   le coût total. La répartition annuelle doit égaler le budget de la planification : l'outil le vérifie.
 - L'année financière de l'UQAC va du 1er mai au 30 avril (ex. « 2027-2028 » couvre mai 2027 à avril 2028).
 
-## 5. Rédiger (carte `redaction`)
+## 6. Rédiger (carte `redaction`)
 
 1. Lis le gabarit `templates/dossier-opportunite.md` (dans le profil uqac, sous
    `plugins/uqac-project-management/agents/uqac/templates/`) : il décrit chaque champ et ses consignes.
@@ -162,7 +224,7 @@ Rondes `clarify` sur les thèmes suivants (fichiers `<AAAAMMJJ>_DO_Questions-Rep
    situation souhaitée ne nomme pas de solution. Ce qui reste inconnu : « À préciser ».
 6. Montre un résumé section par section (une ligne chacune, avec les totaux calculés) et le lien du fichier Word.
 
-## 6. Faire relire et approuver (carte `approbation`)
+## 7. Faire relire et approuver (carte `approbation`)
 
 Comme pour la fiche d'initiative (étape 5 du skill `fiche-initiative`), avec `read_dossier` au lieu de
 `read_fiche` :
@@ -179,29 +241,34 @@ Comme pour la fiche d'initiative (étape 5 du skill `fiche-initiative`), avec `r
 - **Approuver** : le dossier est prêt à être présenté pour autorisation de la phase de planification (c'est
   l'usager qui le dépose). Termine la carte d'approbation, puis `start_phase` avec `"phase": 3` (dossier
   d'affaires). Termine par un formulaire `clarify` : « Suite du projet » [« Lancer le dossier d'affaires »,
-  « Pas maintenant »] ; « Je peux aussi : » (`multi_select`) [« Enregistrer la décision dans Memory Wiki »,
-  « Ajouter les documents de la phase aux sources SourceBook du projet »].
+  « Pas maintenant »] ; « Je peux aussi : » (`multi_select`) [« Enregistrer la décision dans Memory Wiki »].
+  Avant ce formulaire, rappelle `create_sourcebook` : le dossier approuvé et les documents de la phase rejoignent
+  le notebook du projet.
 - **Rejeter** : le projet est en pause ; propose d'enregistrer la décision et sa raison dans Memory Wiki.
 
 ## Pause et reprise
 
-`save_state` après l'analyse, après chaque ronde, après `write_dossier` et après une relecture lue. À la reprise,
+`save_state` après l'état de l'art, après l'analyse, après chaque ronde, après `write_dossier` et après une relecture lue. À la reprise,
 la carte courante dit l'étape ; les fichiers de `2-dossier-opportunite/userreference/` disent où elle en était.
 
 ## Pièges
 
-1. **Inventer** un montant, une durée, un nom, une date ou une initiative comparable : « À préciser », ou
+1. **Sauter le SourceBook** : l'état de l'art vient avant l'analyse ; sans lui, les options et les initiatives
+   comparables reposent sur ta mémoire.
+2. **Inventer** un montant, une durée, un nom, une date ou une initiative comparable : « À préciser », ou
    « [non vérifié] » pour une initiative sans source.
-2. **Choisir la solution** : le dossier d'opportunité retient des scénarios à analyser ; le choix vient au
+3. **Choisir la solution** : le dossier d'opportunité retient des scénarios à analyser ; le choix vient au
    dossier d'affaires.
-3. **Calculer soi-même** les totaux : donne les parts, l'outil calcule.
-4. **Redemander** ce que la fiche d'initiative ou ses questions et réponses établissent déjà.
-5. **Oublier le statu quo** ou les scénarios écartés et leur raison.
-6. **Écraser** une version ou écrire le dossier en Markdown : chaque rédaction est un nouveau `.docx` par
+4. **Calculer soi-même** les totaux : donne les parts, l'outil calcule.
+5. **Redemander** ce que la fiche d'initiative ou ses questions et réponses établissent déjà.
+6. **Oublier le statu quo** ou les scénarios écartés et leur raison.
+7. **Écraser** une version ou écrire le dossier en Markdown : chaque rédaction est un nouveau `.docx` par
    `write_dossier`.
 
 ## Vérification
 
+- [ ] Le notebook SourceBook du projet existe (id dans l'`AGENTS.md`), avec les documents du projet et la
+      recherche des meilleures solutions actuelles, et l'état de l'art est écrit avec ses sources
 - [ ] La phase 1 a été relue en entier (fiche, revue, questions et réponses) avant la première question
 - [ ] Chaque nouveau document de la phase 2 est revu, et l'analyse est écrite avec ses sources
 - [ ] Au moins un critère d'autorisation est « Oui » et justifié

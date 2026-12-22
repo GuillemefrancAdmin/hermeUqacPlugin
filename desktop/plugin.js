@@ -1,8 +1,11 @@
 /**
  * UQAC Projets — Hermes Desktop page of the uqac-project-management plugin (it replaces Projects Hub for UQAC projects).
  *
- * Sidebar « UQAC Projets » (/uqac-projets): the UQAC projects (AGENTS.md « Type : UQAC »). A project opens on one tab per
- * LGGRI phase (Fiche d'initiative … Clôture et bilan). Each tab shows the phase's status (done, current,
+ * Sidebar « UQAC Projets » (/uqac-projets): the UQAC projects (AGENTS.md « Type : UQAC »). A project opens on its
+ * « Tableau de bord » tab (ProjectDashboard: who and what, progress of every phase, what waits for the user, the
+ * deliverables and their versions, the dossier's key figures, questions and files per phase, the documents' history;
+ * data: the « summary » of GET /workspace/{id}/phases), then one tab per LGGRI phase (Fiche d'initiative … Clôture
+ * et bilan). Each phase tab shows the phase's status (done, current,
  * upcoming), for the current phase where the user stopped (the agent's resume note), and its kanban board, drawn like
  * Hermes's Kanban page (its board component is not part of the plugin SDK).
  *
@@ -89,6 +92,7 @@ async function openInWindows(project, what) {
   }
 }
 
+const DASHBOARD = 'dashboard'  // the « Tableau de bord » tab, first and shown on opening
 const STATUS_LABEL = { done: 'Terminée', current: 'En cours', upcoming: 'À venir' }
 const STATUS_MARK = { done: '✓', current: '●', upcoming: '○' }
 
@@ -248,6 +252,303 @@ function ResumeSection({ phase }) {
 }
 
 const PHASE_SECTIONS = [StatusSection, ResumeSection, CardsSection]
+
+// ---------------------------------------------------------------------------
+// « Tableau de bord » : the project at a glance (first tab)
+// ---------------------------------------------------------------------------
+
+function Panel({ title, aside, children, className = '', style }) {
+  return jsxs('section', {
+    className: `flex flex-col gap-2 rounded-lg border border-(--ui-stroke-secondary) p-4 ${className}`,
+    style,
+    children: [
+      jsxs('div', {
+        className: 'flex items-center justify-between gap-2',
+        children: [
+          jsx('h3', { className: 'text-sm font-semibold', children: title }),
+          aside && jsx('span', { className: 'text-[11px] text-(--ui-text-tertiary)', children: aside })
+        ]
+      }),
+      children
+    ]
+  })
+}
+
+function Field({ label, value }) {
+  if (!value) return null
+  return jsxs('div', {
+    className: 'flex gap-2 text-xs',
+    children: [
+      jsx('span', { className: 'w-28 shrink-0 text-(--ui-text-tertiary)', children: label }),
+      jsx('span', { className: 'min-w-0 flex-1 break-words', children: value })
+    ]
+  })
+}
+
+function ProgressBar({ done, total, tone }) {
+  const pct = total ? Math.round((100 * done) / total) : 0
+  return jsx('div', {
+    style: { height: 6, width: '100%', overflow: 'hidden', borderRadius: 9999, background: 'var(--ui-bg-quinary)' },
+    children: jsx('div', { style: { height: '100%', width: `${pct}%`, borderRadius: 9999, backgroundColor: tone } })
+  })
+}
+
+function phaseCounts(phase) {
+  const cards = phase.cards || []
+  return {
+    total: phase.board_exists ? cards.length : (phase.planned_cards || []).length,
+    done: cards.filter((c) => c.status === 'done').length,
+    waiting: cards.filter((c) => c.status === 'blocked').length
+  }
+}
+
+function PhasesPanel({ data }) {
+  const all = data.phases.map(phaseCounts)
+  const done = all.reduce((n, c) => n + c.done, 0)
+  const total = all.reduce((n, c) => n + c.total, 0)
+  const current = data.phases.find((p) => p.number === data.current)
+  return jsx(Panel, {
+    title: 'Avancement',
+    aside: current ? `Phase ${current.number} sur ${data.phases.length} · ${done} / ${total} étapes terminées` : '',
+    children: jsxs('div', {
+      className: 'flex flex-col gap-2.5',
+      children: [
+        jsx(ProgressBar, { done, total, tone: '#34d399' }),
+        ...data.phases.map((p, i) => {
+          const c = all[i]
+          const tone = p.status === 'done' ? 'var(--ui-text-tertiary)' : p.status === 'current' ? '#60a5fa' : 'var(--ui-stroke-secondary)'
+          return jsxs('div', {
+            key: p.number,
+            className: 'flex flex-col gap-1',
+            children: [
+              jsxs('div', {
+                className: 'flex items-center gap-2 text-xs',
+                children: [
+                  jsx('span', { className: 'w-4 shrink-0 text-center', children: STATUS_MARK[p.status] }),
+                  jsx('span', {
+                    className: `min-w-0 flex-1 truncate ${p.status === 'current' ? 'font-semibold' : p.status === 'upcoming' ? 'text-(--ui-text-tertiary)' : ''}`,
+                    children: `${p.number} · ${p.name}`
+                  }),
+                  c.waiting > 0 && jsx(Badge, { variant: 'outline', className: 'border-[#f87171] text-[10px] text-[#f87171]', children: `${c.waiting} en attente de vous` }),
+                  jsx('span', {
+                    className: 'shrink-0 tabular-nums text-[11px] text-(--ui-text-tertiary)',
+                    children: p.board_exists ? `${c.done} / ${c.total}` : p.status === 'upcoming' ? `${c.total} étapes prévues` : 'pas de tableau'
+                  }),
+                  jsx(Badge, { variant: p.status === 'current' ? 'secondary' : 'outline', className: 'w-20 justify-center text-[10px]', children: STATUS_LABEL[p.status] })
+                ]
+              }),
+              p.board_exists && jsx('div', { className: 'pl-6', children: jsx(ProgressBar, { done: c.done, total: c.total, tone }) })
+            ]
+          })
+        })
+      ]
+    })
+  })
+}
+
+function WaitingPanel({ data }) {
+  const items = []
+  for (const p of data.phases) {
+    for (const c of p.cards || []) {
+      if (c.status === 'blocked') items.push({ key: c.id, title: c.title, phase: p, note: (c.comments || []).slice(-1)[0] || '' })
+    }
+  }
+  const pending = data.phases.find((p) => p.number === data.current)?.resume?.pending || ''
+  return jsx(Panel, {
+    title: 'En attente de vous',
+    style: items.length || pending ? { borderColor: '#f87171' } : undefined,
+    children: !items.length && !pending
+      ? jsx('div', { className: 'text-xs text-(--ui-text-tertiary)', children: 'Rien ne vous attend : l\u2019agent a ce qu\u2019il lui faut.' })
+      : jsxs('div', {
+          className: 'flex flex-col gap-2',
+          children: [
+            ...items.map((it) =>
+              jsxs('div', {
+                key: it.key,
+                className: 'flex flex-col gap-0.5 text-xs',
+                children: [
+                  jsxs('span', { className: 'font-medium', children: [it.title, jsx('span', { className: 'ml-2 text-[11px] font-normal text-(--ui-text-tertiary)', children: `Phase ${it.phase.number}` })] }),
+                  it.note && jsx('span', { className: 'line-clamp-3 whitespace-pre-line text-(--ui-text-secondary)', children: it.note })
+                ]
+              })
+            ),
+            pending && jsxs('div', {
+              className: 'flex flex-col gap-0.5 text-xs',
+              children: [
+                jsx('span', { className: 'text-(--ui-text-tertiary)', children: 'Questions en attente' }),
+                jsx('span', { className: 'whitespace-pre-line', children: pending })
+              ]
+            }),
+            jsx('div', { className: 'text-[11px] text-(--ui-text-tertiary)', children: 'Pour répondre : bouton « Reprendre » en haut.' })
+          ]
+        })
+  })
+}
+
+function IdentityPanel({ data }) {
+  const s = data.summary || {}
+  const id = s.identity || {}
+  const resume = data.phases.find((p) => p.number === data.current)?.resume
+  return jsx(Panel, {
+    title: 'Le projet',
+    children: jsxs('div', {
+      className: 'flex flex-col gap-1.5',
+      children: [
+        id.titre && jsx('div', { className: 'text-sm font-medium', children: id.titre }),
+        jsx(Field, { label: 'Numéro', value: id.numero }),
+        jsx(Field, { label: 'Promoteur', value: [id.promoteur, id.service].filter(Boolean).join(' — ') }),
+        jsx(Field, { label: 'Mandataire', value: id.mandataire }),
+        jsx(Field, { label: 'Initiateur', value: id.initiateur }),
+        jsx(Field, { label: 'Créé le', value: s.created }),
+        jsx(Field, { label: 'Mis à jour', value: resume?.updated }),
+        jsx(Field, { label: 'Dossier', value: data.project.folder }),
+        jsx(Field, {
+          label: 'SourceBook',
+          value: s.notebook
+            ? `${s.notebook.title || s.notebook.id}${s.notebook.sources != null ? ` · ${s.notebook.sources} source${s.notebook.sources > 1 ? 's' : ''}` : ''} — la référence du projet`
+            : data.current >= 2 ? 'pas encore constitué (première étape de la phase 2)' : 'constitué au début de la phase 2'
+        }),
+        !id.titre && jsx('div', { className: 'text-[11px] text-(--ui-text-tertiary)', children: 'Ces renseignements viendront de la fiche d\u2019initiative, une fois rédigée.' })
+      ]
+    })
+  })
+}
+
+function DeliverablesPanel({ data }) {
+  const s = data.summary || {}
+  const list = s.deliverables || []
+  const missing = data.current >= 2 && !list.some((d) => d.kind === 'dossier')
+  return jsx(Panel, {
+    title: 'Livrables',
+    children: jsxs('div', {
+      className: 'flex flex-col gap-2.5',
+      children: [
+        !list.length && jsx('div', { className: 'text-xs text-(--ui-text-tertiary)', children: 'Aucun livrable rédigé pour l\u2019instant.' }),
+        ...list.map((d) =>
+          jsxs('div', {
+            key: d.kind,
+            className: 'flex flex-col gap-1 rounded-md border border-(--ui-stroke-tertiary) p-2.5 text-xs',
+            children: [
+              jsxs('div', {
+                className: 'flex flex-wrap items-center gap-2',
+                children: [
+                  jsx('span', { className: 'font-medium', children: `${d.label}` }),
+                  jsx(Badge, { variant: 'secondary', className: 'text-[10px]', children: d.version }),
+                  d.statut && jsx(Badge, { variant: 'outline', className: 'text-[10px]', children: d.statut }),
+                  d.comments > 0 && jsx(Badge, { variant: 'outline', className: 'border-[#fbbf24] text-[10px] text-[#fbbf24]', children: `${d.comments} commentaire${d.comments > 1 ? 's' : ''} dans Word` }),
+                  jsx('span', { className: 'flex-1' }),
+                  jsx(Button, { size: 'sm', variant: 'outline', onClick: () => openInWindows(data.project, d.kind), children: 'Ouvrir' })
+                ]
+              }),
+              jsx('span', { className: 'break-all text-(--ui-text-tertiary)', children: d.file }),
+              jsx('span', {
+                className: 'text-[11px] text-(--ui-text-tertiary)',
+                children: `Phase ${d.phase} · modifié le ${d.modified} · ${d.versions} version${d.versions > 1 ? 's' : ''} dans le dossier`
+              }),
+              d.open_in_word && jsx('span', { className: 'text-[11px] text-[#fbbf24]', children: 'Ouvert dans Word : enregistrez-le (Ctrl+S) pour que l\u2019agent voie vos changements.' })
+            ]
+          })
+        ),
+        missing && jsx('div', { className: 'text-xs text-(--ui-text-tertiary)', children: 'Dossier d\u2019opportunité : pas encore rédigé.' })
+      ]
+    })
+  })
+}
+
+function FiguresPanel({ data }) {
+  const figures = data.summary?.figures || []
+  if (!figures.length) return null
+  return jsx(Panel, {
+    title: 'Chiffres clés',
+    aside: 'Dossier d\u2019opportunité',
+    children: jsx('div', { className: 'flex flex-col gap-1.5', children: figures.map(([label, value]) => jsx(Field, { key: label, label, value })) })
+  })
+}
+
+function ActivityPanel({ data }) {
+  const activity = data.summary?.activity || []
+  if (!activity.length) return null
+  const names = new Map(data.phases.map((p) => [p.number, p.name]))
+  return jsx(Panel, {
+    title: 'Questions et documents',
+    children: jsx('div', {
+      className: 'flex flex-col gap-2',
+      children: activity.map((a) =>
+        jsxs('div', {
+          key: a.phase,
+          className: 'flex flex-col gap-0.5 text-xs',
+          children: [
+            jsx('span', { className: 'font-medium', children: `${a.phase} · ${names.get(a.phase) || ''}` }),
+            jsx('span', {
+              className: 'text-(--ui-text-secondary)',
+              children: [
+                `${a.rounds} série${a.rounds > 1 ? 's' : ''} de questions`,
+                `${a.files} fichier${a.files > 1 ? 's' : ''} fourni${a.files > 1 ? 's' : ''}`,
+                a.notes ? `${a.notes} note${a.notes > 1 ? 's' : ''} d\u2019analyse` : ''
+              ].filter(Boolean).join(' · ')
+            }),
+            a.themes.length > 0 && jsx('span', { className: 'text-[11px] text-(--ui-text-tertiary)', children: `Thèmes : ${a.themes.join(', ')}` })
+          ]
+        })
+      )
+    })
+  })
+}
+
+function HistoryPanel({ data }) {
+  const rows = data.summary?.history || []
+  if (!rows.length) return null
+  return jsx(Panel, {
+    title: 'Historique',
+    aside: 'Tiré des tableaux d\u2019historique des livrables',
+    style: { gridColumn: '1 / -1' },
+    children: jsx('div', {
+      className: 'overflow-x-auto',
+      children: jsxs('table', {
+        className: 'w-full text-left text-xs',
+        children: [
+          jsx('thead', {
+            children: jsx('tr', {
+              className: 'text-[11px] text-(--ui-text-tertiary)',
+              children: ['Document', 'Version', 'Date', 'Acteur', 'Action'].map((h) => jsx('th', { className: 'px-2 py-1 font-medium', children: h }, h))
+            })
+          }),
+          jsx('tbody', {
+            children: rows.map((r, i) =>
+              jsxs('tr', {
+                key: i,
+                className: 'border-t border-(--ui-stroke-tertiary) align-top',
+                children: [
+                  jsx('td', { className: 'whitespace-nowrap px-2 py-1 text-(--ui-text-tertiary)', children: r.document }),
+                  jsx('td', { className: 'px-2 py-1', children: r.version }),
+                  jsx('td', { className: 'whitespace-nowrap px-2 py-1', children: r.date }),
+                  jsx('td', { className: 'px-2 py-1', children: r.actor }),
+                  jsx('td', { className: 'px-2 py-1', children: r.action })
+                ]
+              })
+            )
+          })
+        ]
+      })
+    })
+  })
+}
+
+function ProjectDashboard({ data }) {
+  return jsxs('div', {
+    className: 'p-5',
+    // two columns when the page is wide enough, one otherwise (inline: the app's CSS may lack these classes)
+    style: { display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 420px), 1fr))', alignItems: 'start' },
+    children: [
+      jsx(IdentityPanel, { data }),
+      jsx(WaitingPanel, { data }),
+      jsx(PhasesPanel, { data }),
+      jsxs('div', { className: 'flex flex-col gap-3', children: [jsx(DeliverablesPanel, { data }), jsx(FiguresPanel, { data })] }),
+      jsx(ActivityPanel, { data }),
+      jsx(HistoryPanel, { data })
+    ]
+  })
+}
 
 // ---------------------------------------------------------------------------
 // « À faire maintenant » : the current step of the project, with its buttons
@@ -422,13 +723,14 @@ function ProjectPhases({ project, onDeleted }) {
   })
   const [tab, setTab] = useState(null)
   useEffect(() => {
-    if (data?.phases && tab === null) setTab(String(data.current || 1))
+    if (data?.phases && tab === null) setTab(DASHBOARD)
   }, [data, tab])
 
   if (isLoading) return jsx('div', { className: 'flex justify-center p-8', children: jsx(GlyphSpinner, {}) })
   if (error || !data?.phases) {
     return jsx(ErrorState, { title: 'Phases indisponibles', description: String(error?.message || ''), onRetry: () => refetch() })
   }
+  const onDashboard = tab === DASHBOARD || tab === null
   const phase = data.phases.find((p) => String(p.number) === tab) || data.phases[0]
   return jsxs('div', {
     className: 'flex min-h-0 flex-1 flex-col',
@@ -436,28 +738,33 @@ function ProjectPhases({ project, onDeleted }) {
       jsxs('div', {
         className: 'flex shrink-0 items-center justify-between gap-2 border-b border-(--ui-stroke-secondary) px-5 py-2',
         children: [jsx(Tabs, {
-          value: String(phase.number),
+          value: onDashboard ? DASHBOARD : String(phase.number),
           onValueChange: setTab,
           children: jsx(TabsList, {
             className: 'h-8 flex-wrap',
-            children: data.phases.map((p) =>
-              jsx(TabsTrigger, {
-                key: p.number,
-                value: String(p.number),
-                className: 'h-7 px-2.5 text-xs',
-                children: `${STATUS_MARK[p.status]} ${p.number} · ${p.name}`
-              })
-            )
+            children: [
+              jsx(TabsTrigger, { key: DASHBOARD, value: DASHBOARD, className: 'h-7 px-2.5 text-xs', children: 'Tableau de bord' }),
+              ...data.phases.map((p) =>
+                jsx(TabsTrigger, {
+                  key: p.number,
+                  value: String(p.number),
+                  className: 'h-7 px-2.5 text-xs',
+                  children: `${STATUS_MARK[p.status]} ${p.number} · ${p.name}`
+                })
+              )
+            ]
           })
         }), jsx(DeleteProjectButton, { project: { ...project, name: data.project?.name || project.name }, onDeleted })]
       }),
       jsx(NextActionBanner, { data }),
       jsx(ScrollArea, {
         className: 'min-h-0 flex-1',
-        children: jsx('div', {
-          className: 'flex flex-col gap-3 p-5',
-          children: PHASE_SECTIONS.map((Section, i) => jsx(Section, { key: i, phase, project: data.project }))
-        })
+        children: onDashboard
+          ? jsx(ProjectDashboard, { data })
+          : jsx('div', {
+              className: 'flex flex-col gap-3 p-5',
+              children: PHASE_SECTIONS.map((Section, i) => jsx(Section, { key: i, phase, project: data.project }))
+            })
       })
     ]
   })
@@ -527,7 +834,7 @@ function UqacPage() {
 export default {
   id: ID,
   name: 'UQAC Projets',
-  description: 'Projets UQAC : un onglet par phase LGGRI, avec son statut et son tableau kanban.',
+  description: 'Projets UQAC : un tableau de bord, puis un onglet par phase LGGRI, avec son statut et son tableau kanban.',
   register(ctx) {
     pluginCtx = ctx
     ctx.registerMany([

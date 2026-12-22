@@ -2144,6 +2144,105 @@ def write_fiche(root: Path, fiche: Any, short_title: str = "") -> str:
             + (f"\n⚠ Ignored fields (not in the template): {', '.join(unknown)}." if unknown else ""))
 
 
+SOURCEBOOK_LINE = "Notebook SourceBook"
+
+
+def _sourcebook_modules() -> tuple[Any, Any] | None:
+    """SourceBook's store and ingest modules, as Hermes loaded the plugin in this process
+    (hermes_plugins.sourcebook, or hermes_plugins.sourcebook__home_<digest> for another Hermes home); None when the
+    plugin is not loaded (missing or off)."""
+    for name, module in list(sys.modules.items()):
+        m = re.fullmatch(r"(hermes_plugins\.sourcebook(?:__home_\w+)?)\.core\.store", name)
+        if m and module is not None and f"{m.group(1)}.core.ingest" in sys.modules:
+            return module, sys.modules[f"{m.group(1)}.core.ingest"]
+    return None
+
+
+def project_notebook(root: Path) -> str:
+    """The id of the project's SourceBook notebook (« Notebook SourceBook : nb_… » in AGENTS.md), or ""."""
+    try:
+        text = (root / "AGENTS.md").read_text(encoding="utf-8")
+    except OSError:
+        return ""
+    m = re.search(rf"(?m)^{SOURCEBOOK_LINE}\s*:\s*(nb_[\w-]+)", text)
+    return m.group(1) if m else ""
+
+
+def create_sourcebook(root: Path) -> str:
+    """Phase 2, first step: the project's SourceBook notebook, the reference of the whole project. Creates it once
+    (« UQAC · <projet> »), writes its id in AGENTS.md, and adds the project's documents to its sources: the latest
+    fiche d'initiative, the questions and answers and notes of every phase, and every document the user gave.
+    Run again, it keeps the notebook and adds only what is new or changed. The web research is the agent's next
+    call: sourcebook_deep_research on this notebook."""
+    modules = _sourcebook_modules()
+    if modules is None:
+        return ("✗ The SourceBook plugin is not loaded for this agent: tell the user to type /uqac init (it turns "
+                "sourcebook on), then to restart Hermes, and continue without it meanwhile.")
+    store, ingest = modules
+    name = _project_name(root)
+    nb_id, created = project_notebook(root), False
+    if nb_id:
+        try:
+            store.get_notebook(nb_id)
+        except Exception:
+            nb_id = ""  # deleted in SourceBook: make a new one
+    if not nb_id:
+        try:
+            nb_id = store.create_notebook(f"UQAC · {name}", icon="book-open")["id"]
+        except Exception as exc:
+            return f"✗ SourceBook could not create the notebook: {exc}"
+        created = True
+        path = root / "AGENTS.md"
+        text = path.read_text(encoding="utf-8")
+        line = f"{SOURCEBOOK_LINE} : {nb_id} (« UQAC · {name} »)"
+        if re.search(rf"(?m)^{SOURCEBOOK_LINE}\s*:", text):
+            text = re.sub(rf"(?m)^{SOURCEBOOK_LINE}\s*:.*$", lambda _m: line, text, count=1)
+        else:
+            text = re.sub(r"(?m)^(Tableau kanban : .*)$", lambda m: f"{m.group(1)}\n{line}", text, count=1)
+            if line not in text:
+                text = text.replace("\n\n", f"\n{line}\n\n", 1)
+        path.write_text(text, encoding="utf-8")
+    try:
+        before = len(store.list_sources(nb_id))
+    except Exception:
+        before = 0
+    paths: list[Path] = []
+    fiche = _latest_fiche(root)
+    if fiche:
+        paths.append(fiche)
+    for folder in PHASE_FOLDERS:
+        for sub in ("userreference", "userfileinput"):
+            if (root / folder / sub).is_dir() and any((root / folder / sub).iterdir()):
+                paths.append(root / folder / sub)
+    read: list[str] = []
+    skipped: list[str] = []
+    errors: list[str] = []
+    for target in paths:
+        try:
+            res = ingest.ingest_local_path(nb_id, str(target), max_files=300)
+        except Exception as exc:
+            errors.append(f"{target.name}: {exc}")
+            continue
+        read += [str(s.get("title") or "") for s in res.get("added", [])]
+        skipped += [str(x) for x in res.get("skipped", [])]
+        errors += [str(x) for x in res.get("errors", [])]
+    try:
+        count = len(store.list_sources(nb_id))
+    except Exception:
+        count = before + len(read)
+    lines = [f"✓ SourceBook notebook {'created' if created else 'kept'}: {nb_id} (« UQAC · {name} »), "
+             f"{count} source(s). Its id is in AGENTS.md (« {SOURCEBOOK_LINE} »): use it for the rest of the project.",
+             f"- Project documents read: {len(read)} ; new sources in the notebook: {max(0, count - before)}"
+             + (f" ({', '.join(read[:12])}{'…' if len(read) > 12 else ''})" if read else "")]
+    if skipped:
+        lines.append(f"- Skipped (type SourceBook does not read): {len(skipped)}")
+    if errors:
+        lines.append(f"- Not read: {len(errors)} — " + "; ".join(errors[:5]))
+    lines.append(f"Next: sourcebook_deep_research with notebook « {nb_id} » (see the skill dossier-opportunite, "
+                 "step 1).")
+    return "\n".join(lines)
+
+
 def write_dossier(root: Path, dossier: Any, short_title: str = "") -> str:
     """Fill the Word template of the dossier d'opportunité and save it as the next version in
     2-dossier-opportunite/, with the totals of its tables computed here."""
@@ -2301,7 +2400,11 @@ def project_state(root: Path) -> str:
     phase = _current_phase_of(root)
     folder = root / PHASE_FOLDERS[phase - 1]
     state = read_state(root)
-    lines = [f"# Reprise — {_project_name(root)}", f"Dossier : {root}", f"Phase courante : {phase} · {_phase_name(phase)}", ""]
+    lines = [f"# Reprise — {_project_name(root)}", f"Dossier : {root}", f"Phase courante : {phase} · {_phase_name(phase)}"]
+    notebook = project_notebook(root)
+    lines += [f"Notebook SourceBook du projet : {notebook} (la référence du projet : sourcebook_search avec ce notebook)"
+              if notebook else
+              "Notebook SourceBook du projet : aucun encore (créé à la première étape de la phase 2, create_sourcebook)", ""]
     lines.append("## Note de reprise (AGENTS.md)")
     if state:
         lines += [f"- Mis à jour : {state.get('updated', '?')}"]
@@ -2517,8 +2620,8 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
     if action not in ("pick_folder", "pick_file", "save_file", "start_phase", "card_done", "write_fiche",
                       "write_dossier", "read_dossier", "open_file", "read_fiche", "list_references", "save_state",
                       "resume", "list_projects", "card_wait", "card_start", "card_note", "card_reopen",
-                      "card_add"):
-        return ("Unknown action. Use « create », « pick_folder », « pick_file », « save_file », « start_phase », "
+                      "card_add", "create_sourcebook"):
+        return ("Unknown action. Use « create », « create_sourcebook », « pick_folder », « pick_file », « save_file », « start_phase », "
                 "« card_done », « write_fiche », « write_dossier », « open_file », « read_fiche », « read_dossier », "
                 "« list_references », « save_state », "
                 "« resume », « list_projects », « card_wait », « card_start », « card_note », « card_reopen » or « card_add ».")
@@ -2528,7 +2631,7 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
     try:
         phase = int(args.get("phase") or (1 if action in ("pick_folder", "pick_file", "save_file", "write_fiche",
                                                           "open_file", "read_fiche", "list_references") else
-                                2 if action in ("write_dossier", "read_dossier") else 0))
+                                2 if action in ("write_dossier", "read_dossier", "create_sourcebook") else 0))
         if action in ("save_state", "resume", "card_wait", "card_start", "card_note", "card_reopen", "card_add",
                       "card_done") and not args.get("phase"):
             phase = _current_phase_of(root)
@@ -2556,6 +2659,8 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
         return read_fiche(root, str(args.get("path") or ""))
     if action == "read_dossier":
         return read_fiche(root, str(args.get("path") or ""), phase=2)
+    if action == "create_sourcebook":
+        return create_sourcebook(root)
     if action == "write_dossier":
         return write_dossier(root, args.get("dossier"), str(args.get("short_title") or ""))
     if action == "open_file":
@@ -2587,7 +2692,12 @@ PROJECT_TOOL_SCHEMA = {
                     "« write_dossier » (phase 2): write the dossier d'opportunité (SCT « DO allégé ») as a Word document, "
                     "next version DO_<AAAAMMJJ>_<Titre-court>_V<n>.docx in 2-dossier-opportunite/; the tool computes every "
                     "total and percentage of its tables and reports what does not follow the SCT guide. action "
-                    "« read_dossier »: like read_fiche, for the dossier d'opportunité. action « open_file »: "
+                    "« read_dossier »: like read_fiche, for the dossier d'opportunité. action « create_sourcebook » (phase 2, "
+                    "first step): create the project's SourceBook notebook once (« UQAC · <projet> », its id written in "
+                    "AGENTS.md as « Notebook SourceBook »), and add the project's documents to it (latest fiche, "
+                    "questions and answers, documents the user gave); run again, it adds only what is new. Then research "
+                    "the current best solutions with sourcebook_deep_research on that notebook, and use the notebook as "
+                    "the project's reference in every later phase. action « open_file »: "
                     "open a document of the project (« path ») in its default app on the user's computer, e.g. the "
                     "fiche in Word, when the user asks to see it. action « read_fiche »: read the Word fiche the user "
                     "reviewed (« path », default: the latest version): its current text, the user's Word comments with "
@@ -2606,7 +2716,7 @@ PROJECT_TOOL_SCHEMA = {
     "parameters": {
         "type": "object",
         "properties": {
-            "action": {"type": "string", "enum": ["create", "pick_folder", "pick_file", "save_file", "start_phase", "card_done", "write_fiche", "write_dossier", "open_file", "read_fiche", "read_dossier", "list_references", "save_state", "resume", "list_projects",
+            "action": {"type": "string", "enum": ["create", "create_sourcebook", "pick_folder", "pick_file", "save_file", "start_phase", "card_done", "write_fiche", "write_dossier", "open_file", "read_fiche", "read_dossier", "list_references", "save_state", "resume", "list_projects",
                                                    "card_wait", "card_start", "card_note", "card_reopen", "card_add"]},
             "path": {"type": "string", "description": "save_file: full path of the file or folder the user attached. open_file: full path of the project's document to open. read_fiche: the .docx to read (default: the latest version)."},
             "title": {"type": "string", "description": "pick_folder, pick_file: the question shown in the dialog's title bar. card_add: the new step's title."},
