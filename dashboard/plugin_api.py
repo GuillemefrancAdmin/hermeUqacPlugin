@@ -491,6 +491,8 @@ def get_phases(project_id: str):
     for number, folder in enumerate(ua.PHASE_FOLDERS, 1):
         slug = ua._board_slug_for(name, number)
         cards = _board_cards(slug)
+        if cards == [] and number > current:  # emptied by « Recommencer » on an earlier phase: not started
+            cards = None
         phases.append({
             "number": number,
             "folder": folder,

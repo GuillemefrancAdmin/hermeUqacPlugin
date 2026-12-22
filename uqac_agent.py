@@ -53,6 +53,9 @@ USAGE = (
     "  /uqac newProject   Démarrer un projet UQAC : l'agent demande son nom et son dossier, puis rédige\n"
     "                     la fiche d'initiative avec vous (dans une conversation avec l'agent uqac).\n"
     "  /uqac resume       Reprendre un projet UQAC là où vous l'avez laissé.\n"
+    "  /uqac recommencer <phase> <dossier>\n"
+    "                     Recommencer une phase d'un projet à zéro : ses fichiers sont archivés, son tableau\n"
+    "                     kanban repart à la première étape et les phases suivantes redeviennent à venir.\n"
     "  /uqac update       Mettre le plugin UQAC à jour depuis GitHub (l'agent uqac suit).\n"
     "  /uqac status       Voir l'état de l'agent et des plugins UQAC.\n"
     "  /uqac help         Afficher cette aide."
@@ -2715,6 +2718,69 @@ def start_phase(root: Path, phase: int) -> str:
     return f"✓ AGENTS.md: {current}.\n" + create_phase_board(root, phase)
 
 
+def restart_phase(root: Path, phase: int) -> str:
+    """Restart *phase* from zero: for it and every later phase, what the agent produced (deliverables, questions and
+    answers, analyses) moves to <phase folder>/_archive/<AAAAMMJJ-HHMM>/ — the user's documents (userfileinput/)
+    stay — and the kanban board is emptied; then the project is back at *phase* (AGENTS.md) with a fresh board, and
+    the resume note is cleared. The SourceBook notebooks are kept."""
+    current = _current_phase_of(root)
+    if not 1 <= phase <= len(PHASE_FOLDERS):
+        return f"✗ La phase doit être un nombre de 1 à {len(PHASE_FOLDERS)}."
+    if phase > current:
+        return (f"✗ La phase {phase} · {_phase_name(phase)} n'a pas commencé (le projet est en phase {current}) : "
+                "rien à recommencer.")
+    stamp = datetime.now().strftime("%Y%m%d-%H%M")
+    name = _project_name(root)
+    lines = [f"✓ Phase {phase} · {_phase_name(phase)} de « {name} » recommencée à zéro."]
+    for p in range(phase, len(PHASE_FOLDERS) + 1):
+        folder = root / PHASE_FOLDERS[p - 1]
+        items = [i for i in folder.iterdir() if i.name not in ("userfileinput", "_archive")] if folder.is_dir() else []
+        items = [i for i in items if not (i.is_dir() and not any(i.rglob("*")))]  # leave empty folders
+        if items:
+            target = folder / "_archive" / stamp
+            target.mkdir(parents=True, exist_ok=True)
+            moved = 0
+            for item in items:
+                try:
+                    shutil.move(str(item), str(target / item.name))
+                    moved += sum(1 for f in (target / item.name).rglob("*") if f.is_file()) if (target / item.name).is_dir() else 1
+                except OSError as exc:
+                    lines.append(f"✗ {item.name} n'a pas pu être archivé (ouvert dans Word ?) : {exc}")
+            lines.append(f"- {PHASE_FOLDERS[p - 1]}/ : {moved} fichier(s) archivé(s) dans "
+                         f"{PHASE_FOLDERS[p - 1]}/_archive/{stamp}/")
+        if folder.is_dir():
+            (folder / "userreference").mkdir(exist_ok=True)
+        slug = _board_slug_for(name, p)
+        if slug in _boards():
+            try:
+                from . import uqac_kanban
+                archived = uqac_kanban.reset(slug)
+                if archived and p > phase:
+                    lines.append(f"- Phase {p} · {_phase_name(p)} : tableau vidé, la phase redevient à venir")
+            except Exception as exc:
+                lines.append(f"✗ Tableau « {slug} » non vidé : {exc}")
+    started = start_phase(root, phase)  # Phase courante, Tableau kanban, fresh cards
+    if started.startswith("✗") or "\n✗" in started:
+        lines.append(started)
+    if phase == 1:  # the project's name and folder are known: that step stays done
+        complete_card(root, 1, "nom-dossier", "Projet existant (phase recommencée à zéro).")
+    path = root / "AGENTS.md"
+    text = path.read_text(encoding="utf-8")
+    text = re.sub(r"(?ms)^## Reprise\n.*?(?=^## |\Z)", "", text).rstrip() + "\n"
+    path.write_text(text, encoding="utf-8")
+    try:
+        from . import uqac_kanban
+        first = _phase_cards(phase)[1 if phase == 1 else 0]["key"]
+        uqac_kanban.note(_board_slug_for(name, phase), first,
+                         f"Phase recommencée à zéro le {datetime.now():%d/%m/%Y %H:%M} ; les fichiers d'avant sont dans "
+                         f"{PHASE_FOLDERS[phase - 1]}/_archive/{stamp}/.")
+    except Exception:
+        pass
+    lines.append(f"- Tableau « {_board_slug_for(name, phase)} » : de nouveau à la première étape ; note de reprise effacée.")
+    lines.append("- Vos documents fournis (userfileinput/) et les notebooks SourceBook sont gardés.")
+    return "\n".join(lines)
+
+
 def project_tool(args: dict | None = None, **_: Any) -> str:
     """The ``uqac_project`` tool. ``create``: the project folder the user named, in the folder they gave, and
     the board of phase 1. ``start_phase``: move a project to a phase and create its board. ``card_done``:
@@ -2730,7 +2796,7 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
     if action not in ("pick_folder", "pick_file", "save_file", "start_phase", "card_done", "write_fiche",
                       "write_dossier", "read_dossier", "open_file", "read_fiche", "list_references", "save_state",
                       "resume", "list_projects", "card_wait", "card_start", "card_note", "card_reopen",
-                      "card_add", "create_sourcebook"):
+                      "card_add", "create_sourcebook", "restart_phase"):
         return ("Unknown action. Use « create », « create_sourcebook », « pick_folder », « pick_file », « save_file », « start_phase », "
                 "« card_done », « write_fiche », « write_dossier », « open_file », « read_fiche », « read_dossier », "
                 "« list_references », « save_state », "
@@ -2781,6 +2847,8 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
         return write_fiche(root, args.get("fiche"), str(args.get("short_title") or ""))
     if action == "start_phase":
         return start_phase(root, phase)
+    if action == "restart_phase":
+        return restart_phase(root, phase)
     return complete_card(root, phase, str(args.get("card") or "").strip(), str(args.get("summary") or "").strip())
 
 
@@ -2811,7 +2879,10 @@ PROJECT_TOOL_SCHEMA = {
                     "the current best solutions with sourcebook_deep_research on that notebook, and use the notebook as "
                     "the project's reference in every later phase. With « solution »: one notebook per proposed solution "
                     "(« UQAC · <projet> · <solution> », its line in AGENTS.md), for its own deep research, reference and "
-                    "documentation. action « open_file »: "
+                    "documentation. action « restart_phase » (« phase »): only when the user asks to restart a phase from zero: "
+                    "archives what was produced in it and in later phases (<phase>/_archive/<date>/), empties their boards, "
+                    "and puts the project back at that phase with a fresh board; then start the phase from its first step. "
+                    "action « open_file »: "
                     "open a document of the project (« path ») in its default app on the user's computer, e.g. the "
                     "fiche in Word, when the user asks to see it. action « read_fiche »: read the Word fiche the user "
                     "reviewed (« path », default: the latest version): its current text, the user's Word comments with "
@@ -2830,7 +2901,7 @@ PROJECT_TOOL_SCHEMA = {
     "parameters": {
         "type": "object",
         "properties": {
-            "action": {"type": "string", "enum": ["create", "create_sourcebook", "pick_folder", "pick_file", "save_file", "start_phase", "card_done", "write_fiche", "write_dossier", "open_file", "read_fiche", "read_dossier", "list_references", "save_state", "resume", "list_projects",
+            "action": {"type": "string", "enum": ["create", "create_sourcebook", "restart_phase", "pick_folder", "pick_file", "save_file", "start_phase", "card_done", "write_fiche", "write_dossier", "open_file", "read_fiche", "read_dossier", "list_references", "save_state", "resume", "list_projects",
                                                    "card_wait", "card_start", "card_note", "card_reopen", "card_add"]},
             "path": {"type": "string", "description": "save_file: full path of the file or folder the user attached. open_file: full path of the project's document to open. read_fiche: the .docx to read (default: the latest version)."},
             "title": {"type": "string", "description": "pick_folder, pick_file: the question shown in the dialog's title bar. card_add: the new step's title."},
@@ -2930,6 +3001,48 @@ def _resume_prompt_for(root: Path) -> str:
             "l'étape courante ou à une étape précédente.")
 
 
+def restart_phase_command(ctx, session_key: str, rest: str) -> str:
+    """/uqac recommencer <phase> <dossier>: restart that phase from zero (restart_phase), then the agent starts it in
+    this chat. Without a folder, the agent asks which project."""
+    here = _current_home().resolve()
+    if not any(a.installed and a.home.resolve() == here for a in bundled_agents()):
+        return "Tapez /uqac recommencer dans une conversation avec l'agent uqac (Agents → uqac)."
+    inject = getattr(ctx, "inject_message", None)
+    if inject is None:
+        return "/uqac recommencer fonctionne dans une conversation avec l'agent uqac, pas dans un terminal."
+    number, _, folder = rest.strip().partition(" ")
+    if not number.isdigit():
+        return "Tapez /uqac recommencer <phase> <dossier>, par exemple : /uqac recommencer 2 D:\\Projets\\lims"
+    phase, folder = int(number), folder.strip().strip('"«» ')
+    if not folder:
+        prompt = (f"/uqac recommencer {phase} — Je veux recommencer la phase {phase} d'un projet UQAC à zéro. Appelle "
+                  "`uqac_project` avec {\"action\": \"list_projects\"} et demande-moi avec `clarify` lequel (un choix par "
+                  "projet, les plus récents d'abord). Puis appelle {\"action\": \"restart_phase\", \"project\": <dossier>, "
+                  f"\"phase\": {phase}}}, montre-moi ce qui a été archivé, puis {{\"action\": \"resume\", \"project\": "
+                  "<dossier>} et commence la phase à sa première étape.")
+        try:
+            accepted = inject(prompt, role="user", session_key=session_key or None)
+        except Exception as exc:
+            return f"Impossible de recommencer la phase : {exc}"
+        return ("L'agent vous demande quel projet." if accepted else
+                "Impossible dans cette conversation : tapez /uqac init, puis redémarrez Hermes Desktop.")
+    root = _uqac_root(folder)
+    if root is None:
+        return f"« {folder} » n'est pas un dossier de projet UQAC. Tapez /uqac recommencer {phase} sans dossier pour choisir."
+    report = restart_phase(root, phase)
+    if report.startswith("✗"):
+        return report
+    prompt = (f"/uqac recommencer {phase} — La phase {phase} · {_phase_name(phase)} du projet « {_project_name(root)} » "
+              f"(dossier {root}) vient d'être recommencée à zéro :\n{report}\n\nAppelle `uqac_project` avec "
+              f"{{\"action\": \"resume\", \"project\": {json.dumps(str(root))}}} et commence la phase à sa première étape, "
+              "comme une phase neuve, en suivant son skill.")
+    try:
+        inject(prompt, role="user", session_key=session_key or None)
+    except Exception:
+        pass
+    return report
+
+
 def resume_project(ctx, session_key: str, folder: str = "") -> str:
     """Continue a project in the calling chat (a bundled agent's): the agent asks which, then reads its state.
     With a folder (the UQAC Projets page's « Reprendre »), that project directly."""
@@ -2983,6 +3096,8 @@ def run(raw_args: str, *, session_key: str = "", ctx=None) -> str:
         return new_project(ctx, session_key)
     if action in ("resume", "reprendre", "continue"):
         return resume_project(ctx, session_key, rest)
+    if action in ("recommencer", "restartphase", "restart-phase"):
+        return restart_phase_command(ctx, session_key, rest)
     if action in ("update", "maj"):
         return update(ctx, session_key)
     if action == "update-agents":

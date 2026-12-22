@@ -18,6 +18,7 @@
  * « Ouvrir la fiche » / « Ouvrir le dossier d'opportunité » / « Ouvrir le dossier »: POST /workspace/{id}/open
  *   (Word, Explorer, on this computer).
  * « À faire maintenant » (each project): the current card of the current phase, and the agent's next action.
+ * « Recommencer cette phase à zéro » (each started phase): /uqac recommencer <n> <dossier> in a chat with the agent.
  *
  * Plain ESM, uncompiled — uses jsx()/jsxs() from react/jsx-runtime.
  */
@@ -251,7 +252,42 @@ function ResumeSection({ phase }) {
   })
 }
 
-const PHASE_SECTIONS = [StatusSection, ResumeSection, CardsSection]
+// « Recommencer cette phase à zéro » (a started phase): confirm, then /uqac recommencer <n> <dossier> in a chat with
+// the uqac agent, which archives the phase's files, empties its board and the later ones', and starts it again.
+function RestartSection({ phase, project }) {
+  const [open, setOpen] = useState(false)
+  if (phase.status === 'upcoming' || !project?.folder) return null
+  const later = phase.number < 6 ? ` et des phases ${phase.number + 1} à 6` : ''
+  return jsxs('section', {
+    className: 'flex flex-wrap items-center justify-between gap-2 rounded-lg border border-(--ui-stroke-secondary) p-4',
+    children: [
+      jsxs('div', {
+        className: 'flex flex-col gap-0.5',
+        children: [
+          jsx('h3', { className: 'text-sm font-semibold', children: 'Recommencer la phase' }),
+          jsx('span', { className: 'text-xs text-(--ui-text-tertiary)', children: 'Repartir de la première étape, avec un dossier de phase vide (les fichiers sont archivés, pas supprimés).' })
+        ]
+      }),
+      jsx(Button, { size: 'sm', variant: 'outline', className: 'text-destructive', onClick: () => setOpen(true), children: 'Recommencer cette phase à zéro' }),
+      jsx(ConfirmDialog, {
+        open,
+        onClose: () => setOpen(false),
+        onConfirm: async () => {
+          setOpen(false)
+          await sendToUqacChat(`/uqac recommencer ${phase.number} ${project.folder}`)
+        },
+        destructive: true,
+        title: `Recommencer la phase ${phase.number} · ${phase.name} à zéro ?`,
+        description: `Les fichiers produits dans cette phase${later} (livrables Word, questions et réponses, analyses) sont déplacés dans <phase>/_archive/<date>/. Vos documents fournis (userfileinput) et les notebooks SourceBook sont gardés. Le tableau kanban repart à la première étape${later ? ' et les phases suivantes redeviennent à venir' : ''}. Une conversation avec l\u2019agent uqac s\u2019ouvre pour recommencer.`,
+        confirmLabel: 'Recommencer à zéro',
+        busyLabel: 'En cours…',
+        cancelLabel: 'Annuler'
+      })
+    ]
+  })
+}
+
+const PHASE_SECTIONS = [StatusSection, ResumeSection, CardsSection, RestartSection]
 
 // ---------------------------------------------------------------------------
 // « Tableau de bord » : the project at a glance (first tab)
@@ -302,45 +338,109 @@ function phaseCounts(phase) {
   }
 }
 
-function PhasesPanel({ data }) {
+// « Avancement » : the LGGRI overview diagram (docs/diagrams/1. Vue d'ensemble LGGRI.drawio) — 0 · Installation then
+// the six phases, chained — with each box coloured by the phase's state, and under it what the user can use.
+// A box opens its phase tab.
+const FLOW_TONE = {
+  done: { fill: '#d5e8d4', stroke: '#82b366', ink: '#1f3d1c', label: 'Terminée' },
+  current: { fill: '#dae8fc', stroke: '#6c8ebf', ink: '#14305c', label: 'En cours' },
+  upcoming: { fill: '#f5f5f5', stroke: '#c8c8c8', ink: '#8a8a8a', label: 'À venir' }
+}
+
+function FlowBox({ number, name, sub, status, onClick, strong }) {
+  const t = FLOW_TONE[status]
+  return jsx('button', {
+    type: 'button',
+    onClick,
+    title: onClick ? `Ouvrir l\u2019onglet de la phase ${number}` : undefined,
+    style: {
+      width: '100%', minHeight: 58, borderRadius: 8, padding: '6px 8px', cursor: onClick ? 'pointer' : 'default',
+      background: t.fill, border: `${strong ? 2.5 : 1}px solid ${t.stroke}`, color: t.ink,
+      display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center',
+      fontSize: 12, fontWeight: 600, lineHeight: 1.25
+    },
+    children: [`${number} · ${name}`, sub && jsx('span', { key: 's', style: { fontWeight: 400, fontSize: 11 }, children: sub })]
+  })
+}
+
+function FlowInfo({ lines }) {
+  return jsx('div', {
+    className: 'flex flex-col gap-1 pt-2 text-[11px] leading-snug',
+    children: lines.filter(Boolean).map((line, i) => (typeof line === 'string'
+      ? jsx('span', { key: i, className: 'text-(--ui-text-secondary)', children: line })
+      : jsx('div', { key: i, children: line })))
+  })
+}
+
+function PhasesPanel({ data, onOpenPhase }) {
   const all = data.phases.map(phaseCounts)
   const done = all.reduce((n, c) => n + c.done, 0)
   const total = all.reduce((n, c) => n + c.total, 0)
-  const current = data.phases.find((p) => p.number === data.current)
+  const deliverables = data.summary?.deliverables || []
+  const solutions = data.summary?.solution_notebooks || []
+  const notebook = data.summary?.notebook
+  const arrow = jsx('div', {
+    style: { flex: '0 0 18px', height: 58, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--ui-text-tertiary)' },
+    children: '\u2192'
+  })
+  const column = (key, box, info) => jsx('div', {
+    style: { flex: '1 1 0', minWidth: 118, display: 'flex', flexDirection: 'column' },
+    children: [box, info]
+  }, key)
+  const items = [
+    column('p0', jsx(FlowBox, { number: 0, name: 'Installation', sub: '/uqac init', status: 'done' }),
+      jsx(FlowInfo, { lines: ['Plugin et agent uqac installés.'] }))
+  ]
+  data.phases.forEach((p, i) => {
+    const c = all[i]
+    const current = p.status === 'current'
+    const card = current ? (p.cards || []).find((x) => x.current) || (p.cards || []).find((x) => x.status === 'blocked') : null
+    const doc = deliverables.find((d) => d.phase === p.number)
+    const lines = [
+      jsx('span', { style: { color: FLOW_TONE[p.status].stroke, fontWeight: 600 }, children: FLOW_TONE[p.status].label }),
+      p.board_exists
+        ? jsxs('div', { className: 'flex flex-col gap-0.5', children: [
+            jsx('span', { className: 'tabular-nums text-(--ui-text-secondary)', children: `${c.done} / ${c.total} étapes` }),
+            jsx(ProgressBar, { done: c.done, total: c.total, tone: FLOW_TONE[p.status].stroke })
+          ] })
+        : `${c.total} étapes prévues`,
+      c.waiting > 0 && jsx('span', { style: { color: '#f87171', fontWeight: 600 }, children: `${c.waiting} en attente de vous` }),
+      card && jsx('span', { className: 'text-(--ui-text-secondary)', children: ['Étape : ', jsx('b', { key: 'b', children: card.title })] }),
+      doc && jsxs('div', { className: 'flex flex-col gap-0.5', children: [
+        jsx('span', { className: 'text-(--ui-text-secondary)', children: `${doc.label} ${doc.version}${doc.statut ? ` · ${doc.statut}` : ''}` }),
+        jsx('button', {
+          type: 'button',
+          className: 'w-fit text-[11px] underline text-(--ui-text-secondary)',
+          onClick: () => openInWindows(data.project, doc.kind),
+          children: 'Ouvrir dans Word'
+        })
+      ] }),
+      p.number === 2 && notebook && `SourceBook : ${notebook.sources ?? '?'} source${notebook.sources > 1 ? 's' : ''}`,
+      p.number === 2 && solutions.length > 0 && `${solutions.length} solution${solutions.length > 1 ? 's' : ''} documentée${solutions.length > 1 ? 's' : ''}`
+    ]
+    items.push(arrow && jsx('div', { style: { flex: '0 0 18px' }, children: arrow }, `a${p.number}`))
+    items.push(column(`p${p.number}`, jsx(FlowBox, {
+      number: p.number, name: p.name, status: p.status, strong: current,
+      sub: p.number === 1 ? '/uqac newProject' : '', onClick: () => onOpenPhase?.(String(p.number))
+    }), jsx(FlowInfo, { lines })))
+  })
+  const legend = jsx('div', {
+    className: 'flex flex-wrap items-center gap-3 text-[11px] text-(--ui-text-tertiary)',
+    children: Object.values(FLOW_TONE).map((t) => jsxs('span', {
+      key: t.label,
+      className: 'flex items-center gap-1',
+      children: [jsx('span', { style: { width: 14, height: 10, borderRadius: 3, background: t.fill, border: `1px solid ${t.stroke}`, display: 'inline-block' } }), t.label]
+    }))
+  })
   return jsx(Panel, {
     title: 'Avancement',
-    aside: current ? `Phase ${current.number} sur ${data.phases.length} · ${done} / ${total} étapes terminées` : '',
+    aside: `Phase ${data.current} sur ${data.phases.length} · ${done} / ${total} étapes terminées`,
+    style: { gridColumn: '1 / -1' },
     children: jsxs('div', {
-      className: 'flex flex-col gap-2.5',
+      className: 'flex flex-col gap-3',
       children: [
-        jsx(ProgressBar, { done, total, tone: '#34d399' }),
-        ...data.phases.map((p, i) => {
-          const c = all[i]
-          const tone = p.status === 'done' ? 'var(--ui-text-tertiary)' : p.status === 'current' ? '#60a5fa' : 'var(--ui-stroke-secondary)'
-          return jsxs('div', {
-            key: p.number,
-            className: 'flex flex-col gap-1',
-            children: [
-              jsxs('div', {
-                className: 'flex items-center gap-2 text-xs',
-                children: [
-                  jsx('span', { className: 'w-4 shrink-0 text-center', children: STATUS_MARK[p.status] }),
-                  jsx('span', {
-                    className: `min-w-0 flex-1 truncate ${p.status === 'current' ? 'font-semibold' : p.status === 'upcoming' ? 'text-(--ui-text-tertiary)' : ''}`,
-                    children: `${p.number} · ${p.name}`
-                  }),
-                  c.waiting > 0 && jsx(Badge, { variant: 'outline', className: 'border-[#f87171] text-[10px] text-[#f87171]', children: `${c.waiting} en attente de vous` }),
-                  jsx('span', {
-                    className: 'shrink-0 tabular-nums text-[11px] text-(--ui-text-tertiary)',
-                    children: p.board_exists ? `${c.done} / ${c.total}` : p.status === 'upcoming' ? `${c.total} étapes prévues` : 'pas de tableau'
-                  }),
-                  jsx(Badge, { variant: p.status === 'current' ? 'secondary' : 'outline', className: 'w-20 justify-center text-[10px]', children: STATUS_LABEL[p.status] })
-                ]
-              }),
-              p.board_exists && jsx('div', { className: 'pl-6', children: jsx(ProgressBar, { done: c.done, total: c.total, tone }) })
-            ]
-          })
-        })
+        jsx('div', { style: { display: 'flex', alignItems: 'flex-start', gap: 0, overflowX: 'auto', paddingBottom: 4 }, children: items }),
+        legend
       ]
     })
   })
@@ -553,15 +653,15 @@ function HistoryPanel({ data }) {
   })
 }
 
-function ProjectDashboard({ data }) {
+function ProjectDashboard({ data, onOpenPhase }) {
   return jsxs('div', {
     className: 'p-5',
     // two columns when the page is wide enough, one otherwise (inline: the app's CSS may lack these classes)
     style: { display: 'grid', gap: 12, gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 420px), 1fr))', alignItems: 'start' },
     children: [
+      jsx(PhasesPanel, { data, onOpenPhase }),
       jsx(IdentityPanel, { data }),
       jsx(WaitingPanel, { data }),
-      jsx(PhasesPanel, { data }),
       jsxs('div', { className: 'flex flex-col gap-3', children: [jsx(DeliverablesPanel, { data }), jsx(FiguresPanel, { data }), jsx(SolutionsPanel, { data })] }),
       jsx(ActivityPanel, { data }),
       jsx(HistoryPanel, { data })
@@ -779,7 +879,7 @@ function ProjectPhases({ project, onDeleted }) {
       jsx(ScrollArea, {
         className: 'min-h-0 flex-1',
         children: onDashboard
-          ? jsx(ProjectDashboard, { data })
+          ? jsx(ProjectDashboard, { data, onOpenPhase: setTab })
           : jsx('div', {
               className: 'flex flex-col gap-3 p-5',
               children: PHASE_SECTIONS.map((Section, i) => jsx(Section, { key: i, phase, project: data.project }))

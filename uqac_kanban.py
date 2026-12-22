@@ -279,6 +279,17 @@ def reopen(slug: str, key: str, reason: str = "") -> str:
             + (f" Back to todo: {', '.join(later)}." if later else ""))
 
 
+def reset(slug: str) -> int:
+    """Archive every card of the board (a phase restarted from zero); ensure_board then makes fresh cards. Returns
+    how many cards were archived."""
+    kdb, _ = _api()
+    with _conn(slug) as conn:
+        cards = [c for c in _chain(conn, slug) if c["status"] != "archived"]
+        for card in cards:
+            kdb.archive_task(conn, card["id"])
+    return len(cards)
+
+
 def add(slug: str, key: str, title: str, body: str) -> str:
     """Add a step at the end of the chain (a revision of the deliverable, for example)."""
     kdb, _ = _api()
