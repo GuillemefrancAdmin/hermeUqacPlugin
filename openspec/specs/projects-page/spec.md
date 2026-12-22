@@ -87,6 +87,24 @@ Each phase of the stepper SHALL open a view with the phase's status (done, curre
 - **WHEN** the user opens phase 1 of a project in phase 1
 - **THEN** the view shows « En cours » and the cards of its board; phases 2 to 6 show as to come in the stepper, each saying how many steps it will get
 
+### Requirement: Phases under construction
+Phases 4 to 6 (Planification, Réalisation, Clôture et bilan), which the uqac agent does not run yet, SHALL be marked « 🚧 En construction » wherever the page shows them: a striped badge on their box of « Avancement » with « Pas encore offerte par l'agent uqac. », a 🚧 mark in the phase stepper, and a banner at the top of their phase view saying the agent does not do this phase yet and that phases 1 to 3 are ready. The badge SHALL read in the light and the dark theme.
+
+#### Scenario: Opening phase 4
+- **WHEN** the user presses 4 in a project
+- **THEN** the phase view starts with the banner « Phase 4 · Planification : en construction » above the phase's status
+
+### Requirement: Audio summaries on the dashboard
+The dashboard SHALL have a « Résumés audio » card listing every spoken summary of the project, grouped by phase in step order. Each row SHALL show the step's number and title, its short result (« Étape : »), the transcript (« Résumé : », three lines with « Lire tout » when longer), « ▶ Écouter » and when it was recorded. The data SHALL come from `summary.audio` of `GET /workspace/{id}/phases`.
+
+#### Scenario: Project with recordings
+- **WHEN** phase 1 of a project has nine steps done with a recording
+- **THEN** « Résumés audio » shows « Phase 1 · Fiche d'initiative · 9 étapes » and nine rows, each playable in the page
+
+#### Scenario: No recording yet
+- **WHEN** no step has a recording
+- **THEN** the card says that each finished step will have one
+
 ### Requirement: Spoken summary played in the page
 A done step that has a spoken summary SHALL show « ▶ Écouter » on its card. It SHALL play the recording inside the page with play, pause and its progress; only one recording SHALL play at a time. The player SHALL offer to open the file in Windows. A recording larger than 20 MB SHALL open in Windows instead.
 

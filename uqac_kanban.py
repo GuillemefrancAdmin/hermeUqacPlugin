@@ -160,13 +160,20 @@ def ensure_board(slug: str, cards: list[dict[str, str]], body_for) -> str:
         for old in LEGACY_CARDS:
             if old in by_key and old not in spec_keys:
                 kdb.archive_task(conn, by_key[old]["id"])
-        # Cards added during the phase (revisions), not in the list: they stay after it, in their order.
+        # Cards added during the phase (revisions), not in the list: they stay after it, in their order. A card
+        # the agent made as a sub-task of a step (a parent of a later card) is already in the chain: linking it
+        # after the last step would make a cycle, so it stays where it is.
         extra = [c for c in _chain(conn, slug) if c["key"] not in spec_keys and c["status"] != "archived"]
         for card in extra:
             if previous and previous not in card["parents"] and card["id"] != previous:
-                if not card["parents"]:
+                if card["parents"]:
+                    previous = card["id"]
+                    continue
+                try:
                     kdb.link_tasks(conn, previous, card["id"])
-                    linked += 1
+                except ValueError:  # « would create a cycle »: a sub-task feeding an earlier step
+                    continue
+                linked += 1
             previous = card["id"]
         _normalize(conn, _chain(conn, slug))
     parts = [f"{created} card(s) created" if created else "", f"{linked} link(s) added" if linked else "",

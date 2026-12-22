@@ -13,6 +13,8 @@
  *  - Phase (from the stepper): status, the agent's resume note, the kanban board drawn like Hermes's Kanban page,
  *    « Recommencer cette phase à zéro ». To show more in every phase view, add a component to PHASE_SECTIONS: it
  *    receives { phase, project }.
+ * Phases after BUILT_PHASES (4 to 6) are marked « En construction »: badge in Avancement, mark in the stepper,
+ * banner at the top of their phase view (ConstructionSection).
  * A done step with a spoken summary plays it in the page (« ▶ Écouter »: GET /workspace/{id}/audio, one at a time;
  * over 20 MB or on request it opens in Windows: POST /workspace/{id}/open, what « audio »).
  * « Nouveau projet » / « Reprendre »: open a chat with the uqac agent (host.newChat) and send /uqac newProject or
@@ -198,6 +200,12 @@ const CSS = `
 .uqac-tile-note{font-size:11px;color:var(--ui-text-tertiary);overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .uqac-cols{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));align-items:start}
 .uqac-span{grid-column:1/-1}
+.uqac-aud-phase{font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--ui-text-tertiary);padding:10px 0 2px}
+.uqac-aud-row{display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--uqac-line)}
+.uqac-aud-num{flex:0 0 28px;height:28px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;background:color-mix(in srgb,var(--uqac-done) 16%,transparent);color:var(--uqac-done)}
+.uqac-aud-text{font-size:12px;line-height:1.45;color:var(--ui-text-secondary);white-space:pre-line}
+.uqac-aud-text.is-short{overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
+.uqac-aud-side{flex:0 0 auto;display:flex;flex-direction:column;align-items:flex-end;gap:4px;min-width:150px}
 .uqac-section{padding:14px 16px;display:flex;flex-direction:column;gap:10px;min-width:0}
 .uqac-section-title{font-size:13px;font-weight:600;margin:0}
 .uqac-rows{display:flex;flex-direction:column}
@@ -235,6 +243,11 @@ const CSS = `
 .uqac-step.is-current .uqac-step-num{border-color:var(--uqac-current);color:var(--uqac-current);box-shadow:0 0 0 3px color-mix(in srgb,var(--uqac-current) 18%,transparent)}
 .uqac-step-line{flex:1 1 10px;min-width:6px;max-width:40px;height:2px;background:var(--uqac-line)}
 .uqac-step-line.is-done{background:var(--uqac-done)}
+.uqac-wip{display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:2px 8px;border-radius:5px;font-size:11px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:#1f1300;border:1.5px solid #b45309;background:repeating-linear-gradient(135deg,#fbbf24 0 10px,#fcd34d 10px 20px);white-space:nowrap}
+.uqac-wip-mini{padding:0 4px;font-size:11px;line-height:16px}
+.uqac-wip-banner{display:flex;align-items:flex-start;gap:12px;padding:14px 16px;border-radius:10px;border:2px solid #b45309;color:#1f1300;background:repeating-linear-gradient(135deg,#fde68a 0 18px,#fcd34d 18px 36px)}
+.uqac-wip-banner b{font-size:15px}
+.uqac-wip-banner .uqac-wip-icon{font-size:26px;line-height:1}
 .uqac-view-tab{border:1px solid var(--uqac-line);background:none;border-radius:6px;padding:5px 10px;font:inherit;font-size:12px;color:var(--ui-text-secondary);cursor:pointer;white-space:nowrap}
 .uqac-view-tab:hover{background:var(--uqac-ink-wash)}
 .uqac-view-tab.is-selected{border-color:var(--uqac-current);color:var(--ui-text-primary);background:color-mix(in srgb,var(--uqac-current) 10%,transparent)}
@@ -463,6 +476,20 @@ function Field({ label, value }) {
 }
 
 const PHASE_NAMES = ['Fiche d\u2019initiative', 'Dossier d\u2019opportunité', 'Dossier d\u2019affaires', 'Planification', 'Réalisation', 'Clôture et bilan']
+/** Phases the uqac agent runs today; the later ones are shown « En construction ». */
+const BUILT_PHASES = 3
+const underConstruction = (n) => Number(n) > BUILT_PHASES
+const WipBadge = () => h('span', { className: 'uqac-wip' }, '\u{1F6A7} En construction')
+
+/** First section of a phase view not built yet: a banner nobody can miss. */
+function ConstructionSection({ phase }) {
+  if (!underConstruction(phase.number)) return null
+  return h('div', { className: 'uqac-wip-banner', role: 'status' },
+    h('span', { className: 'uqac-wip-icon', 'aria-hidden': true }, '\u{1F6A7}'),
+    h('div', { className: 'flex flex-col gap-1' },
+      h('b', {}, `Phase ${phase.number} · ${phase.name} : en construction`),
+      h('span', {}, `L\u2019agent uqac ne fait pas encore cette phase. Les phases 1 à ${BUILT_PHASES} sont prêtes ; celle-ci arrivera dans une prochaine version du plugin.`)))
+}
 
 /** The mini stepper of a project card: 6 segments, done / current / to come. */
 function MiniStepper({ current, done }) {
@@ -486,9 +513,9 @@ function PhaseStepper({ phases, selected, onSelect }) {
       type: 'button',
       className: `uqac-step is-${p.status} ${selected === String(p.number) ? 'is-selected' : ''}`,
       'aria-current': selected === String(p.number) ? 'page' : undefined,
-      title: `${STATUS_LABEL[p.status]} · ${c.done} / ${c.total} étapes${c.waiting ? ` · ${c.waiting} en attente de vous` : ''} (touche ${p.number})`,
+      title: `${underConstruction(p.number) ? 'En construction · ' : ''}${STATUS_LABEL[p.status]} · ${c.done} / ${c.total} étapes${c.waiting ? ` · ${c.waiting} en attente de vous` : ''} (touche ${p.number})`,
       onClick: () => onSelect(String(p.number))
-    }, h('span', { className: 'uqac-step-num' }, p.status === 'done' ? '✓' : p.number), p.name))
+    }, h('span', { className: 'uqac-step-num' }, p.status === 'done' ? '✓' : p.number), p.name, underConstruction(p.number) && h('span', { className: 'uqac-wip uqac-wip-mini', 'aria-label': 'En construction' }, '\u{1F6A7}')))
   }
   return h('nav', { className: 'uqac-stepper', 'aria-label': 'Phases du projet' }, items)
 }
@@ -672,7 +699,7 @@ function RestartSection({ phase, project }) {
     h(RestartDialog, { phase, project, open, onClose: () => setOpen(false) }))
 }
 
-const PHASE_SECTIONS = [StatusSection, ResumeSection, CardsSection, RestartSection]
+const PHASE_SECTIONS = [ConstructionSection, StatusSection, ResumeSection, CardsSection, RestartSection]
 
 // ---------------------------------------------------------------------------
 // Dashboard: the project at a glance
@@ -716,7 +743,7 @@ const FLOW_TONE = {
   upcoming: { fill: '#f5f5f5', stroke: '#c8c8c8', ink: '#8a8a8a', label: 'À venir' }
 }
 
-function FlowBox({ number, name, sub, status, onClick, strong }) {
+function FlowBox({ number, name, sub, status, onClick, strong, wip }) {
   const t = FLOW_TONE[status]
   return h('button', {
     type: 'button',
@@ -729,7 +756,7 @@ function FlowBox({ number, name, sub, status, onClick, strong }) {
       display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center',
       fontSize: 12, fontWeight: 600, lineHeight: 1.25
     }
-  }, `${number} · ${name}`, sub && h('span', { style: { fontWeight: 400, fontSize: 11 } }, sub))
+  }, wip && h('span', { style: { marginBottom: 4 } }, h(WipBadge, {})), `${number} · ${name}`, sub && h('span', { style: { fontWeight: 400, fontSize: 11 } }, sub))
 }
 
 function PhasesPanel({ data, onOpenPhase }) {
@@ -751,10 +778,11 @@ function PhasesPanel({ data, onOpenPhase }) {
     const doc = deliverables.find((d) => d.phase === p.number)
     items.push(arrow(`a${p.number}`))
     items.push(column(`p${p.number}`, h(FlowBox, {
-      number: p.number, name: p.name, status: p.status, strong: current,
+      number: p.number, name: p.name, status: p.status, strong: current, wip: underConstruction(p.number),
       sub: p.number === 1 ? '/uqac newProject' : '', onClick: () => onOpenPhase?.(String(p.number))
     }), [
       h('span', { key: 's', style: { color: FLOW_TONE[p.status].stroke, fontWeight: 600 } }, FLOW_TONE[p.status].label),
+      underConstruction(p.number) && h('span', { key: 'wip', style: { color: '#b45309', fontWeight: 700 } }, 'Pas encore offerte par l\u2019agent uqac.'),
       p.board_exists
         ? h('div', { key: 'b', className: 'flex flex-col gap-0.5' }, h('span', { className: 'tabular-nums uqac-soft' }, `${c.done} / ${c.total} étapes`), h(Bar, { done: c.done, total: c.total, finished: p.status === 'done' }))
         : h('span', { key: 'b', className: 'uqac-soft' }, plural(c.total, 'étape prévue', 'étapes prévues')),
@@ -882,6 +910,40 @@ function HistorySection({ data }) {
           h('td', {}, r.version), h('td', { style: { whiteSpace: 'nowrap' } }, r.date), h('td', {}, r.actor), h('td', {}, r.action)))))))
 }
 
+/** « Résumés audio » : every spoken summary of the project, phase by phase, with what the step was and what it says. */
+function AudioRow({ item, project }) {
+  const [open, setOpen] = useState(false)
+  const long = (item.text || '').length > 420
+  return h('div', { className: 'uqac-aud-row' },
+    h('span', { className: 'uqac-aud-num', 'aria-hidden': true }, String(item.number).padStart(2, '0')),
+    h('div', { className: 'uqac-grow flex flex-col gap-1', style: { minWidth: 0 } },
+      h('span', { className: 'uqac-strong' }, item.title),
+      item.result && h('span', { className: 'uqac-soft uqac-small' }, h('b', {}, 'Étape : '), item.result),
+      item.text
+        ? h('div', { className: `uqac-aud-text ${open ? '' : 'is-short'}` }, h('b', {}, 'Résumé : '), item.text)
+        : h('span', { className: 'uqac-muted uqac-small' }, 'Pas de transcription.'),
+      long && h('button', { type: 'button', className: 'uqac-link uqac-small', style: { alignSelf: 'flex-start', textDecoration: 'underline' }, onClick: () => setOpen(!open) }, open ? 'Réduire' : 'Lire tout')),
+    h('div', { className: 'uqac-aud-side' },
+      h(AudioButton, { project, phase: { number: item.phase }, card: { number: item.number, key: item.key } }),
+      h('span', { className: 'uqac-muted uqac-small', title: `${item.file} · ${item.when.replace('T', ' ')}` }, ago(item.when))))
+}
+
+function AudioSection({ data }) {
+  const items = data.summary?.audio || []
+  const groups = []
+  for (const it of items) {
+    const g = groups[groups.length - 1]
+    if (g && g.phase === it.phase) g.items.push(it)
+    else groups.push({ phase: it.phase, name: it.phase_name, items: [it] })
+  }
+  return h(Section, { title: 'Résumés audio', aside: items.length ? plural(items.length, 'enregistrement') : '', className: 'uqac-span' },
+    !items.length
+      ? h('div', { className: 'uqac-muted uqac-small' }, 'Aucun résumé audio pour l\u2019instant : chaque étape terminée en aura un, à écouter ici.')
+      : groups.map((g) => h('div', { key: g.phase },
+        h('div', { className: 'uqac-aud-phase' }, `Phase ${g.phase} · ${g.name} · ${plural(g.items.length, 'étape')}`),
+        g.items.map((it) => h(AudioRow, { key: `${it.phase}-${it.number}-${it.key}`, item: it, project: data.project })))))
+}
+
 function ProjectDashboard({ data, onOpenPhase }) {
   return h('div', { className: 'flex flex-col gap-3.5' },
     h(Tiles, { data }),
@@ -889,6 +951,7 @@ function ProjectDashboard({ data, onOpenPhase }) {
       h(PhasesPanel, { data, onOpenPhase }),
       h(WaitingSection, { data }),
       h(TimelineSection, { data }),
+      h(AudioSection, { data }),
       h('div', { className: 'flex flex-col gap-3.5' }, h(DeliverablesSection, { data }), h(FiguresSection, { data })),
       h(IdentitySection, { data }),
       h(SourceBookSection, { data }),

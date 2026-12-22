@@ -54,6 +54,13 @@ The board SHALL have at most one current step: the first card not done. It SHALL
 - **WHEN** `card_add` is called with key `revision-1` and title « Révision de la fiche V2 »
 - **THEN** the card is added after the last step, and the same call again answers that the key is already on the board
 
+### Requirement: Sub-tasks made by the agent
+A card the agent creates on the board outside the process steps, as a sub-task feeding a step (a parent of a later card), SHALL stay where it is when the board is made up to date: linking it after the last step would make a cycle, which Hermes refuses. Reading the board SHALL never fail because of such a card.
+
+#### Scenario: Four analyses feeding « faisabilite »
+- **WHEN** the phase-2 board holds four sub-tasks without parents that are parents of `faisabilite`, and the project is resumed
+- **THEN** the board is read, its steps are listed in order, and no link is added to the sub-tasks
+
 ### Requirement: No assignee on cards
 The cards SHALL be created without an assignee, so that Hermes runs no agent on them by itself. `kanban.default_assignee` SHALL stay unset in Hermes's configuration.
 

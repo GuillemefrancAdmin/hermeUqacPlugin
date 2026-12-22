@@ -605,7 +605,8 @@ def get_phases(project_id: str):
                         "affaires": affaires.name if affaires else None},
             "current": current, "phases": phases,
             "summary": {**_summary(root, fiche, dossier, affaires),
-                        "timeline": _timeline(root, {p["number"]: p["cards"] for p in phases if p["board_exists"]})}}
+                        "timeline": _timeline(root, {p["number"]: p["cards"] for p in phases if p["board_exists"]}),
+                        "audio": _audio_list(root, phases)}}
 
 
 # --- « Tableau de bord » : the project at a glance, from its Word documents and its folders ----------------
@@ -846,6 +847,34 @@ def _step_audio(root: Path, folder: str, number: int, key: str) -> Path | None:
     """The spoken summary of a finished step: <phase folder>/audio/<NN>-<key>.mp3 (step_audio.py)."""
     base = root / folder / "audio" / f"{number:02d}-{key}"
     return next((base.with_suffix(e) for e in AUDIO_EXTENSIONS if base.with_suffix(e).is_file()), None)
+
+
+def _audio_text(path: Path) -> str:
+    """The account a recording reads, without its spoken heading (« Projet … Phase … Étape … »)."""
+    try:
+        text = path.read_text(encoding="utf-8").strip()
+    except OSError:
+        return ""
+    head, sep, rest = text.partition("\n\n")
+    return (rest if sep and head.startswith("Projet ") else text).strip()[:4000]
+
+
+def _audio_list(root: Path, phases: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Every spoken summary of the project, phase by phase in step order: the dashboard's « Résumés audio »."""
+    out = []
+    for p in phases:
+        for card in p["cards"]:
+            if not card.get("audio"):
+                continue
+            file = _step_audio(root, p["folder"], card["number"], card["key"])
+            if not file:
+                continue
+            stat = file.stat()
+            out.append({"phase": p["number"], "phase_name": p["name"], "number": card["number"], "key": card["key"],
+                        "title": card.get("title") or card["key"], "result": card.get("result") or "",
+                        "text": _audio_text(file.with_suffix(".txt")), "file": f"{p['folder']}/audio/{file.name}",
+                        "size": stat.st_size, "ts": stat.st_mtime, "when": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(stat.st_mtime))})
+    return out
 
 
 def _latest_fiche(root: Path, phase: int = 1, prefix: str = "FI") -> Path | None:
