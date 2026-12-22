@@ -1,7 +1,7 @@
 ---
 name: dossier-opportunite
 description: "Rédiger le dossier d'opportunité d'un projet UQAC (phase 2 du processus LGGRI, gabarit « Dossier d'opportunité allégé » du Secrétariat du Conseil du trésor), en document Word : d'abord le notebook SourceBook du projet (documents du projet et recherche approfondie des meilleures solutions actuelles, la référence de tout le projet), puis la fiche d'initiative approuvée, une analyse de faisabilité et d'alignement, les options de solution et des rondes grill-me."
-version: 0.2.0
+version: 0.3.0
 author: "GuillemefrancAdmin"
 license: MIT
 platforms: [linux, macos, windows]
@@ -41,10 +41,10 @@ propose de terminer la phase 1.
 
 | Ordre | Clé | Étape | Terminée quand |
 |---|---|---|---|
-| 1 | `sourcebook` | 1. Constituer le SourceBook | Le notebook du projet existe, avec ses documents et la recherche, et l'état de l'art est écrit. |
+| 1 | `sourcebook` | 1. Constituer le SourceBook | Le notebook du projet existe, avec ses documents et une recherche approfondie par sujet lié à l'objectif du projet, et l'état de l'art est écrit. |
 | 2 | `faisabilite` | 2. Analyser | L'analyse de faisabilité et d'alignement est écrite. |
 | 3 | `valider-analyse` | 3. Valider l'analyse | Chaque point de l'analyse a une réponse de l'usager ou est « À préciser ». |
-| 4 | `options` | 4. Proposer les options | Les initiatives comparables et les scénarios sont proposés. |
+| 4 | `options` | 4. Proposer les options | Les initiatives comparables et les scénarios sont proposés, et chaque solution proposée (hors statu quo) a son notebook SourceBook avec sa recherche approfondie. |
 | 5 | `evaluer-options` | 5. Évaluer les options et chiffrer | Scénarios retenus, échéancier, budget, jalons et efforts sont décidés. |
 | 6 | `redaction` | 6. Rédiger | Le dossier est enregistré en Word (`write_dossier`). |
 | 7 | `approbation` | 7. Faire relire et approuver | L'usager a choisi « Approuver » ou « Modifier ». |
@@ -63,15 +63,23 @@ solutions. Il se constitue au tout début de la phase 2, avant toute analyse et 
    chaque phase. Rappelé plus tard, il garde le notebook et n'ajoute que ce qui est nouveau. Si SourceBook n'est
    pas chargé, l'outil le dit : transmets-le à l'usager (`/uqac init`) et continue à l'étape 2 sans notebook, en
    notant « SourceBook à constituer » dans la note de reprise.
-2. Formule le **type de projet** en une phrase, à partir de la fiche : le domaine et le besoin, sans nommer de
-   solution (ex. « gestion des données et des rapports d'essais d'un laboratoire universitaire accrédité,
-   système LIMS »).
-3. Appelle `sourcebook_deep_research` avec `{"notebook": <nb_…>, "topic": <ce que tu cherches>, "depth": "deep"}`,
-   en français et en anglais si le domaine s'y prête (deux appels). Ce que tu cherches : les meilleures
-   solutions actuelles pour ce type de projet, les familles de solutions (marché, libre, infonuagique, sur mesure),
-   les solutions retenues par des universités et des organismes publics (au Québec et ailleurs), les bonnes
-   pratiques, les normes et les exigences (sécurité, Loi 25, accréditations), les coûts et les durées publiés.
-   La recherche lit le web, ajoute les sources au notebook et en fait une synthèse citée.
+2. Tire de la fiche l'**objectif du projet** : `create_sourcebook` le donne (titre, situation souhaitée,
+   difficultés, bénéfices). Formule le **type de projet** en une phrase, sans nommer de solution (ex. « gestion
+   des données et des rapports d'essais d'un laboratoire universitaire accrédité »).
+3. **Recherche approfondie sur chaque sujet lié à l'objectif du projet.** Déduis de l'objectif de 4 à 8 sujets
+   de recherche : un sujet par besoin, difficulté ou bénéfice important de la fiche, plus le type de projet
+   lui-même. Exemples pour un laboratoire d'essais : les systèmes de gestion de laboratoire (LIMS) pour un
+   laboratoire accrédité ; la saisie automatique des données des instruments (viscosimètres, balances,
+   réfractomètres) ; l'intégrité des données et la traçabilité selon les normes du domaine ; la production
+   automatisée des rapports ; ce qu'ont fait des laboratoires universitaires comparables. Pour **chaque** sujet,
+   appelle `sourcebook_deep_research` avec `{"notebook": <nb_…>, "topic": <le sujet, précis>, "depth": "deep"}`,
+   en anglais aussi quand la documentation du domaine est surtout en anglais (un appel de plus). Chaque sujet
+   cherche : les meilleures solutions actuelles et leurs familles (marché, libre, infonuagique, sur mesure), ce
+   qu'ont retenu des universités et des organismes publics (au Québec et ailleurs), les bonnes pratiques, les
+   normes et les exigences (sécurité, Loi 25, accréditations), les coûts et les durées publiés. La recherche lit
+   le web, ajoute les sources au notebook et en fait une synthèse citée. Ne pose pas de question sur les sujets :
+   montre la liste à l'usager et lance les recherches. Si une recherche ne rapporte rien d'utile, reformule le
+   sujet et relance une fois.
 4. Avec `sourcebook_search` sur le notebook (mode `hybrid`, puis `exhaustive` au besoin), rassemble ce qu'il
    faut pour l'état de l'art et écris `2-dossier-opportunite/userreference/<AAAAMMJJ>_DO_Etat-de-l-art.md` :
 
@@ -79,6 +87,9 @@ solutions. Il se constitue au tout début de la phase 2, avant toute analyse et 
    # État de l'art : <type de projet>
 
    Notebook SourceBook : <nb_…> (« UQAC · <projet> »)  ·  Recherche du <JJ/MM/AAAA>
+
+   ## Objectif du projet et sujets de recherche
+   | Sujet | Lien avec l'objectif | Sources ajoutées | Ce qui en ressort |
 
    ## Familles de solutions
    - <famille> : <ce que c'est, pour qui, forces, limites> (<source>)
@@ -99,8 +110,8 @@ solutions. Il se constitue au tout début de la phase 2, avant toute analyse et 
    Chaque fait cite sa source du notebook ; rien sans source (une déduction est marquée « (déduit) »).
 5. Enregistre ce résumé dans le notebook (`sourcebook_save_note`, titre « État de l'art — <JJ/MM/AAAA> ») pour
    qu'il serve aux phases suivantes.
-6. Montre à l'usager en quelques lignes : le notebook (nom, nombre de sources), les familles de solutions et les
-   solutions les plus citées, et le chemin de l'état de l'art. Puis `card_done` (`sourcebook`) et passe à
+6. Montre à l'usager en quelques lignes : le notebook (nom, nombre de sources), les sujets cherchés, les
+   familles de solutions et les solutions les plus citées, et le chemin de l'état de l'art. Puis `card_done` (`sourcebook`) et passe à
    l'étape 2, sans demander de confirmation.
 
 **Pour tout le reste du projet**, le notebook est la première référence : cherche-y (`sourcebook_search`) avant
@@ -181,8 +192,28 @@ manque ») et la note de reprise (`save_state`) après chaque ronde.
    comme référence. Options du guide du SCT : modernisation de l'existant ; réutilisation d'une solution d'un
    autre organisme public ; service commun gouvernemental ; développement sur mesure ; acquisition d'une
    solution du marché ; logiciel libre ; solution infonuagique ; collaboration interorganisme ; hybride.
-3. Écris-les dans `<AAAAMMJJ>_DO_Options.md` (même dossier) et montre-les dans un tableau : scénario,
-   description, ta recommandation.
+3. Écris-les dans `<AAAAMMJJ>_DO_Options.md` (même dossier).
+4. **Un SourceBook par solution proposée.** Pour chaque scénario proposé, sauf le statu quo (le notebook du projet
+   le documente déjà), retenu ou écarté :
+   - `uqac_project` avec `{"action": "create_sourcebook", "project": <dossier>, "solution": <nom du scénario,
+     tel qu'écrit dans les options>}` : il crée une seule fois le notebook « UQAC · <projet> · <solution> » (sa
+     ligne dans l'`AGENTS.md` : « Notebook SourceBook solution « <solution> » : nb_… ») et y met l'état de l'art et
+     les options comme contexte.
+   - `sourcebook_deep_research` avec `{"notebook": <nb_… de la solution>, "topic": <la solution, appliquée à
+     l'objectif du projet>, "depth": "deep"}`, en anglais aussi si la documentation est surtout en anglais.
+     Ce qu'on cherche : ce qu'est la solution (produits ou approches précis, éditeurs), ses fonctions face aux
+     besoins de la fiche, l'intégration avec l'existant, l'hébergement, la sécurité et les renseignements
+     personnels (Loi 25), les licences et les coûts publiés, les durées de mise en œuvre, des organismes qui
+     l'utilisent (universités, organismes publics), ses limites et ses risques.
+   - Avec `sourcebook_search` sur ce notebook, ajoute à `<AAAAMMJJ>_DO_Options.md`, sous la solution : une fiche
+     courte (fonctions clés, coûts et durées publiés, références, limites), chaque fait avec sa source, et
+     l'id du notebook. Enregistre la même fiche dans le notebook de la solution (`sourcebook_save_note`, titre
+     « Fiche de la solution — <JJ/MM/AAAA> »).
+   - Une solution ajoutée plus tard (par l'usager, à l'étape 5) reçoit son notebook de la même façon. Rappeler
+     l'action pour une solution qui en a déjà un garde le même notebook.
+5. Montre les options dans un tableau : scénario, description, ta recommandation, notebook SourceBook (nombre de
+   sources). Ces notebooks sont la référence et la documentation de chaque solution pour la suite : le
+   dossier d'affaires et la planification compareront les solutions à partir d'eux.
 
 À ce stade, **aucune solution n'est choisie** : on retient les scénarios qui seront analysés à la planification.
 
@@ -267,12 +298,15 @@ la carte courante dit l'étape ; les fichiers de `2-dossier-opportunite/userrefe
 
 ## Vérification
 
-- [ ] Le notebook SourceBook du projet existe (id dans l'`AGENTS.md`), avec les documents du projet et la
-      recherche des meilleures solutions actuelles, et l'état de l'art est écrit avec ses sources
+- [ ] Le notebook SourceBook du projet existe (id dans l'`AGENTS.md`), avec les documents du projet et une
+      recherche approfondie (`depth` « deep ») pour chaque sujet lié à l'objectif du projet, et l'état de l'art
+      est écrit avec ses sources
 - [ ] La phase 1 a été relue en entier (fiche, revue, questions et réponses) avant la première question
 - [ ] Chaque nouveau document de la phase 2 est revu, et l'analyse est écrite avec ses sources
 - [ ] Au moins un critère d'autorisation est « Oui » et justifié
 - [ ] Les scénarios comprennent le statu quo et les options écartées avec leur raison
+- [ ] Chaque solution proposée (hors statu quo) a son notebook SourceBook « UQAC · <projet> · <solution> », avec
+      une recherche approfondie et sa fiche dans les options
 - [ ] Chaque montant et chaque durée vient de l'usager ou d'une source, sinon « À préciser »
 - [ ] Le dossier est un `.docx` écrit par `write_dossier`, sans « ⚠ À revoir » laissé sans explication
 - [ ] Chaque question et sa réponse sont dans le fichier de son thème, dans `2-dossier-opportunite/userreference/`

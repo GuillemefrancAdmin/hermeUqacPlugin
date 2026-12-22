@@ -465,6 +465,25 @@ function FiguresPanel({ data }) {
   })
 }
 
+function SolutionsPanel({ data }) {
+  const list = data.summary?.solution_notebooks || []
+  if (!list.length) return null
+  return jsx(Panel, {
+    title: 'Solutions proposées',
+    aside: 'Un notebook SourceBook par solution',
+    children: jsx('div', {
+      className: 'flex flex-col gap-1.5',
+      children: list.map((n) =>
+        jsx(Field, {
+          key: n.id,
+          label: n.solution,
+          value: `${n.id}${n.sources != null ? ` · ${n.sources} source${n.sources > 1 ? 's' : ''}` : ''}`
+        })
+      )
+    })
+  })
+}
+
 function ActivityPanel({ data }) {
   const activity = data.summary?.activity || []
   if (!activity.length) return null
@@ -543,7 +562,7 @@ function ProjectDashboard({ data }) {
       jsx(IdentityPanel, { data }),
       jsx(WaitingPanel, { data }),
       jsx(PhasesPanel, { data }),
-      jsxs('div', { className: 'flex flex-col gap-3', children: [jsx(DeliverablesPanel, { data }), jsx(FiguresPanel, { data })] }),
+      jsxs('div', { className: 'flex flex-col gap-3', children: [jsx(DeliverablesPanel, { data }), jsx(FiguresPanel, { data }), jsx(SolutionsPanel, { data })] }),
       jsx(ActivityPanel, { data }),
       jsx(HistoryPanel, { data })
     ]

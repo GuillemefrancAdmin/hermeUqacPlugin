@@ -2238,9 +2238,117 @@ def create_sourcebook(root: Path) -> str:
         lines.append(f"- Skipped (type SourceBook does not read): {len(skipped)}")
     if errors:
         lines.append(f"- Not read: {len(errors)} — " + "; ".join(errors[:5]))
-    lines.append(f"Next: sourcebook_deep_research with notebook « {nb_id} » (see the skill dossier-opportunite, "
-                 "step 1).")
+    objective = _project_objective(fiche)
+    if objective:
+        lines += ["", "## The project's objective (from the fiche) — derive the research subjects from it", objective]
+    lines.append(f"Next: one sourcebook_deep_research (depth « deep ») with notebook « {nb_id} » for EACH subject "
+                 "related to the project's objective (see the skill dossier-opportunite, step 1).")
     return "\n".join(lines)
+
+
+def solution_notebooks(root: Path) -> list[tuple[str, str]]:
+    """(solution, nb_…) of each solution's SourceBook notebook, from the lines « Notebook SourceBook solution
+    « <solution> » : nb_… » of AGENTS.md, in their order."""
+    try:
+        text = (root / "AGENTS.md").read_text(encoding="utf-8")
+    except OSError:
+        return []
+    return re.findall(rf"(?m)^{SOURCEBOOK_LINE} solution « (.+?) » : (nb_[\w-]+)", text)
+
+
+def create_solution_sourcebook(root: Path, solution: str) -> str:
+    """Phase 2, options: one SourceBook notebook per proposed solution (« UQAC · <projet> · <solution> »), its
+    reference and documentation. Created once per solution (the line « Notebook SourceBook solution « <solution> » :
+    nb_… » in AGENTS.md), with the project's état de l'art and options as context; the web research is the agent's
+    next call: sourcebook_deep_research on this notebook."""
+    solution = " ".join(str(solution or "").split()).strip(" «»\"'")
+    if not solution:
+        return "✗ « solution » is required: the name of the solution, as in the options (e.g. « LIMS infonuagique du marché »)."
+    modules = _sourcebook_modules()
+    if modules is None:
+        return ("✗ The SourceBook plugin is not loaded for this agent: tell the user to type /uqac init (it turns "
+                "sourcebook on), then to restart Hermes, and continue without it meanwhile.")
+    store, ingest = modules
+    name = _project_name(root)
+    known = next(((sol, nb) for sol, nb in solution_notebooks(root) if sol.casefold() == solution.casefold()), None)
+    solution, nb_id = known if known else (solution, "")
+    created = False
+    if nb_id:
+        try:
+            store.get_notebook(nb_id)
+        except Exception:
+            nb_id = ""
+    if not nb_id:
+        title = f"UQAC · {name} · {solution}"
+        try:
+            nb_id = store.create_notebook(title[:160], icon="book-open")["id"]
+        except Exception as exc:
+            return f"✗ SourceBook could not create the notebook: {exc}"
+        created = True
+        path = root / "AGENTS.md"
+        text = path.read_text(encoding="utf-8")
+        pattern = rf"(?m)^{SOURCEBOOK_LINE} solution « {re.escape(solution)} » : .*$"
+        line = f"{SOURCEBOOK_LINE} solution « {solution} » : {nb_id}"
+        if re.search(pattern, text, re.I):
+            text = re.sub(pattern, lambda _m: line, text, count=1, flags=re.I)
+        else:
+            last = list(re.finditer(rf"(?m)^{SOURCEBOOK_LINE}.*$", text)) or list(re.finditer(r"(?m)^Tableau kanban : .*$", text))
+            if last:
+                end = last[-1].end()
+                text = text[:end] + "\n" + line + text[end:]
+            else:
+                text = text.replace("\n\n", f"\n{line}\n\n", 1)
+        path.write_text(text, encoding="utf-8")
+    context = []
+    ref = root / PHASE_FOLDERS[1] / "userreference"
+    for pattern in ("*_DO_Etat-de-l-art.md", "*_DO_Options.md"):
+        found = sorted(ref.glob(pattern)) if ref.is_dir() else []
+        if found:
+            context.append(found[-1])
+    errors = []
+    for target in context:
+        try:
+            ingest.ingest_local_path(nb_id, str(target))
+        except Exception as exc:
+            errors.append(f"{target.name}: {exc}")
+    try:
+        count = len(store.list_sources(nb_id))
+    except Exception:
+        count = len(context)
+    lines = [f"✓ SourceBook notebook of the solution « {solution} » {'created' if created else 'kept'}: {nb_id} "
+             f"(« UQAC · {name} · {solution} »), {count} source(s); its line is in AGENTS.md.",
+             f"- Context added: {', '.join(t.name for t in context) or 'none yet (état de l’art and options files)'}"]
+    if errors:
+        lines.append("- Not read: " + "; ".join(errors))
+    lines.append(f"Next: sourcebook_deep_research (depth « deep ») with notebook « {nb_id} » on this solution "
+                 "(see the skill dossier-opportunite, step 4), then cite this notebook in the options.")
+    others = [f"« {sol} » ({nb})" for sol, nb in solution_notebooks(root) if nb != nb_id]
+    if others:
+        lines.append("Other solutions' notebooks: " + ", ".join(others))
+    return "\n".join(lines)
+
+
+def _project_objective(fiche: Path | None, limit: int = 1500) -> str:
+    """The fiche's title, desired situation, difficulties and benefits: what the SourceBook research is about."""
+    if fiche is None:
+        return ""
+    from . import fiche_docx
+    try:
+        text = fiche_docx.read(fiche)
+    except Exception:
+        return ""
+    body = text.split("## Commentaires (")[0]
+    out = []
+    m = re.search(r"(?m)^\| Titre \| (.+?) \|$", body)
+    if m:
+        out.append(f"Titre : {m.group(1)}")
+    for heading, label in (("Situation souhaitée", "Situation souhaitée"), ("Difficultés rencontrées", "Difficultés"),
+                           ("Êtes-vous en mesure d'identifier des bénéfices", "Bénéfices")):
+        m = re.search(rf"(?ms)^### {re.escape(heading)}[^\n]*\n(.*?)(?=^#)", body)
+        if m and m.group(1).strip() and m.group(1).strip() != fiche_docx.UNKNOWN:
+            part = m.group(1).strip()
+            out.append(f"{label} : {part[:limit]}{'…' if len(part) > limit else ''}")
+    return "\n".join(out)
 
 
 def write_dossier(root: Path, dossier: Any, short_title: str = "") -> str:
@@ -2404,7 +2512,9 @@ def project_state(root: Path) -> str:
     notebook = project_notebook(root)
     lines += [f"Notebook SourceBook du projet : {notebook} (la référence du projet : sourcebook_search avec ce notebook)"
               if notebook else
-              "Notebook SourceBook du projet : aucun encore (créé à la première étape de la phase 2, create_sourcebook)", ""]
+              "Notebook SourceBook du projet : aucun encore (créé à la première étape de la phase 2, create_sourcebook)"]
+    lines += [f"Notebook SourceBook de la solution « {sol} » : {nb}" for sol, nb in solution_notebooks(root)]
+    lines.append("")
     lines.append("## Note de reprise (AGENTS.md)")
     if state:
         lines += [f"- Mis à jour : {state.get('updated', '?')}"]
@@ -2660,6 +2770,8 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
     if action == "read_dossier":
         return read_fiche(root, str(args.get("path") or ""), phase=2)
     if action == "create_sourcebook":
+        if str(args.get("solution") or "").strip():
+            return create_solution_sourcebook(root, str(args.get("solution")))
         return create_sourcebook(root)
     if action == "write_dossier":
         return write_dossier(root, args.get("dossier"), str(args.get("short_title") or ""))
@@ -2697,7 +2809,9 @@ PROJECT_TOOL_SCHEMA = {
                     "AGENTS.md as « Notebook SourceBook »), and add the project's documents to it (latest fiche, "
                     "questions and answers, documents the user gave); run again, it adds only what is new. Then research "
                     "the current best solutions with sourcebook_deep_research on that notebook, and use the notebook as "
-                    "the project's reference in every later phase. action « open_file »: "
+                    "the project's reference in every later phase. With « solution »: one notebook per proposed solution "
+                    "(« UQAC · <projet> · <solution> », its line in AGENTS.md), for its own deep research, reference and "
+                    "documentation. action « open_file »: "
                     "open a document of the project (« path ») in its default app on the user's computer, e.g. the "
                     "fiche in Word, when the user asks to see it. action « read_fiche »: read the Word fiche the user "
                     "reviewed (« path », default: the latest version): its current text, the user's Word comments with "
@@ -2731,6 +2845,7 @@ PROJECT_TOOL_SCHEMA = {
             "pause": {"type": "boolean", "description": "save_state: true when the user pauses: the current step waits for the user."},
             "pending": {"type": "array", "items": {"type": "string"}, "description": "save_state: the questions asked but not answered yet, as asked."},
             "next": {"type": "string", "description": "save_state: the next action when the user comes back."},
+            "solution": {"type": "string", "description": "create_sourcebook: the name of a proposed solution, to create (once) its own SourceBook notebook; leave out for the project's notebook."},
             "short_title": {"type": "string", "description": "write_fiche, write_dossier: 2 to 4 words for the file name, e.g. « Evaluation VMware » (default: from titre)."},
             "fiche": {
                 "type": "object",

@@ -585,24 +585,33 @@ def _deliverable(path: Path, phase: int, label: str, kind: str, comments: int, s
             "statut": statut, "comments": comments, "open_in_word": (path.parent / ("~$" + path.name[2:])).exists()}
 
 
+def _notebook_sources(nb_id: str) -> int | None:
+    """How many sources the SourceBook notebook holds, from its folder in this Hermes (any agent); None if not found."""
+    try:
+        from hermes_constants import get_default_hermes_root
+        home = Path(get_default_hermes_root())
+        for base in [home, *sorted((home / "profiles").glob("*"))]:
+            sources = base / "plugin-data" / "sourcebook" / "notebooks" / nb_id / "sources"
+            if sources.is_dir():
+                return sum(1 for d in sources.iterdir() if d.is_dir())
+    except Exception:
+        pass
+    return None
+
+
+def _solution_notebooks(agents_md: str) -> list[dict[str, Any]]:
+    """Each proposed solution's SourceBook notebook (« Notebook SourceBook solution « <solution> » : nb_… »)."""
+    return [{"solution": sol, "id": nb, "sources": _notebook_sources(nb)}
+            for sol, nb in re.findall(r"(?m)^Notebook SourceBook solution « (.+?) » : (nb_[\w-]+)", agents_md)]
+
+
 def _notebook(agents_md: str) -> dict[str, Any] | None:
     """The project's SourceBook notebook (« Notebook SourceBook : nb_… (« titre ») » in AGENTS.md), with its count
     of sources when its folder is found in this Hermes (any agent's SourceBook data); None when there is none."""
     m = re.search(r"(?m)^Notebook SourceBook\s*:\s*(nb_[\w-]+)\s*(?:\(« (.+?) »\))?", agents_md)
     if not m:
         return None
-    out: dict[str, Any] = {"id": m.group(1), "title": m.group(2) or "", "sources": None}
-    try:
-        from hermes_constants import get_default_hermes_root
-        home = Path(get_default_hermes_root())
-        for base in [home, *sorted((home / "profiles").glob("*"))]:
-            sources = base / "plugin-data" / "sourcebook" / "notebooks" / m.group(1) / "sources"
-            if sources.is_dir():
-                out["sources"] = sum(1 for d in sources.iterdir() if d.is_dir())
-                break
-    except Exception:
-        pass
-    return out
+    return {"id": m.group(1), "title": m.group(2) or "", "sources": _notebook_sources(m.group(1))}
 
 
 def _summary(root: Path, fiche: Path | None, dossier: Path | None) -> dict[str, Any]:
@@ -653,7 +662,7 @@ def _summary(root: Path, fiche: Path | None, dossier: Path | None) -> dict[str, 
         if rounds or given or notes:
             activity.append({"phase": number, "rounds": len(rounds), "files": len(given), "notes": len(notes),
                              "themes": sorted(re.sub(r"^.*Questions-Reponses_", "", f.stem) for f in rounds)})
-    return {"created": created, "notebook": notebook, "identity": {k: v for k, v in identity.items() if v},
+    return {"created": created, "notebook": notebook, "solution_notebooks": _solution_notebooks(agents_md), "identity": {k: v for k, v in identity.items() if v},
             "deliverables": deliverables, "figures": figures, "history": history, "activity": activity}
 
 

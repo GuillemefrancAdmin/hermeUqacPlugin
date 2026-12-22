@@ -34,7 +34,7 @@
     - {key: sourcebook, title: "Constituer le SourceBook du projet : meilleures solutions actuelles", who: agent, step: "1. Constituer le SourceBook (create_sourcebook, recherche approfondie, état de l'art)"}
     - {key: faisabilite, title: "Analyser la faisabilité et l'alignement stratégique", who: agent, step: "2. Analyser (relire la phase 1, nouveaux documents, analyse)"}
     - {key: valider-analyse, title: "Valider l'analyse", who: usager, step: "3. Valider l'analyse — thèmes 1-Contexte, 2-Besoins, 3-Portee"}
-    - {key: options, title: "Proposer les options de solution", who: agent, step: "4. Proposer les options (initiatives comparables, scénarios)"}
+    - {key: options, title: "Proposer les options de solution", who: agent, step: "4. Proposer les options (initiatives comparables, scénarios, un SourceBook par solution)"}
     - {key: evaluer-options, title: "Évaluer les options", who: usager, step: "5. Évaluer les options et chiffrer — thèmes 4 à 6"}
     - {key: redaction, title: "Rédiger le dossier d'opportunité", who: agent, step: "6. Rédiger (write_dossier)"}
     - {key: approbation, title: "Valider la recommandation de poursuite", who: usager, step: "7. Faire relire et approuver"}
