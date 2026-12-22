@@ -1,7 +1,7 @@
 ---
 name: dossier-opportunite
 description: "Rédiger le dossier d'opportunité d'un projet UQAC (phase 2 du processus LGGRI, gabarit « Dossier d'opportunité allégé » du Secrétariat du Conseil du trésor), en document Word : d'abord le notebook SourceBook du projet (documents du projet et recherche approfondie des meilleures solutions actuelles, la référence de tout le projet), puis la fiche d'initiative approuvée, une analyse de faisabilité et d'alignement, les options de solution et des rondes grill-me."
-version: 0.3.1
+version: 0.3.2
 author: "GuillemefrancAdmin"
 license: MIT
 platforms: [linux, macos, windows]
@@ -37,7 +37,8 @@ propose de terminer la phase 1.
 ## Le tableau kanban de la phase : une carte par étape
 
 `start_phase` (phase 2) a créé le tableau ; les cartes suivent les étapes de ce skill. Termine chaque carte avec
-`uqac_project` `{"action": "card_done", "project": <dossier>, "phase": 2, "card": <clé>, "summary": <une ligne>}`.
+`uqac_project` `{"action": "card_done", "project": <dossier>, "phase": 2, "card": <clé>, "summary": <une ligne>,
+"audio": <l'étape racontée, 4 à 8 phrases>}` (voir `audio` dans tes instructions).
 
 | Ordre | Clé | Étape | Terminée quand |
 |---|---|---|---|

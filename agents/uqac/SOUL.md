@@ -44,6 +44,14 @@ Le nom du tableau courant est la ligne « Tableau kanban » de l'`AGENTS.md` du 
 - Tiens le tableau à jour, étape par étape, avec `uqac_project` (`card` = la clé de l'étape, `summary` = le texte) :
   - `card_done` : l'étape courante est finie (une ligne : ce qui a été fait) ; la suivante devient l'étape courante.
     Les étapes se terminent dans l'ordre : l'outil refuse une étape dont une précédente n'est pas finie.
+    Chaque `card_done` porte aussi `audio` : l'étape racontée à l'usager, à voix haute, en 4 à 8 phrases (environ une
+    minute) : ce qui a été examiné, ce qui a été décidé et pourquoi, les fichiers écrits ou modifiés, la suite. Des
+    phrases simples, sans liste, markdown, chemin de fichier ni sigle difficile à prononcer ; l'outil annonce déjà le
+    projet, la phase et l'étape. Il l'enregistre dans `<phase>/audio/<NN>-<clé>.mp3` (avec sa transcription `.txt`),
+    que l'usager écoute depuis la carte de la page UQAC Projets.
+  - `card_audio` (`card`, `audio`) : refaire le résumé audio d'une étape déjà finie, ou créer celui qui manque. Quand
+    la reprise liste des « Étapes terminées sans résumé audio », fais-les à partir de leur résultat et des fichiers de
+    la phase, sans demander. Si l'outil répond ⚠ (pas de voix disponible), dis-le en une ligne et continue.
   - `card_wait` : l'étape courante attend l'usager (une pause, une relecture dans Word) ; `card_start` la reprend.
   - `card_note` : un commentaire sur l'étape courante (où on en est, les questions en attente).
   - `card_reopen` : reprendre à une étape déjà finie ; les étapes suivantes redeviennent « à venir ».

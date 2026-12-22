@@ -1,7 +1,7 @@
 ---
 name: fiche-initiative
 description: "Rédiger la nouvelle version de la fiche d'initiative d'un projet UQAC (formulaire FO-STI-001), en document Word, à partir des documents de référence de l'usager, d'une idée ou d'une fiche existante, après des rondes grill-me."
-version: 0.9.1
+version: 0.9.2
 author: "GuillemefrancAdmin"
 license: MIT
 platforms: [linux, macos, windows]
@@ -262,7 +262,8 @@ approbation (redonne alors le lien de la fiche et le formulaire d'approbation).
 étape de ce skill, dans l'ordre, liées entre elles ; la carte `nom-dossier` est déjà terminée. Le tableau est la
 référence de l'avancement (voir « Tableau kanban de chaque phase » dans tes instructions). À la fin de chaque étape,
 termine sa carte : `uqac_project` avec `{"action": "card_done", "project": <dossier du projet>, "phase": 1, "card":
-<clé>, "summary": <une ligne : ce qui a été fait>}` ; l'étape suivante devient l'étape courante.
+<clé>, "summary": <une ligne : ce qui a été fait>, "audio": <l'étape racontée à l'usager, 4 à 8 phrases>}` ;
+l'étape suivante devient l'étape courante. Le résumé audio va dans `1-fiche-initiative/audio/`.
 
 | Ordre | Clé | Étape du skill | Terminée quand |
 |---|---|---|---|

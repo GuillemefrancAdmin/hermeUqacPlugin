@@ -387,8 +387,95 @@ def _cq_clarity(parsed: dict[str, Any], answers: dict[str, dict[str, str]]) -> d
             "answered": sum(1 for q in parsed["questions"] if q["id"] in answers)}
 
 
+DELIVERABLES = ((3, "DA", "affaires", "Dossier d'affaires"), (2, "DO", "dossier", "Dossier d'opportunité"),
+                (1, "FI", "fiche", "Fiche d'initiative"))
+_HOME_CACHE: dict[str, tuple[tuple, dict[str, Any]]] = {}
+
+
+def _phase_boards(root: Path, current: int) -> dict[int, list[dict[str, Any]]]:
+    """The cards of each phase that has a board, up to the current phase (never creates a board)."""
+    ua = _uqac_agent()
+    name = ua._project_name(root)
+    boards: dict[int, list[dict[str, Any]]] = {}
+    for number in range(1, max(current, 1) + 1):
+        cards = _board_cards(ua._board_slug_for(name, number))
+        if cards is not None:
+            boards[number] = cards
+    return boards
+
+
+def _home_key(root: Path, current: int) -> tuple:
+    """What the home card of a project depends on: AGENTS.md, the phase folders and their boards (mtimes)."""
+    ua = _uqac_agent()
+    paths = [root / "AGENTS.md"]
+    for folder in ua.PHASE_FOLDERS:
+        paths += [root / folder, root / folder / "userreference", root / folder / "userfileinput"]
+    try:
+        from hermes_constants import get_default_hermes_root
+        boards = Path(get_default_hermes_root()) / "kanban" / "boards"
+        name = ua._project_name(root)
+        for number in range(1, len(ua.PHASE_FOLDERS) + 1):
+            db = boards / ua._board_slug_for(name, number) / "kanban.db"
+            paths += [db, db.with_name("kanban.db-wal")]
+    except Exception:
+        pass
+    stamps = []
+    for path in paths:
+        try:
+            stamps.append(path.stat().st_mtime_ns)
+        except OSError:
+            stamps.append(0)
+    return (current, tuple(stamps))
+
+
+def _home_card(root: Path) -> dict[str, Any]:
+    """What a project's card on the home shows: its current phase and steps, what waits, its latest deliverable,
+    its last activity. Cached until a file, folder or board of the project changes."""
+    ua = _uqac_agent()
+    current = _current_phase(root) or 1
+    key = _home_key(root, current)
+    cached = _HOME_CACHE.get(str(root))
+    if cached and cached[0] == key:
+        return cached[1]
+    log.debug("uqac: home card of %s rebuilt", root)
+    boards = _phase_boards(root, current)
+    cards = boards.get(current)
+    waiting = next((c for c in cards or [] if c.get("status") == "blocked"), None)
+    deliverable = None
+    for phase, prefix, kind, label in DELIVERABLES:
+        latest = _latest_fiche(root, phase, prefix)
+        if latest is not None:
+            m = re.search(r"_V(\d+)\.docx$", latest.name, re.I)
+            deliverable = {"kind": kind, "label": label, "version": f"V{m.group(1)}" if m else "", "file": latest.name}
+            break
+    timeline = _timeline(root, boards)
+    last = timeline[0]["ts"] if timeline else None
+    if last is None:
+        try:
+            last = (root / "AGENTS.md").stat().st_mtime
+        except OSError:
+            last = None
+    planned = len(ua._phase_cards(current))
+    card = {
+        "phase_name": ua._phase_name(current),
+        "steps_done": sum(1 for c in cards or [] if c.get("status") == "done"),
+        "steps_total": len(cards) if cards else planned,
+        "waiting": waiting is not None,
+        "waiting_step": waiting.get("title") if waiting else None,
+        "deliverable": deliverable,
+        "last_activity": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(last)) if last else None,
+        "last_activity_ts": last,
+        "done": current == len(ua.PHASE_FOLDERS) and bool(cards) and all(c.get("status") == "done" for c in cards),
+    }
+    # Reading a board writes to its WAL: the key is taken again after the reads, so the next call matches it.
+    _HOME_CACHE[str(root)] = (_home_key(root, current), card)
+    return card
+
+
 @router.get("/projects")
 def list_uqac_projects():
+    """The UQAC projects for the page's home: id, name, folder, current phase, and what its card shows
+    (``_home_card``: phase name, steps done / total, waiting step, latest deliverable, last activity, done)."""
     _recover_projects()
     projects = _list_projects()
     out: list[dict[str, Any]] = []
@@ -400,6 +487,10 @@ def list_uqac_projects():
                                    "folder": str(root) if root else None,
                                    "phase": _current_phase(root) if root else 0}
         if root:
+            try:
+                summary.update(_home_card(root))
+            except Exception as exc:  # a broken project still lists, with its name and folder
+                log.warning("uqac: home card of %s failed: %s", root, exc)
             files = _cq_find_files(root)
             summary["questions_files"] = [
                 {"path": str(f.relative_to(root.resolve())).replace("\\", "/"),
@@ -470,7 +561,7 @@ def _board_cards(slug: str) -> list[dict[str, Any]] | None:
         return [{"id": t.id, "title": t.title, "status": t.status} for t in tasks]
     return [{"id": c["id"], "title": c["title"], "status": c["status"], "key": c["key"],
              "current": bool(c.get("current")), "result": c.get("result") or "",
-             "comments": c.get("comments") or []} for c in cards]
+             "comments": c.get("comments") or [], "completed_at": c.get("completed_at")} for c in cards]
 
 
 @router.get("/workspace/{project_id}/phases")
@@ -493,6 +584,10 @@ def get_phases(project_id: str):
         cards = _board_cards(slug)
         if cards == [] and number > current:  # emptied by « Recommencer » on an earlier phase: not started
             cards = None
+        for index, card in enumerate(cards or [], 1):
+            card["number"] = index
+            card["audio"] = bool(card.get("key") and card.get("status") == "done"
+                                 and _step_audio(root, folder, index, card["key"]))
         phases.append({
             "number": number,
             "folder": folder,
@@ -508,7 +603,9 @@ def get_phases(project_id: str):
     return {"project": {"id": proj.get("id"), "name": name, "folder": str(root),
                         "fiche": fiche.name if fiche else None, "dossier": dossier.name if dossier else None,
                         "affaires": affaires.name if affaires else None},
-            "current": current, "phases": phases, "summary": _summary(root, fiche, dossier, affaires)}
+            "current": current, "phases": phases,
+            "summary": {**_summary(root, fiche, dossier, affaires),
+                        "timeline": _timeline(root, {p["number"]: p["cards"] for p in phases if p["board_exists"]})}}
 
 
 # --- « Tableau de bord » : the project at a glance, from its Word documents and its folders ----------------
@@ -695,6 +792,62 @@ def _summary(root: Path, fiche: Path | None, dossier: Path | None, affaires: Pat
             "deliverables": deliverables, "figures": figures, "history": history, "activity": activity}
 
 
+TIMELINE_MAX = 200
+
+
+def _event(ts: float, phase: int, kind: str, title: str, detail: str = "") -> dict[str, Any]:
+    return {"ts": ts, "when": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(ts)), "phase": phase,
+            "kind": kind, "title": title, "detail": detail}
+
+
+def _timeline(root: Path, boards: dict[int, list[dict[str, Any]]]) -> list[dict[str, Any]]:
+    """What happened in the project, newest first: steps done (their board), versions of the deliverables,
+    question rounds saved, files given. Read from what exists; nothing is logged for it."""
+    ua = _uqac_agent()
+    events: list[dict[str, Any]] = []
+    for phase, cards in boards.items():
+        for c in cards:
+            if c.get("status") == "done" and c.get("completed_at"):
+                events.append(_event(float(c["completed_at"]), phase, "step", c.get("title") or "",
+                                     (c.get("result") or "")[:200]))
+    labels = {prefix: (phase, label) for phase, prefix, _kind, label in DELIVERABLES}
+    for number, folder in enumerate(ua.PHASE_FOLDERS, 1):
+        base = root / folder
+        if not base.is_dir():
+            continue
+        for f in base.glob("*_V*.docx"):
+            m = re.match(r"^(FI|DO|DA)_.*_V(\d+)\.docx$", f.name, re.I)
+            if m and not f.name.startswith("~$"):
+                events.append(_event(f.stat().st_mtime, number, "version",
+                                     f"{labels[m.group(1).upper()][1]} V{m.group(2)}", f.name))
+        ref = base / "userreference"
+        for f in ref.glob("*Questions-Reponses*.md") if ref.is_dir() else []:
+            try:
+                rounds = re.findall(r"(?m)^## Ronde (\d+)", f.read_text(encoding="utf-8", errors="replace"))
+            except OSError:
+                rounds = []
+            theme = re.sub(r"^.*Questions-Reponses_", "", f.stem).replace("-", " ")
+            events.append(_event(f.stat().st_mtime, number, "round",
+                                 f"Questions · {theme}" + (f" · ronde {rounds[-1]}" if rounds else ""), f.name))
+        given = base / "userfileinput"
+        for f in given.iterdir() if given.is_dir() else []:
+            if not f.name.startswith(("~$", ".")):
+                events.append(_event(f.stat().st_mtime, number, "file", f.name,
+                                     "dossier" if f.is_dir() else ""))
+    events.sort(key=lambda e: e["ts"], reverse=True)
+    return events[:TIMELINE_MAX]
+
+
+AUDIO_EXTENSIONS = (".mp3", ".ogg", ".wav")
+AUDIO_MAX_BYTES = 20 * 1024 * 1024
+
+
+def _step_audio(root: Path, folder: str, number: int, key: str) -> Path | None:
+    """The spoken summary of a finished step: <phase folder>/audio/<NN>-<key>.mp3 (step_audio.py)."""
+    base = root / folder / "audio" / f"{number:02d}-{key}"
+    return next((base.with_suffix(e) for e in AUDIO_EXTENSIONS if base.with_suffix(e).is_file()), None)
+
+
 def _latest_fiche(root: Path, phase: int = 1, prefix: str = "FI") -> Path | None:
     """The fiche d'initiative of the highest version (FI_<date>_<titre>_V<n>.docx), or None."""
     folder = root / _uqac_agent().PHASE_FOLDERS[phase - 1]
@@ -787,14 +940,58 @@ def _bring_to_front_later(target: Path) -> None:
         threading.Thread(target=run, name="uqac-bring-to-front", daemon=True).start()
 
 
+def _requested_audio(root: Path, phase: Any, number: Any, card: Any) -> Path | None:
+    """The recording of the step the page asks for, or None: phase 1–6, step number ≥ 1, a card key."""
+    try:
+        phase, number = int(phase or 0), int(number or 0)
+    except (TypeError, ValueError):
+        return None
+    key = str(card or "")
+    folders = _uqac_agent().PHASE_FOLDERS
+    if not (1 <= phase <= len(folders) and number > 0 and re.fullmatch(r"[a-z0-9-]+", key)):
+        return None
+    return _step_audio(root, folders[phase - 1], number, key)
+
+
+@router.get("/workspace/{project_id}/audio")
+def get_step_audio(project_id: str, phase: int = Query(0), number: int = Query(0), card: str = Query("")):
+    """The spoken summary of one step, for the page's player: ``{mime, size, data}`` (base64). Over 20 MB:
+    ``too_large`` (the page opens it in Windows instead)."""
+    import base64
+    root, error = _uqac_project_root(project_id)
+    if error:
+        return error
+    audio = _requested_audio(root, phase, number, card)
+    if audio is None:
+        return JSONResponse({"error": {"code": "not_found", "message": "Pas de résumé audio pour cette étape."}},
+                            status_code=404)
+    size = audio.stat().st_size
+    if size > AUDIO_MAX_BYTES:
+        return JSONResponse({"error": {"code": "too_large", "message": "Fichier audio trop gros pour la page."}},
+                            status_code=413)
+    mime = {".mp3": "audio/mpeg", ".ogg": "audio/ogg", ".wav": "audio/wav"}[audio.suffix.lower()]
+    return {"mime": mime, "size": size, "file": audio.name, "data": base64.b64encode(audio.read_bytes()).decode("ascii")}
+
+
 @router.post("/workspace/{project_id}/open")
 def open_in_windows(project_id: str, body: dict = Body(...)):
     """Open the project's folder (Explorer), or its latest fiche, dossier d'opportunité or dossier d'affaires
-    (Word), on this computer. Only those four."""
+    (Word), or the spoken summary of a step (what « audio », with « phase », « number », « card »), on this computer."""
     root, error = _uqac_project_root(project_id)
     if error:
         return error
     what = str(body.get("what") or "")
+    if what == "audio":  # the spoken summary of one step: phase number, step number and key
+        audio = _requested_audio(root, body.get("phase"), body.get("number"), body.get("card"))
+        if audio is None:
+            return JSONResponse({"error": {"code": "not_found", "message": "Pas de résumé audio pour cette étape."}},
+                                status_code=404)
+        try:
+            os.startfile(str(audio)) if hasattr(os, "startfile") else None  # noqa: S606 — a file of the project
+        except OSError as exc:
+            return JSONResponse({"error": {"code": "open_failed", "message": f"Impossible d'ouvrir {audio.name} : {exc}"}},
+                                status_code=500)
+        return {"ok": True, "opened": str(audio)}
     target = {"folder": lambda: root, "fiche": lambda: _latest_fiche(root),
               "dossier": lambda: _latest_dossier(root), "affaires": lambda: _latest_affaires(root)}.get(what, lambda: None)()
     if target is None:

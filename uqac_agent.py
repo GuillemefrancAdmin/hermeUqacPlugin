@@ -1841,7 +1841,10 @@ def create_project(name: str, parent: str) -> str:
     except Exception as exc:  # the folder is usable without it: report, never undo the folder
         lines.append(f"✗ Not registered in Hermes projects ({exc}); add the folder there by hand.")
     lines.append(create_phase_board(root, 1))
-    lines.append(complete_card(root, 1, "nom-dossier", f"{name} — {root}"))
+    lines.append(complete_card(root, 1, "nom-dossier", f"{name} — {root}",
+                               f"Le projet {name} est créé. Son dossier contient un dossier par phase du processus, "
+                               "un dossier commun pour la correspondance, et le fichier qui décrit le projet à l'agent. "
+                               "La prochaine étape est la fiche d'initiative."))
     lines.append(f"Save the fiche d'initiative in {root / PHASE_FOLDERS[0]}.")
     return "\n".join(lines)
 
@@ -2083,8 +2086,57 @@ def create_phase_board(root: Path, phase: int) -> str:
             + (f"; not created: {', '.join(failed)}" if failed else "") + ".")
 
 
-def complete_card(root: Path, phase: int, key: str, summary: str = "") -> str:
-    """Move the card *key* of the phase's board to Done; the next step becomes the current one."""
+def complete_card(root: Path, phase: int, key: str, summary: str = "", audio: str | None = None) -> str:
+    """Move the card *key* of the phase's board to Done; the next step becomes the current one. Then the step's
+    spoken summary (*audio*, else *summary*) is recorded in <phase folder>/audio/ (step_audio)."""
+    result = _complete_card(root, phase, key, summary)
+    if result.startswith("✓") and audio is not None:
+        result += "\n" + record_step_audio(root, phase, key, audio or summary)
+    return result
+
+
+def _step_number(root: Path, phase: int, key: str) -> tuple[int, str] | None:
+    """(number on the board, title) of a step of the phase, counted from 1; None when it is not there."""
+    cards = _board_cards(root, phase)
+    if cards is None:
+        cards = _phase_cards(phase)
+    for number, card in enumerate(cards, 1):
+        if card.get("key") == key:
+            return number, str(card.get("title") or key)
+    return None
+
+
+def record_step_audio(root: Path, phase: int, key: str, text: str) -> str:
+    """Record what was done in a step as speech: <phase folder>/audio/<NN>-<key>.mp3 and its .txt."""
+    text = (text or "").strip()
+    if not text:
+        return "⚠ Pas de résumé audio : « audio » est vide."
+    step = _step_number(root, phase, key)
+    if step is None:
+        return f"✗ La phase {phase} n'a pas d'étape « {key} »."
+    number, title = step
+    spoken = (f"Projet {_project_name(root)}. Phase {phase}, {_phase_name(phase)}. "
+              f"Étape {number}, {title.rstrip('.')}.\n\n{text}")
+    try:
+        from . import step_audio
+    except ImportError:
+        import step_audio  # type: ignore[no-redef]
+    return step_audio.record(root / PHASE_FOLDERS[phase - 1], number, key, spoken)
+
+
+def steps_without_audio(root: Path, phase: int) -> list[dict[str, Any]]:
+    """The finished steps of the phase that have no spoken summary yet."""
+    try:
+        from . import step_audio
+    except ImportError:
+        import step_audio  # type: ignore[no-redef]
+    cards = _board_cards(root, phase) or []
+    folder = root / PHASE_FOLDERS[phase - 1]
+    return [c for n, c in enumerate(cards, 1)
+            if c.get("status") == "done" and c.get("key") and step_audio.existing(folder, n, c["key"]) is None]
+
+
+def _complete_card(root: Path, phase: int, key: str, summary: str = "") -> str:
     slug = _board_slug_for(_project_name(root), phase)
     try:
         from . import uqac_kanban
@@ -2605,6 +2657,10 @@ def project_state(root: Path) -> str:
             lines += [f"  Commentaire : {c}" for c in current.get("comments") or []]
         else:
             lines += ["", "Toutes les étapes de la phase sont terminées."]
+        silent = steps_without_audio(root, phase)
+        if silent:
+            lines += ["", "Étapes terminées sans résumé audio (fais-le avec card_audio, à partir de leur résultat et "
+                      "des fichiers) : " + ", ".join(f"{c['title']} [{c['key']}]" for c in silent)]
     lines += ["", f"## Questions et réponses ({folder.name}/{USER_REF}/)"]
     qa_files = sorted((folder / USER_REF).glob("*.md"))
     revue_time = 0.0
@@ -2828,7 +2884,9 @@ def restart_phase(root: Path, phase: int) -> str:
     if started.startswith("✗") or "\n✗" in started:
         lines.append(started)
     if phase == 1:  # the project's name and folder are known: that step stays done
-        complete_card(root, 1, "nom-dossier", "Projet existant (phase recommencée à zéro).")
+        complete_card(root, 1, "nom-dossier", "Projet existant (phase recommencée à zéro).",
+                      "La phase 1 est recommencée à zéro. Le nom et le dossier du projet restent les mêmes ; "
+                      "ce qui avait été produit dans la phase est rangé dans ses archives.")
     path = root / "AGENTS.md"
     text = path.read_text(encoding="utf-8")
     text = re.sub(r"(?ms)^## Reprise\n.*?(?=^## |\Z)", "", text).rstrip() + "\n"
@@ -2861,12 +2919,13 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
     if action not in ("pick_folder", "pick_file", "save_file", "start_phase", "card_done", "write_fiche",
                       "write_dossier", "read_dossier", "write_affaires", "read_affaires", "open_file", "read_fiche",
                       "list_references", "save_state", "resume", "list_projects", "card_wait", "card_start", "card_note", "card_reopen",
-                      "card_add", "create_sourcebook", "restart_phase"):
+                      "card_add", "create_sourcebook", "restart_phase", "card_audio"):
         return ("Unknown action. Use « create », « create_sourcebook », « pick_folder », « pick_file », « save_file », « start_phase », "
                 "« card_done », « write_fiche », « write_dossier », « write_affaires », « open_file », « read_fiche », "
                 "« read_dossier », « read_affaires », "
                 "« list_references », « save_state », "
-                "« resume », « list_projects », « card_wait », « card_start », « card_note », « card_reopen » or « card_add ».")
+                "« resume », « list_projects », « card_wait », « card_start », « card_note », « card_reopen », « card_add » "
+                "or « card_audio ».")
     root = _uqac_root(str(args.get("project") or ""))
     if root is None:
         return "✗ « project » must be the full path of a UQAC project folder (its AGENTS.md has « Type : UQAC »)."
@@ -2876,7 +2935,7 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
                                 2 if action in ("write_dossier", "read_dossier", "create_sourcebook") else
                                 3 if action in ("write_affaires", "read_affaires") else 0))
         if action in ("save_state", "resume", "card_wait", "card_start", "card_note", "card_reopen", "card_add",
-                      "card_done") and not args.get("phase"):
+                      "card_done", "card_audio") and not args.get("phase"):
             phase = _current_phase_of(root)
     except (TypeError, ValueError):
         phase = 0
@@ -2920,7 +2979,10 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
         return start_phase(root, phase)
     if action == "restart_phase":
         return restart_phase(root, phase)
-    return complete_card(root, phase, str(args.get("card") or "").strip(), str(args.get("summary") or "").strip())
+    if action == "card_audio":
+        return record_step_audio(root, phase, str(args.get("card") or "").strip(), str(args.get("audio") or ""))
+    return complete_card(root, phase, str(args.get("card") or "").strip(), str(args.get("summary") or "").strip(),
+                         str(args.get("audio") or ""))
 
 
 PROJECT_TOOL_SCHEMA = {
@@ -2972,11 +3034,13 @@ PROJECT_TOOL_SCHEMA = {
                     "current step): « card_done » finishes the current step (the next becomes current), « card_wait » "
                     "marks it waiting for the user (pause, Word review), « card_start » resumes it, « card_note » adds a "
                     "comment, « card_reopen » restarts at an earlier step (later steps go back to todo), « card_add » "
-                    "adds a step at the end (« card », « title »), e.g. a revision."),
+                    "adds a step at the end (« card », « title »), e.g. a revision. Every card_done carries « audio »: "
+                    "the step told aloud in French, recorded in <phase>/audio/<NN>-<card>.mp3 (with its .txt); "
+                    "« card_audio » (« card », « audio ») records or redoes it for a step already done."),
     "parameters": {
         "type": "object",
         "properties": {
-            "action": {"type": "string", "enum": ["create", "create_sourcebook", "restart_phase", "pick_folder", "pick_file", "save_file", "start_phase", "card_done", "write_fiche", "write_dossier", "write_affaires", "open_file", "read_fiche", "read_dossier", "read_affaires", "list_references", "save_state", "resume", "list_projects",
+            "action": {"type": "string", "enum": ["create", "create_sourcebook", "restart_phase", "pick_folder", "pick_file", "save_file", "start_phase", "card_done", "card_audio", "write_fiche", "write_dossier", "write_affaires", "open_file", "read_fiche", "read_dossier", "read_affaires", "list_references", "save_state", "resume", "list_projects",
                                                    "card_wait", "card_start", "card_note", "card_reopen", "card_add"]},
             "path": {"type": "string", "description": "save_file: full path of the file or folder the user attached. open_file: full path of the project's document to open. read_fiche: the .docx to read (default: the latest version)."},
             "title": {"type": "string", "description": "pick_folder, pick_file: the question shown in the dialog's title bar. card_add: the new step's title."},
@@ -2986,6 +3050,11 @@ PROJECT_TOOL_SCHEMA = {
             "project": {"type": "string", "description": "pick_folder, pick_file (documents to copy), save_file, start_phase, card_done: full path of the project folder."},
             "phase": {"type": "integer", "description": "pick_folder, pick_file, save_file (default 1), start_phase, card_done: the phase number, 1 to 6."},
             "card": {"type": "string", "description": "card_done, card_wait, card_start, card_note, card_reopen, card_add: the step's key (agents/phases.yaml, or as listed by « resume »), e.g. « redaction »."},
+            "audio": {"type": "string", "description": "card_done, card_audio: what was done in the step, told to "
+                      "the user in French, 4 to 8 spoken sentences (about one minute): what was looked at, what was "
+                      "decided and why, the files written or changed, what comes next. Plain sentences: no lists, "
+                      "markdown, file paths or abbreviations that read badly aloud. The project, phase and step are "
+                      "announced before it."},
             "summary": {"type": "string", "description": "card_done: one line on what was done. card_wait: what the user is waiting on. card_note: the comment. card_reopen: why. save_state: a few lines on what is settled and what remains."},
             "step": {"type": "string", "description": "save_state: where the work stands, e.g. « 2 · Comprendre le besoin — ronde 3 »."},
             "pause": {"type": "boolean", "description": "save_state: true when the user pauses: the current step waits for the user."},

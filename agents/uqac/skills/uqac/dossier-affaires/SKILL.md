@@ -1,7 +1,7 @@
 ---
 name: dossier-affaires
 description: "Rédiger le dossier d'affaires d'un projet UQAC (phase 3 du processus LGGRI, gabarit « Dossier d'affaires allégé » du Secrétariat du Conseil du trésor), en document Word : à partir du dossier d'opportunité approuvé et des notebooks SourceBook du projet et de ses solutions, comparer les solutions, faire choisir la solution recommandée, puis établir bénéfices, gouvernance, risques, efforts et informations financières avec des rondes grill-me."
-version: 0.1.0
+version: 0.1.1
 author: "GuillemefrancAdmin"
 license: MIT
 platforms: [linux, macos, windows]
@@ -39,7 +39,8 @@ Si la phase 3 n'est pas commencée (pas de tableau kanban de la phase 3), le dos
 ## Le tableau kanban de la phase : une carte par étape
 
 `start_phase` (phase 3) a créé le tableau. Termine chaque carte avec `uqac_project` `{"action": "card_done",
-"project": <dossier>, "phase": 3, "card": <clé>, "summary": <une ligne>}`.
+"project": <dossier>, "phase": 3, "card": <clé>, "summary": <une ligne>, "audio": <l'étape racontée, 4 à 8
+phrases>}` (voir `audio` dans tes instructions).
 
 | Ordre | Clé | Étape | Terminée quand |
 |---|---|---|---|

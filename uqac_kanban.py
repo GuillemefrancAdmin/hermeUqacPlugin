@@ -88,6 +88,7 @@ def _chain(conn: Any, slug: str) -> list[dict[str, Any]]:
             break
     return [{"id": t.id, "key": _key_of(slug, t), "title": t.title, "status": t.status,
              "result": t.result or "", "block_kind": getattr(t, "block_kind", None),
+             "completed_at": getattr(t, "completed_at", None),
              "parents": parents.get(t.id, [])} for t in (by_id[i] for i in order)]
 
 

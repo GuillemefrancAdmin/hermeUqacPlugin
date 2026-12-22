@@ -1,0 +1,119 @@
+# Spec Delta
+
+## Purpose
+
+The UQAC Projets page of Hermes Desktop: where the user sees every UQAC project at a glance, finds the one that needs them, and follows a project through its LGGRI phases, deliverables and steps.
+
+## ADDED Requirements
+
+### Requirement: Page in the Hermes Desktop sidebar
+The plugin SHALL add a « UQAC Projets » page to the Hermes Desktop sidebar (route `/uqac-projets`). It SHALL list the UQAC projects of every agent (Hermes projects whose `AGENTS.md` says « Type : UQAC »), once per folder. Everything the user reads on the page SHALL be in French. The page SHALL follow Hermes Desktop's design tokens, so it reads correctly in the light and the dark theme.
+
+#### Scenario: Opening the page
+- **WHEN** the user clicks « UQAC Projets » in the sidebar
+- **THEN** the page opens on the projects home, in the app's current theme
+
+### Requirement: Projects home
+The page SHALL open on a projects home: a header (title, number of projects, number waiting for the user, « + Nouveau projet ») and one card per project. A card SHALL show the project's name, its current phase number and name, a phase stepper, the steps done out of the steps of the current phase, the time of its last activity, and « Reprendre ». A project with a step « En attente de vous » SHALL be marked on its card.
+
+#### Scenario: Two projects, one waiting
+- **GIVEN** « Test DO » in phase 3 with 2 of 8 steps done, and « Ventoux » in phase 1 with a step waiting for the user
+- **WHEN** the user opens the page
+- **THEN** the header says « 2 projets · 1 en attente de vous », the card of « Ventoux » carries the « En attente de vous » marker, and the card of « Test DO » reads « Phase 3 · Dossier d'affaires » and « 2 / 8 étapes »
+
+#### Scenario: No project
+- **WHEN** no UQAC project exists
+- **THEN** the home shows an empty state explaining how to start one, with « + Nouveau projet »
+
+#### Scenario: New project
+- **WHEN** the user clicks « + Nouveau projet »
+- **THEN** a chat with the uqac agent opens and receives `/uqac newProject`; when the app cannot open it, the command is copied to the clipboard and the user is told so
+
+### Requirement: Find and sort projects
+The home SHALL offer a search field (matching the project's name or folder, accents and case ignored), a filter (Tous, En attente de vous, En cours, Terminés) and a sort (Activité récente, Nom, Phase). The default SHALL be Tous and Activité récente. The page SHALL remember the filter and the sort between visits, not the search text.
+
+#### Scenario: Searching
+- **WHEN** the user types « ventou » in the search field
+- **THEN** only the projects whose name or folder contains « Ventoux » (any case, any accent) remain
+
+#### Scenario: Only what waits for me
+- **WHEN** the user chooses « En attente de vous »
+- **THEN** only the projects with a step waiting for the user remain, and an empty result says so with a way back to « Tous »
+
+### Requirement: Project view
+Clicking a project's card SHALL open its view: a back link « ← Projets », the project's name, a badge with its current phase, « Reprendre » as the only primary action, and a « ⋯ » menu with Ouvrir le dossier, Ouvrir the latest deliverable (when one exists), Recommencer la phase and Supprimer. A phase stepper (0 · Installation, then phases 1 to 6; done, current or to come) SHALL let the user switch between the dashboard and each phase. The view SHALL open on the dashboard.
+
+#### Scenario: Opening a project
+- **WHEN** the user clicks the card of « Test DO »
+- **THEN** its dashboard opens, the stepper shows phases 1 and 2 done, 3 current, 4 to 6 to come, and « Reprendre » sends `/uqac resume <dossier>` to a chat with the uqac agent
+
+#### Scenario: Going back
+- **WHEN** the user clicks « ← Projets »
+- **THEN** the projects home shows again, with the search, filter and sort as they were
+
+### Requirement: À faire maintenant
+The project view SHALL show what to do now: the step waiting for the user first, else the current step of the current phase, with the agent's next action from the resume note when there is one.
+
+#### Scenario: A step waits for the user
+- **GIVEN** the current phase has a card « En attente de vous »
+- **WHEN** the project view opens
+- **THEN** « À faire maintenant » names that step and its last comment, marked as waiting for the user
+
+### Requirement: Dashboard key-figure tiles
+The dashboard SHALL open with a row of key-figure tiles: current phase, steps done, steps waiting for the user, latest deliverable with its version, and the total cost when a dossier gives one.
+
+#### Scenario: Project in phase 1 without a dossier
+- **GIVEN** a project in phase 1 with only a fiche d'initiative V2
+- **WHEN** its dashboard opens
+- **THEN** the tiles show the phase, the steps, what waits and « Fiche d'initiative V2 », and no cost tile
+
+### Requirement: Dashboard sections
+Under the tiles, the dashboard SHALL show, as grouped rows and never a card inside a card: the progress of every phase, who the project is for (from the fiche), the deliverables with version, status, Word comments and « Ouvrir », the dossier's key figures, the SourceBook notebooks and the documents' history. Until its data arrives it SHALL show placeholders shaped like its content.
+
+#### Scenario: Project in phase 3 with a dossier d'affaires
+- **GIVEN** a project whose latest dossier d'affaires gives a total cost of 2 664,2 k$
+- **WHEN** its dashboard opens
+- **THEN** a tile reads « Coût total 2 664,2 k$ » and the deliverables list the dossier d'affaires with its version and an « Ouvrir » action
+
+### Requirement: Activity timeline
+The dashboard SHALL show « Activité récente »: the project's events, newest first, each with its date and phase — a step done (with its result), a version of a deliverable written, a question round saved, a file given. It SHALL show the 15 latest events and let the user show more. A project's last activity on the home SHALL be the date of its newest event.
+
+#### Scenario: A step just done
+- **WHEN** the agent finishes the step « besoins-portee » of phase 3
+- **THEN** within 15 seconds the timeline's first event reads « Étape terminée · Préciser les besoins, la portée… » with phase 3 and the time, and the project's card on the home shows « il y a quelques minutes » or less
+
+### Requirement: Phase view
+Each phase of the stepper SHALL open a view with the phase's status (done, current or to come), for the current phase the agent's resume note, the phase's kanban board in process order with one column per status, and « Recommencer cette phase à zéro » for a started phase. A phase whose board does not exist yet SHALL say how many steps it will get. Reading the page SHALL never create a board. New content SHALL be addable to every phase view as one more section.
+
+#### Scenario: Project in phase 1
+- **WHEN** the user opens phase 1 of a project in phase 1
+- **THEN** the view shows « En cours » and the cards of its board; phases 2 to 6 show as to come in the stepper, each saying how many steps it will get
+
+### Requirement: Spoken summary played in the page
+A done step that has a spoken summary SHALL show « ▶ Écouter » on its card. It SHALL play the recording inside the page with play, pause and its progress; only one recording SHALL play at a time. The player SHALL offer to open the file in Windows. A recording larger than 20 MB SHALL open in Windows instead.
+
+#### Scenario: Listening to a step
+- **WHEN** the user clicks « ▶ Écouter » on the done step 2 of phase 3
+- **THEN** `3-dossier-affaires/audio/02-besoins-portee.mp3` plays in the page and its button turns to « ❚❚ Pause »
+
+#### Scenario: Missing recording
+- **WHEN** the recording was deleted after the page loaded and the user clicks « ▶ Écouter »
+- **THEN** the page says « Pas de résumé audio pour cette étape. » and nothing plays
+
+### Requirement: Keyboard shortcuts
+The page SHALL support: `/` or `Ctrl+K` to focus the search (on the home), `Esc` to go back to the projects home, `0` to open the dashboard and `1` to `6` a phase (in a project), `R` to resume the open project. Shortcuts SHALL do nothing while the user types in a field or a dialog is open, and SHALL be listed in a tooltip of the page header.
+
+#### Scenario: Opening phase 2 from the keyboard
+- **WHEN** a project is open and the user presses `2` outside any field
+- **THEN** the phase 2 view opens
+
+#### Scenario: Typing in the search
+- **WHEN** the search field has the focus and the user types « 2 »
+- **THEN** « 2 » is added to the search and no phase opens
+
+### Requirement: Deleting a project from the page
+The « ⋯ » menu's « Supprimer » SHALL first list what will be removed, ask the user to type the project's name, then remove the project's kanban boards, its entry in every agent's projects, the chats about this project only, and its folder, and show what was done. A drive, a home folder or the Hermes folder SHALL never be deleted. After deleting, the page SHALL go back to the projects home.
+
+#### Scenario: Confirmed deletion
+- **WHEN** the user chooses « Supprimer » for « Test DO » and types « Test DO »
+- **THEN** the project is removed, the report lists what was deleted, and the home no longer shows « Test DO »

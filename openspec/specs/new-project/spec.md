@@ -54,6 +54,18 @@ At the start of each LGGRI phase, the plugin SHALL create a Hermes kanban board 
 - **WHEN** the user approves the fiche d'initiative
 - **THEN** the card `approbation` of phase 1 is done, `AGENTS.md` shows « Phase courante : 2 · Dossier d'opportunité », and the board `<project>-2-dossier-opportunite` exists with the seven cards of phase 2, the first being `sourcebook` (the project's SourceBook notebook: `uqac_project` `create_sourcebook`, then a deep research of the current best solutions for this type of project)
 
+### Requirement: Spoken summary of each step
+Every `card_done` from the agent SHALL carry `audio`: what was done in the step, told in French in 4 to 8 spoken sentences. The plugin SHALL write it as `<phase folder>/audio/<NN>-<card>.txt` (announced by the project, the phase and the step) and record it as `<NN>-<card>.mp3`, NN being the step's number on the board ([`step_audio.py`](../../../step_audio.py)): Edge's voice `fr-CA-SylvieNeural`, else Hermes's `text_to_speech`, else a French Windows voice (`.wav`).
+- A step SHALL be done even when no voice could be made; the reply then says ⚠ and the transcript stays.
+- `card_audio` (`card`, `audio`) SHALL record or redo the summary of a step already done.
+- `resume` SHALL list the steps done without a summary; the agent SHALL make them with `card_audio`.
+- The UQAC Projets page SHALL show « ▶ Écouter » on each done card that has one; it opens the file in Windows (`POST /workspace/{id}/open`, `what: audio`).
+- `restart_phase` archives the phase's `audio/` folder with its other files.
+
+#### Scenario: Step done
+- **WHEN** the agent calls `card_done` for `besoins-portee` of phase 3 with `audio`
+- **THEN** `3-dossier-affaires/audio/02-besoins-portee.mp3` and `.txt` exist and the card shows « ▶ Écouter »
+
 ### Requirement: Dossier d'affaires (phase 3)
 When the user approves the dossier d'opportunité, the agent SHALL call `start_phase` with phase 3. Its board SHALL hold eight cards, in order: `relecture`, `besoins-portee`, `comparer`, `choisir`, `benefices-risques`, `efforts-couts`, `redaction`, `approbation`. The agent SHALL follow the skill `dossier-affaires`. It SHALL re-read the approved dossier d'opportunité and the SourceBook notebooks before any question. It SHALL compare the solutions, the statu quo included, and let the user choose the recommended one. `uqac_project` `write_affaires` SHALL write `3-dossier-affaires/DA_<yyyymmdd>_<title>_V<n>.docx` on the SCT's « Dossier d'affaires allégé » template, never overwriting a version.
 - The tool SHALL compute every total, percentage and risk gravity.
