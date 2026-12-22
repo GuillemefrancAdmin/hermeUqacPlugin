@@ -25,7 +25,10 @@ from contextlib import contextmanager
 
 AUTHOR = "uqac"
 # Cards of boards made before the chain, and the steps that replaced them (done when the old card was done).
-LEGACY_CARDS = {"entree": ("documents", "revue", "depart")}
+LEGACY_CARDS = {"entree": ("documents", "revue", "depart"),
+                # Phase 3 before its skill (0.0.45): its two first steps, now six; a done one carries over.
+                "details": ("relecture",),
+                "valider-details": ("besoins-portee",)}
 
 
 class KanbanUnavailable(RuntimeError):
@@ -113,7 +116,7 @@ def _force_done(conn: Any, task_id: str, result: str) -> None:
 
 def _normalize(conn: Any, chain: list[dict[str, Any]]) -> None:
     """One current step: the first card not done is ready (or blocked: waiting for the user); later open
-    cards are todo."""
+    cards, ready or blocked, are todo (a step added at the head of a started board, e.g. « sourcebook »)."""
     seen_open = False
     for card in chain:
         if card["status"] in ("done", "archived"):
@@ -122,7 +125,7 @@ def _normalize(conn: Any, chain: list[dict[str, Any]]) -> None:
             if card["status"] in ("todo", "triage"):
                 _set_status(conn, card["id"], "ready")
             seen_open = True
-        elif card["status"] == "ready":
+        elif card["status"] in ("ready", "blocked"):  # a step added before the current one: only one is open
             _set_status(conn, card["id"], "todo")
 
 

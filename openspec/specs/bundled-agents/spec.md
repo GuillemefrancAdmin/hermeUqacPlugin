@@ -35,7 +35,8 @@ A freshly installed agent SHALL be set up as follows:
 - it gets the current agent's model, provider and key, copied from file to file and never printed;
 - it is filed in the Desktop section « uqac » (id `sec-uqac`);
 - the UQAC plugin is installed and enabled in it, as in every agent;
-- the UQAC plugin may start an agent reply in it (`allow_gateway_injection`), which `/uqac init` needs.
+- the UQAC plugin may start an agent reply in it (`allow_gateway_injection`), which `/uqac init` needs;
+- its question forms wait 30 minutes for an answer (`agent.clarify_timeout: 1800`; Hermes's default is 90 s). An installed agent without that value SHALL be a pending item.
 
 #### Scenario: Agent ready after install
 - **WHEN** the `uqac` agent is installed by `/uqac init`

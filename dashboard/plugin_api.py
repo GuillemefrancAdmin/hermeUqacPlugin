@@ -504,10 +504,11 @@ def get_phases(project_id: str):
             "planned_cards": [c["title"] for c in ua._phase_cards(number)],
             "resume": state if number == current and state else None,
         })
-    fiche, dossier = _latest_fiche(root), _latest_dossier(root)
+    fiche, dossier, affaires = _latest_fiche(root), _latest_dossier(root), _latest_affaires(root)
     return {"project": {"id": proj.get("id"), "name": name, "folder": str(root),
-                        "fiche": fiche.name if fiche else None, "dossier": dossier.name if dossier else None},
-            "current": current, "phases": phases, "summary": _summary(root, fiche, dossier)}
+                        "fiche": fiche.name if fiche else None, "dossier": dossier.name if dossier else None,
+                        "affaires": affaires.name if affaires else None},
+            "current": current, "phases": phases, "summary": _summary(root, fiche, dossier, affaires)}
 
 
 # --- « Tableau de bord » : the project at a glance, from its Word documents and its folders ----------------
@@ -567,6 +568,11 @@ def _row_value(rows: list[tuple[str, list[str]]], label: str, index: int = 1) ->
     return ""
 
 
+def _row_in(rows: list[tuple[str, list[str]]], heading: str, label: str, index: int) -> str:
+    """Like _row_value, among the rows under a heading that starts with `heading` (« 5.1. »…)."""
+    return _row_value([(h, c) for h, c in rows if h.startswith(heading)], label, index)
+
+
 def _history(rows: list[tuple[str, list[str]]], document: str, columns: tuple[int, int, int, int]) -> list[dict]:
     """The rows of the document's history table (version, actor, action, date), header left out."""
     out = []
@@ -616,7 +622,7 @@ def _notebook(agents_md: str) -> dict[str, Any] | None:
     return {"id": m.group(1), "title": m.group(2) or "", "sources": _notebook_sources(m.group(1))}
 
 
-def _summary(root: Path, fiche: Path | None, dossier: Path | None) -> dict[str, Any]:
+def _summary(root: Path, fiche: Path | None, dossier: Path | None, affaires: Path | None = None) -> dict[str, Any]:
     """What the « Tableau de bord » tab shows: who and what the project is (from the fiche), its deliverables
     and their latest versions, the dossier's key figures, the history of the documents, and per phase how many
     question rounds were saved and how many files the user gave."""
@@ -649,10 +655,31 @@ def _summary(root: Path, fiche: Path | None, dossier: Path | None) -> dict[str, 
         deliverables.append(_deliverable(dossier, 2, "Dossier d'opportunité", "dossier", doc.get("comments", 0),
                                          _row_value(rows, "Statut")))
         history += _history(rows, "Dossier d'opportunité", (0, 3, 1, 2))
-        for label, name in (("Durée globale du projet", "Durée globale"), ("Coût total prévu", "Coût total prévu"),
-                            ("Phase de planification (voir 4.3)", "Budget de la planification"),
-                            ("Code du projet", "Code du projet")):
+        do_figures = (("Durée globale du projet", "Durée globale"), ("Coût total prévu", "Coût total prévu"),
+                      ("Phase de planification (voir 4.3)", "Budget de la planification"),
+                      ("Code du projet", "Code du projet"))
+        for label, name in () if affaires else do_figures:
             value = _row_value(rows, label)
+            if value:
+                figures.append([name, value])
+    if affaires:  # the dossier d'affaires refines the DO's figures: its own replace them
+        doc = _doc_tables(affaires)
+        rows = doc.get("rows", [])
+        if not identity.get("titre"):
+            identity["titre"] = _row_value(rows, "Projet")
+        deliverables.append(_deliverable(affaires, 3, "Dossier d'affaires", "affaires", doc.get("comments", 0),
+                                         _row_value(rows, "Statut")))
+        history += _history(rows, "Dossier d'affaires", (0, 3, 1, 2))
+        chosen = next((cells[0] for heading, cells in rows if heading.startswith("Solutions envisagées")
+                       and cells and "(recommandée)" in cells[0]), "")
+        for name, value in (
+                ("Solution recommandée", re.sub(r"^\d+\.\s*|\s*\(recommandée\)$", "", chosen)),
+                ("Durée totale", _row_in(rows, "1.6.", "Durée totale du projet", 1)),
+                ("Coût de l'exécution", _row_in(rows, "5.1.", "Total — phase d'exécution", 5) and
+                 _row_in(rows, "5.1.", "Total — phase d'exécution", 5) + " k$"),
+                ("Coût total du projet", _row_in(rows, "5.1.", "Grand total", 5) and
+                 _row_in(rows, "5.1.", "Grand total", 5) + " k$"),
+                ("Code du projet", _row_value(rows, "Code du projet"))):
             if value:
                 figures.append([name, value])
     activity = []
@@ -679,6 +706,11 @@ def _latest_fiche(root: Path, phase: int = 1, prefix: str = "FI") -> Path | None
 def _latest_dossier(root: Path) -> Path | None:
     """The dossier d'opportunité of the highest version (DO_<date>_<titre>_V<n>.docx), or None."""
     return _latest_fiche(root, 2, "DO")
+
+
+def _latest_affaires(root: Path) -> Path | None:
+    """The dossier d'affaires of the highest version (DA_<date>_<titre>_V<n>.docx), or None."""
+    return _latest_fiche(root, 3, "DA")
 
 
 def _bring_to_front_later(target: Path) -> None:
@@ -757,17 +789,18 @@ def _bring_to_front_later(target: Path) -> None:
 
 @router.post("/workspace/{project_id}/open")
 def open_in_windows(project_id: str, body: dict = Body(...)):
-    """Open the project's folder (Explorer), or its latest fiche or dossier d'opportunité (Word), on this
-    computer. Only those three."""
+    """Open the project's folder (Explorer), or its latest fiche, dossier d'opportunité or dossier d'affaires
+    (Word), on this computer. Only those four."""
     root, error = _uqac_project_root(project_id)
     if error:
         return error
     what = str(body.get("what") or "")
     target = {"folder": lambda: root, "fiche": lambda: _latest_fiche(root),
-              "dossier": lambda: _latest_dossier(root)}.get(what, lambda: None)()
+              "dossier": lambda: _latest_dossier(root), "affaires": lambda: _latest_affaires(root)}.get(what, lambda: None)()
     if target is None:
         missing = {"fiche": "Aucune fiche d'initiative dans ce projet.",
-                   "dossier": "Aucun dossier d'opportunité dans ce projet."}
+                   "dossier": "Aucun dossier d'opportunité dans ce projet.",
+                   "affaires": "Aucun dossier d'affaires dans ce projet."}
         return JSONResponse({"error": {"code": "not_found", "message": missing.get(what, "Choix inconnu.")}},
                             status_code=404)
     try:

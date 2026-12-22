@@ -15,7 +15,8 @@
  * kanban boards, its entry in each agent's projects, the chats about it only, and its folder.
  * « Nouveau projet » / « Reprendre »: open a chat with the uqac agent (host.newChat) and send /uqac newProject or
  * /uqac resume <dossier> in it (host.composer.submit); when the app cannot, the command is copied to the clipboard.
- * « Ouvrir la fiche » / « Ouvrir le dossier d'opportunité » / « Ouvrir le dossier »: POST /workspace/{id}/open
+ * « Ouvrir la fiche » / « Ouvrir le dossier d'opportunité » / « Ouvrir le dossier d'affaires » / « Ouvrir le dossier »:
+ *   POST /workspace/{id}/open
  *   (Word, Explorer, on this computer).
  * « À faire maintenant » (each project): the current card of the current phase, and the agent's next action.
  * « Recommencer cette phase à zéro » (each started phase): /uqac recommencer <n> <dossier> in a chat with the agent.
@@ -517,7 +518,9 @@ function IdentityPanel({ data }) {
 function DeliverablesPanel({ data }) {
   const s = data.summary || {}
   const list = s.deliverables || []
-  const missing = data.current >= 2 && !list.some((d) => d.kind === 'dossier')
+  // The current phase's deliverable, when it is not written yet (phases 2 and 3 have one in Word)
+  const missing = { 2: ['dossier', 'Dossier d\u2019opportunité'], 3: ['affaires', 'Dossier d\u2019affaires'] }[data.current]
+  const notYet = missing && !list.some((d) => d.kind === missing[0]) ? missing[1] : null
   return jsx(Panel, {
     title: 'Livrables',
     children: jsxs('div', {
@@ -549,7 +552,7 @@ function DeliverablesPanel({ data }) {
             ]
           })
         ),
-        missing && jsx('div', { className: 'text-xs text-(--ui-text-tertiary)', children: 'Dossier d\u2019opportunité : pas encore rédigé.' })
+        notYet && jsx('div', { className: 'text-xs text-(--ui-text-tertiary)', children: `${notYet} : pas encore rédigé.` })
       ]
     })
   })
@@ -560,7 +563,8 @@ function FiguresPanel({ data }) {
   if (!figures.length) return null
   return jsx(Panel, {
     title: 'Chiffres clés',
-    aside: 'Dossier d\u2019opportunité',
+    // The dossier d'affaires' figures replace the dossier d'opportunité's once it is written
+    aside: (data.summary?.deliverables || []).some((d) => d.kind === 'affaires') ? 'Dossier d\u2019affaires' : 'Dossier d\u2019opportunité',
     children: jsx('div', { className: 'flex flex-col gap-1.5', children: figures.map(([label, value]) => jsx(Field, { key: label, label, value })) })
   })
 }
@@ -725,6 +729,13 @@ function NextActionBanner({ data }) {
             title: project.dossier,
             onClick: () => openInWindows(project, 'dossier'),
             children: "Ouvrir le dossier d'opportunité"
+          }),
+          project.affaires && jsx(Button, {
+            size: 'sm',
+            variant: 'outline',
+            title: project.affaires,
+            onClick: () => openInWindows(project, 'affaires'),
+            children: "Ouvrir le dossier d'affaires"
           }),
           jsx(Button, {
             size: 'sm',

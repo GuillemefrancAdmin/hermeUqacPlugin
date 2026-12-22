@@ -750,6 +750,30 @@ def _replies_allowed(home: Path) -> bool:
     return (entries.get(PLUGIN_NAME) or {}).get("allow_gateway_injection") is True
 
 
+# Hermes closes a clarify form after agent.clarify_timeout seconds (90 by default): too short for a user who
+# reads a long question; the agent then asks again and later requests wait behind it. 30 minutes for UQAC.
+CLARIFY_TIMEOUT_S = 1800
+
+
+def _clarify_timeout_set(home: Path) -> bool:
+    agent_cfg = _read_yaml(home / "config.yaml").get("agent")
+    value = agent_cfg.get("clarify_timeout") if isinstance(agent_cfg, dict) else None
+    try:
+        return int(value) == CLARIFY_TIMEOUT_S
+    except (TypeError, ValueError):
+        return False
+
+
+def _set_clarify_timeout(agent_name: str, home: Path) -> str | None:
+    """Give the agent's forms 30 minutes before they expire."""
+    if _clarify_timeout_set(home):
+        return None
+    code, out = _run_hermes(["-p", agent_name, "config", "set", "agent.clarify_timeout", str(CLARIFY_TIMEOUT_S)],
+                            CONFIG_TIMEOUT_S)
+    return (f"Les formulaires de cet agent attendent maintenant votre réponse {CLARIFY_TIMEOUT_S // 60} minutes."
+            if code == 0 else f"✗ impossible de régler le délai des formulaires de cet agent :\n{_tail(out, 4)}")
+
+
 def _allow_replies(agent_name: str, home: Path) -> str | None:
     """Let this plugin start an agent reply in a bundled agent (Hermes allows it only with this setting)."""
     if _replies_allowed(home):
@@ -789,7 +813,8 @@ def _agent_todo(agent: Agent) -> str | None:
         skills = ", ".join(i.rsplit("/", 1)[-1] for i in agent.required_skills())
         return (f"installe l'agent {agent.label} (version {bundled_version}) avec le plugin UQAC"
                 + (f", le skill {skills}" if skills else "")
-                + f", le modèle, le fournisseur et la clé de cet agent, dans la section « {SECTION_NAME} »"
+                + f", le modèle, le fournisseur et la clé de cet agent, dans la section « {SECTION_NAME} », "
+                + f"{CLARIFY_TIMEOUT_S // 60} minutes pour répondre à ses formulaires"
                 + (f" ; et son rappel du matin ({_schedule_label(REMINDER_SCHEDULE)}, dans sa Boîte de réception, "
                    "seulement quand un projet attend votre réponse)"
                    if agent.name in [a.name for a in _reminder_agents()] else ""))
@@ -807,6 +832,9 @@ def _agent_todo(agent: Agent) -> str | None:
                 "(son modèle, ses conversations et ses réglages sont gardés)")
     if not _replies_allowed(agent.home):
         return f"autorise le plugin UQAC à lancer une réponse dans {agent.label}"
+    if not _clarify_timeout_set(agent.home):
+        return (f"laisse {CLARIFY_TIMEOUT_S // 60} minutes pour répondre aux formulaires de {agent.label} "
+                "(Hermes les ferme après 90 secondes par défaut)")
     missing = agent.missing_skills()
     if missing:
         return (f"ajoute le skill {', '.join(i.rsplit('/', 1)[-1] for i in missing)} à {agent.label}, "
@@ -857,11 +885,12 @@ def _install_agent(agent: Agent) -> str:
         lines.append(f"✓ {agent.label} : {PLUGIN_NAME} — installé et activé" if code == 0
                      else f"✗ {agent.label} : {PLUGIN_NAME} — échec (code {code}) :\n{_tail(out, 6)}")
     note = _allow_replies(agent.name, agent.home)
+    timeout_note = _set_clarify_timeout(agent.name, agent.home)
     lines.extend(_install_skills(agent))
     # Its morning reminder comes with the agent, so a fresh setup stays one form of at most 5 questions.
     if agent.name in [a.name for a in _reminder_agents()] and _reminder_todo(agent):
         lines.append(_install_reminder(agent))
-    return "\n".join([*lines, *([note] if note else [])])
+    return "\n".join([*lines, *(n for n in (note, timeout_note) if n)])
 
 
 # --- Install / turn on a plugin -------------------------------------------------------------------
@@ -2383,6 +2412,35 @@ def write_dossier(root: Path, dossier: Any, short_title: str = "") -> str:
                + "\n".join(f"- {n}" for n in notes) if notes else ""))
 
 
+def write_affaires(root: Path, affaires: Any, short_title: str = "") -> str:
+    """Fill the Word template of the dossier d'affaires and save it as the next version in 3-dossier-affaires/,
+    with the totals of its tables computed here."""
+    from . import affaires_docx
+    if isinstance(affaires, str):
+        try:
+            affaires = json.loads(affaires)
+        except ValueError:
+            affaires = None
+    if not isinstance(affaires, dict) or not affaires:
+        return "✗ « affaires » must be an object with the fields of the dossier: " + ", ".join(affaires_docx.FIELDS) + "."
+    unknown = sorted(set(affaires) - set(affaires_docx.FIELDS))
+    folder = root / PHASE_FOLDERS[2]
+    versions = [int(m.group(1)) for f in folder.glob("DA_*_V*.docx") if (m := re.search(r"_V(\d+)\.docx$", f.name, re.I))]
+    version, affaires = _number_version(affaires, max(versions, default=0), actor="contributeur", text="description")
+    affaires = {**affaires, "version": f"V{version}", "statut": affaires.get("statut") or "Brouillon",
+                "date": affaires.get("date") or f"{datetime.now():%d/%m/%Y}"}
+    name = f"DA_{datetime.now():%Y%m%d}_{_title_slug(short_title or str(affaires.get('titre') or ''))}_V{version}.docx"
+    try:
+        out = affaires_docx.fill(affaires, folder / name)
+    except (OSError, KeyError, ValueError) as exc:
+        return f"✗ Could not write the Word dossier: {exc}"
+    notes = affaires_docx.check(affaires)
+    return (f"✓ Dossier d'affaires V{version} saved (Word): {out}\nLink: [{out.name}]({out.as_uri()})"
+            + (f"\n⚠ Ignored fields (not in the template): {', '.join(unknown)}." if unknown else "")
+            + ("\n⚠ À revoir selon le guide du SCT (tell the user, or fix and write again):\n"
+               + "\n".join(f"- {n}" for n in notes) if notes else ""))
+
+
 RESUME_HEADING = "## Reprise"
 RESUME_FIELDS = (("step", "Étape"), ("summary", "Où on en est"), ("pending", "Questions en attente"),
                  ("next", "Prochaine action"))
@@ -2570,9 +2628,10 @@ def project_state(root: Path) -> str:
     lines += ["", f"## Documents de référence ({folder.name}/{USER_FILES}/)",
               f"- {len(refs)} document(s)" + (" ; pas encore de revue écrite" if refs and not revue_time else "")]
     lines += [f"- Ajouté après la revue, à revoir : {f.relative_to(folder / USER_FILES)}" for f in newer]
-    if phase in (1, 2):
-        fiche = _latest_fiche(root) if phase == 1 else _latest_dossier(root)
-        lines += ["", "## Fiche d'initiative (Word)" if phase == 1 else "## Dossier d'opportunité (Word)"]
+    if phase in (1, 2, 3):
+        fiche = {1: _latest_fiche, 2: _latest_dossier, 3: _latest_affaires}[phase](root)
+        lines += ["", {1: "## Fiche d'initiative (Word)", 2: "## Dossier d'opportunité (Word)",
+                       3: "## Dossier d'affaires (Word)"}[phase]]
         if fiche is None:
             lines.append("Pas encore rédigée.")
         else:
@@ -2622,14 +2681,20 @@ def _latest_dossier(root: Path) -> Path | None:
     return max(found)[1] if found else None
 
 
+def _latest_affaires(root: Path) -> Path | None:
+    found = [(int(m.group(1)), f) for f in (root / PHASE_FOLDERS[2]).glob("DA_*_V*.docx")
+             if (m := re.search(r"_V(\d+)\.docx$", f.name, re.I))]
+    return max(found)[1] if found else None
+
+
 def read_fiche(root: Path, path: str = "", phase: int = 1) -> str:
-    """The fiche (phase 1) or the dossier d'opportunité (phase 2) as the user left it in Word: its text,
+    """The fiche (phase 1), the dossier d'opportunité (phase 2) or the dossier d'affaires (phase 3) as the user left it in Word: its text,
     their comments and their tracked changes."""
     from . import fiche_docx
-    latest = _latest_dossier if phase == 2 else _latest_fiche
+    latest = {2: _latest_dossier, 3: _latest_affaires}.get(phase, _latest_fiche)
     target = Path(path.strip().strip('"')) if path.strip() else latest(root)
     if target is None or not target.is_file():
-        where = f"{PHASE_FOLDERS[1]}/" if phase == 2 else f"{PHASE_FOLDERS[0]}/"
+        where = f"{PHASE_FOLDERS[phase - 1 if phase in (2, 3) else 0]}/"
         return f"✗ No Word document found{f' at {target}' if target else ' in ' + where}."
     note = ""
     if (target.parent / ("~$" + target.name[2:])).exists():
@@ -2794,11 +2859,12 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
     if action in ("pick_folder", "pick_file") and not args.get("project"):
         return pick_path(action[5:], str(args.get("title") or ""), str(args.get("start") or ""))
     if action not in ("pick_folder", "pick_file", "save_file", "start_phase", "card_done", "write_fiche",
-                      "write_dossier", "read_dossier", "open_file", "read_fiche", "list_references", "save_state",
-                      "resume", "list_projects", "card_wait", "card_start", "card_note", "card_reopen",
+                      "write_dossier", "read_dossier", "write_affaires", "read_affaires", "open_file", "read_fiche",
+                      "list_references", "save_state", "resume", "list_projects", "card_wait", "card_start", "card_note", "card_reopen",
                       "card_add", "create_sourcebook", "restart_phase"):
         return ("Unknown action. Use « create », « create_sourcebook », « pick_folder », « pick_file », « save_file », « start_phase », "
-                "« card_done », « write_fiche », « write_dossier », « open_file », « read_fiche », « read_dossier », "
+                "« card_done », « write_fiche », « write_dossier », « write_affaires », « open_file », « read_fiche », "
+                "« read_dossier », « read_affaires », "
                 "« list_references », « save_state », "
                 "« resume », « list_projects », « card_wait », « card_start », « card_note », « card_reopen » or « card_add ».")
     root = _uqac_root(str(args.get("project") or ""))
@@ -2807,7 +2873,8 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
     try:
         phase = int(args.get("phase") or (1 if action in ("pick_folder", "pick_file", "save_file", "write_fiche",
                                                           "open_file", "read_fiche", "list_references") else
-                                2 if action in ("write_dossier", "read_dossier", "create_sourcebook") else 0))
+                                2 if action in ("write_dossier", "read_dossier", "create_sourcebook") else
+                                3 if action in ("write_affaires", "read_affaires") else 0))
         if action in ("save_state", "resume", "card_wait", "card_start", "card_note", "card_reopen", "card_add",
                       "card_done") and not args.get("phase"):
             phase = _current_phase_of(root)
@@ -2835,6 +2902,10 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
         return read_fiche(root, str(args.get("path") or ""))
     if action == "read_dossier":
         return read_fiche(root, str(args.get("path") or ""), phase=2)
+    if action == "read_affaires":
+        return read_fiche(root, str(args.get("path") or ""), phase=3)
+    if action == "write_affaires":
+        return write_affaires(root, args.get("affaires"), str(args.get("short_title") or ""))
     if action == "create_sourcebook":
         if str(args.get("solution") or "").strip():
             return create_solution_sourcebook(root, str(args.get("solution")))
@@ -2872,7 +2943,11 @@ PROJECT_TOOL_SCHEMA = {
                     "« write_dossier » (phase 2): write the dossier d'opportunité (SCT « DO allégé ») as a Word document, "
                     "next version DO_<AAAAMMJJ>_<Titre-court>_V<n>.docx in 2-dossier-opportunite/; the tool computes every "
                     "total and percentage of its tables and reports what does not follow the SCT guide. action "
-                    "« read_dossier »: like read_fiche, for the dossier d'opportunité. action « create_sourcebook » (phase 2, "
+                    "« read_dossier »: like read_fiche, for the dossier d'opportunité. action « write_affaires » (phase 3): write the "
+                    "dossier d'affaires (SCT « DA allégé ») as a Word document, next version DA_<AAAAMMJJ>_<Titre-court>_V<n>.docx "
+                    "in 3-dossier-affaires/; the tool computes the totals, sub-totals and percentages of its tables and "
+                    "reports what does not follow the SCT guide. action « read_affaires »: like read_fiche, for the dossier "
+                    "d'affaires. action « create_sourcebook » (phase 2, "
                     "first step): create the project's SourceBook notebook once (« UQAC · <projet> », its id written in "
                     "AGENTS.md as « Notebook SourceBook »), and add the project's documents to it (latest fiche, "
                     "questions and answers, documents the user gave); run again, it adds only what is new. Then research "
@@ -2901,7 +2976,7 @@ PROJECT_TOOL_SCHEMA = {
     "parameters": {
         "type": "object",
         "properties": {
-            "action": {"type": "string", "enum": ["create", "create_sourcebook", "restart_phase", "pick_folder", "pick_file", "save_file", "start_phase", "card_done", "write_fiche", "write_dossier", "open_file", "read_fiche", "read_dossier", "list_references", "save_state", "resume", "list_projects",
+            "action": {"type": "string", "enum": ["create", "create_sourcebook", "restart_phase", "pick_folder", "pick_file", "save_file", "start_phase", "card_done", "write_fiche", "write_dossier", "write_affaires", "open_file", "read_fiche", "read_dossier", "read_affaires", "list_references", "save_state", "resume", "list_projects",
                                                    "card_wait", "card_start", "card_note", "card_reopen", "card_add"]},
             "path": {"type": "string", "description": "save_file: full path of the file or folder the user attached. open_file: full path of the project's document to open. read_fiche: the .docx to read (default: the latest version)."},
             "title": {"type": "string", "description": "pick_folder, pick_file: the question shown in the dialog's title bar. card_add: the new step's title."},
@@ -2917,7 +2992,7 @@ PROJECT_TOOL_SCHEMA = {
             "pending": {"type": "array", "items": {"type": "string"}, "description": "save_state: the questions asked but not answered yet, as asked."},
             "next": {"type": "string", "description": "save_state: the next action when the user comes back."},
             "solution": {"type": "string", "description": "create_sourcebook: the name of a proposed solution, to create (once) its own SourceBook notebook; leave out for the project's notebook."},
-            "short_title": {"type": "string", "description": "write_fiche, write_dossier: 2 to 4 words for the file name, e.g. « Evaluation VMware » (default: from titre)."},
+            "short_title": {"type": "string", "description": "write_fiche, write_dossier, write_affaires: 2 to 4 words for the file name, e.g. « Evaluation VMware » (default: from titre)."},
             "fiche": {
                 "type": "object",
                 "description": ("write_fiche: the fields of the fiche, in French. A text with line breaks gives one "
@@ -2985,6 +3060,51 @@ PROJECT_TOOL_SCHEMA = {
                     "repartition": {"type": "object", "description": ("{annees: [up to 4 labels like « 2027-2028 »], "
                                     "contributeurs: [{nom, investissements: [k$ per year], depenses: [k$ per year]}]}; "
                                     "its total must equal the budget's grand total.")},
+                },
+            },
+            "affaires": {
+                "type": "object",
+                "description": ("write_affaires: the fields of the dossier d'affaires, in French (see the skill "
+                                "dossier-affaires and templates/dossier-affaires.md, which give the shape of every "
+                                "table field). Texts: line breaks give paragraphs, lists give bullets; a field left "
+                                "out is « À préciser ». Amounts in k$, efforts in jours-personnes, risks scored 1 to "
+                                "4: give the parts only, the tool computes totals, percentages and gravity."),
+                "properties": {
+                    **{k: {"type": "string"} for k in (
+                        "titre", "code_projet", "date", "statut", "approuve_par", "approuve_le", "contexte",
+                        "criteres_note", "approche", "debut_execution", "echeancier_facteurs", "gestion_changement",
+                        "solutions_note", "solution_recommandee", "sodng", "resultats", "materialisation",
+                        "gouvernance", "risques_demarche", "efforts_note", "couts_hypotheses", "capitalisation",
+                        "incidence_note", "montage_note")},
+                    **{k: {"type": "array", "items": {"type": "string"}} for k in (
+                        "problematique", "besoins", "portee_inclus", "evolutions", "benefices")},
+                    "duree_planification_mois": {"type": "number"},
+                    "duree_execution_mois": {"type": "number"},
+                    "criteres": {"type": "object", "description": "{loi, benefices, desuetude}: « Oui — <justification> » or « Non »."},
+                    **{k: {"type": "array", "items": {"type": "object"}, "description": d} for k, d in (
+                        ("historique", "{version, description, date, contributeur}"),
+                        ("acronymes", "{sigle, signification}"),
+                        ("exclusions", "{element, projet, etat}"),
+                        ("jalons", "4 to 8: {description, debut, fin} (AAAA-MM-JJ)"),
+                        ("parties_prenantes", "{partie, roles}"),
+                        ("beneficiaires", "{categorie, precisions}"),
+                        ("initiatives", "{nom, description, mutualisation}"),
+                        ("solutions", "{nom, adequation, cout_k, recurrence_k, duree_mois, externes_pct, avantages, "
+                                      "inconvenients, recommandee (true for exactly one)}; include the statu quo"),
+                        ("services_communs", "{service, utilise (bool), justification}"),
+                        ("objectifs", "{objectif, resultats, moyens}"),
+                        ("risques", "{titre, probabilite, impact, mesures, probabilite_residuelle, impact_residuel}"))},
+                    **{k: {"type": "object", "description": d} for k, d in (
+                        ("efforts", "{planification: {mise_en_oeuvre, gestion_projet, gestion_risques}, execution: "
+                                    "{… + gestion_changement}, each {internes, externes}; personnes: {internes, externes}}"),
+                        ("couts", "{planification: {mise_en_oeuvre, gestion_projet, gestion_risques}, execution: {… + "
+                                  "gestion_changement, aleas, imprevus}, each {remuneration, ressources_externes, "
+                                  "impartition, acquisition} in k$}"),
+                        ("repartition", "{annees: [up to 5], planification: [{nom, investissements, depenses}], "
+                                        "execution: [{nom, investissements, depenses}]}"),
+                        ("incidence", "{annees: [up to 8], amortissement_actuelle, amortissement_nouvelle, "
+                                      "recurrence_actuelle, recurrence_nouvelle: [k$ per year]}"),
+                        ("montage", "{annees: [up to 4], sources: [{nom, groupe: gouvernement|autre, investissements, depenses}]}"))},
                 },
             },
         },

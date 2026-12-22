@@ -42,10 +42,14 @@
 3-dossier-affaires:
   name: Dossier d'affaires
   cards:
-    - {key: details, title: "Détailler options, coûts, bénéfices, risques et échéancier", who: agent}
-    - {key: valider-details, title: "Fournir et valider les détails", who: usager}
-    - {key: redaction, title: "Rédiger le dossier d'affaires allégé (gabarit SCT)", who: agent}
-    - {key: approbation, title: "Approuver le dossier d'affaires", who: usager}
+    - {key: relecture, title: "Relire le dossier d'opportunité, la planification et les SourceBook", who: agent, step: "1. Relire (DO approuvé, notebooks, nouveaux documents) et écrire le point de départ"}
+    - {key: besoins-portee, title: "Préciser les besoins, la portée, l'échéancier et les parties prenantes", who: usager, step: "2. Préciser — thèmes 1-Besoins, 2-Portee, 3-Parties-prenantes"}
+    - {key: comparer, title: "Comparer les solutions selon des critères", who: agent, step: "3. Comparer les solutions (critères, avantages, inconvénients, sécurité, infonuagique, services communs)"}
+    - {key: choisir, title: "Choisir la solution recommandée", who: usager, step: "4. Choisir — thème 4-Solution"}
+    - {key: benefices-risques, title: "Résultats, bénéfices, gouvernance et risques", who: usager, step: "5. Résultats, bénéfices, gouvernance et risques — thèmes 5 et 6"}
+    - {key: efforts-couts, title: "Échéancier, efforts et coûts de l'exécution", who: usager, step: "6. Chiffrer l'exécution — thème 7-Efforts-Couts"}
+    - {key: redaction, title: "Rédiger le dossier d'affaires", who: agent, step: "7. Rédiger (write_affaires)"}
+    - {key: approbation, title: "Faire approuver le dossier d'affaires", who: usager, step: "8. Faire relire et approuver"}
 
 4-planification:
   name: Planification

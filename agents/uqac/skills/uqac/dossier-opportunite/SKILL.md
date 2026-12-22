@@ -1,7 +1,7 @@
 ---
 name: dossier-opportunite
 description: "Rédiger le dossier d'opportunité d'un projet UQAC (phase 2 du processus LGGRI, gabarit « Dossier d'opportunité allégé » du Secrétariat du Conseil du trésor), en document Word : d'abord le notebook SourceBook du projet (documents du projet et recherche approfondie des meilleures solutions actuelles, la référence de tout le projet), puis la fiche d'initiative approuvée, une analyse de faisabilité et d'alignement, les options de solution et des rondes grill-me."
-version: 0.3.0
+version: 0.3.1
 author: "GuillemefrancAdmin"
 license: MIT
 platforms: [linux, macos, windows]
@@ -275,6 +275,7 @@ Comme pour la fiche d'initiative (étape 5 du skill `fiche-initiative`), avec `r
   « Pas maintenant »] ; « Je peux aussi : » (`multi_select`) [« Enregistrer la décision dans Memory Wiki »].
   Avant ce formulaire, rappelle `create_sourcebook` : le dossier approuvé et les documents de la phase rejoignent
   le notebook du projet.
+  Sur « Lancer le dossier d'affaires », charge le skill `dossier-affaires` et commence à son étape 1.
 - **Rejeter** : le projet est en pause ; propose d'enregistrer la décision et sa raison dans Memory Wiki.
 
 ## Pause et reprise

@@ -10,42 +10,42 @@
                 <mxCell id="title" parent="1" style="text;html=1;fontSize=28;fontStyle=1;align=left;verticalAlign=top;" value="Projet LGGRI : les grandes phases" vertex="1">
                     <mxGeometry height="50" width="800" y="-80" as="geometry"/>
                 </mxCell>
-                <mxCell id="p0" link="hermes%20command%20workflow/1.%20Phase%200%20%C2%B7%20uqac%20plugin-init.drawio" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=14;" value="&lt;b&gt;0 · Installation&lt;/b&gt;&lt;br&gt;/uqac init" vertex="1">
+                <UserObject id="p0" label="&lt;b&gt;0 · Installation&lt;/b&gt;&lt;br&gt;/uqac init" link="hermes%20command%20workflow/1.%20Phase%200%20%C2%B7%20uqac%20plugin-init.drawio" tooltip="Ouvrir le diagramme de la phase"><mxCell parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#d5e8d4;strokeColor=#82b366;fontSize=14;" vertex="1">
                     <mxGeometry height="80" width="180" as="geometry"/>
-                </mxCell>
+                </mxCell></UserObject>
                 <mxCell id="a1" edge="1" parent="1" source="p0" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" target="p1">
                     <mxGeometry relative="1" as="geometry"/>
                 </mxCell>
-                <mxCell id="p1" link="hermes%20command%20workflow/2.%20Phase%201%20%C2%B7%20Fiche%20d%27initiative.drawio" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=14;" value="&lt;b&gt;1 · Fiche d&#39;initiative&lt;/b&gt;&lt;br&gt;/uqac newProject" vertex="1">
+                <UserObject id="p1" label="&lt;b&gt;1 · Fiche d&#39;initiative&lt;/b&gt;&lt;br&gt;/uqac newProject" link="hermes%20command%20workflow/2.%20Phase%201%20%C2%B7%20Fiche%20d%27initiative.drawio" tooltip="Ouvrir le diagramme de la phase"><mxCell parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=14;" vertex="1">
                     <mxGeometry height="80" width="180" x="240" as="geometry"/>
-                </mxCell>
-                <mxCell id="p2" link="hermes%20command%20workflow/3.%20Phase%202%20%C2%B7%20Dossier%20d%27opportunit%C3%A9.drawio" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=14;" value="&lt;b&gt;2 · Dossier d&#39;opportunité&lt;/b&gt;" vertex="1">
+                </mxCell></UserObject>
+                <UserObject id="p2" label="&lt;b&gt;2 · Dossier d&#39;opportunité&lt;/b&gt;" link="hermes%20command%20workflow/3.%20Phase%202%20%C2%B7%20Dossier%20d%27opportunit%C3%A9.drawio" tooltip="Ouvrir le diagramme de la phase"><mxCell parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=14;" vertex="1">
                     <mxGeometry height="80" width="180" x="480" as="geometry"/>
-                </mxCell>
+                </mxCell></UserObject>
                 <mxCell id="a2" edge="1" parent="1" source="p1" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" target="p2">
                     <mxGeometry relative="1" as="geometry"/>
                 </mxCell>
-                <mxCell id="p3" link="hermes%20command%20workflow/4.%20Phase%203%20%C2%B7%20Dossier%20d%27affaires.drawio" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=14;" value="&lt;b&gt;3 · Dossier d&#39;affaires&lt;/b&gt;" vertex="1">
+                <UserObject id="p3" label="&lt;b&gt;3 · Dossier d&#39;affaires&lt;/b&gt;" link="hermes%20command%20workflow/4.%20Phase%203%20%C2%B7%20Dossier%20d%27affaires.drawio" tooltip="Ouvrir le diagramme de la phase"><mxCell parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=14;" vertex="1">
                     <mxGeometry height="80" width="180" x="720" as="geometry"/>
-                </mxCell>
+                </mxCell></UserObject>
                 <mxCell id="a3" edge="1" parent="1" source="p2" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" target="p3">
                     <mxGeometry relative="1" as="geometry"/>
                 </mxCell>
-                <mxCell id="p4" link="hermes%20command%20workflow/5.%20Phase%204%20%C2%B7%20Planification.drawio" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=14;" value="&lt;b&gt;4 · Planification&lt;/b&gt;" vertex="1">
+                <UserObject id="p4" label="&lt;b&gt;4 · Planification&lt;/b&gt;" link="hermes%20command%20workflow/5.%20Phase%204%20%C2%B7%20Planification.drawio" tooltip="Ouvrir le diagramme de la phase"><mxCell parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=14;" vertex="1">
                     <mxGeometry height="80" width="180" x="960" as="geometry"/>
-                </mxCell>
+                </mxCell></UserObject>
                 <mxCell id="a4" edge="1" parent="1" source="p3" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" target="p4">
                     <mxGeometry relative="1" as="geometry"/>
                 </mxCell>
-                <mxCell id="p5" link="hermes%20command%20workflow/6.%20Phase%205%20%C2%B7%20R%C3%A9alisation.drawio" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=14;" value="&lt;b&gt;5 · Réalisation&lt;/b&gt;" vertex="1">
+                <UserObject id="p5" label="&lt;b&gt;5 · Réalisation&lt;/b&gt;" link="hermes%20command%20workflow/6.%20Phase%205%20%C2%B7%20R%C3%A9alisation.drawio" tooltip="Ouvrir le diagramme de la phase"><mxCell parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=14;" vertex="1">
                     <mxGeometry height="80" width="180" x="1200" as="geometry"/>
-                </mxCell>
+                </mxCell></UserObject>
                 <mxCell id="a5" edge="1" parent="1" source="p4" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" target="p5">
                     <mxGeometry relative="1" as="geometry"/>
                 </mxCell>
-                <mxCell id="p6" link="hermes%20command%20workflow/7.%20Phase%206%20%C2%B7%20Cl%C3%B4ture%20et%20bilan.drawio" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=14;" value="&lt;b&gt;6 · Clôture et bilan&lt;/b&gt;" vertex="1">
+                <UserObject id="p6" label="&lt;b&gt;6 · Clôture et bilan&lt;/b&gt;" link="hermes%20command%20workflow/7.%20Phase%206%20%C2%B7%20Cl%C3%B4ture%20et%20bilan.drawio" tooltip="Ouvrir le diagramme de la phase"><mxCell parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#dae8fc;strokeColor=#6c8ebf;fontSize=14;" vertex="1">
                     <mxGeometry height="80" width="180" x="1440" as="geometry"/>
-                </mxCell>
+                </mxCell></UserObject>
                 <mxCell id="a6" edge="1" parent="1" source="p5" style="edgeStyle=orthogonalEdgeStyle;rounded=0;html=1;endArrow=block;endFill=1;exitX=1;exitY=0.5;entryX=0;entryY=0.5;" target="p6">
                     <mxGeometry relative="1" as="geometry"/>
                 </mxCell>

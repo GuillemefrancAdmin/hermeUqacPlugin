@@ -24,6 +24,10 @@ Quand la fiche d'initiative est approuvée et que l'usager lance la suite, ou qu
 
 Chaque solution proposée dans le dossier d'opportunité a aussi son propre notebook SourceBook (`create_sourcebook` avec « solution », puis une recherche approfondie), sa référence et sa documentation pour la suite du projet. Le notebook SourceBook du projet (ligne « Notebook SourceBook » de son `AGENTS.md`) est la référence de tout le projet, de la phase 2 à la clôture : cherche-y (`sourcebook_search`) avant d'affirmer un fait externe, et ajoute-y chaque nouveau document de l'usager (`create_sourcebook` à nouveau).
 
+## Dossier d'affaires (phase 3)
+
+Quand le dossier d'opportunité est approuvé et que l'usager lance la suite, ou quand un projet repris est en phase 3, charge le skill `dossier-affaires` et suis-le : il relit le dossier d'opportunité approuvé, la phase 2 et les notebooks SourceBook du projet et de chaque solution, demande les nouveaux documents (soumissions, avis d'intérêt, estimations), précise besoins, portée, échéancier et parties prenantes par des rondes `grill-me`, compare les solutions selon des critères justifiés, fait choisir à l'usager la solution recommandée, établit résultats, bénéfices, gouvernance et risques, fait chiffrer efforts et coûts de l'exécution, puis rédige le dossier en document Word (gabarit « Dossier d'affaires allégé » du SCT) avec l'action `write_affaires` de `uqac_project`, dans `3-dossier-affaires/`. L'outil calcule les totaux, les pourcentages et la gravité des risques, et vérifie que la répartition annuelle et le montage financier égalent les coûts. `read_affaires` lit les commentaires Word de l'usager.
+
 ## Tableau kanban de chaque phase : les étapes du processus
 
 Chaque phase a son tableau kanban, créé par le plugin au début de la phase : **une carte par étape du processus,

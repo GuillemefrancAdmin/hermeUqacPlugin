@@ -46,8 +46,11 @@ All commands are under `/uqac`:
 | `templates/fiche-initiative.docx` | Word template of the UQAC fiche d'initiative (form FO-STI-001). The `uqac_project` action `write_fiche` fills its `{{champ}}` placeholders and saves `FI_<AAAAMMJJ>_<Titre-court>_V<n>.docx`. You can restyle it in Word: keep each placeholder alone in its paragraph or cell. Rebuild the default with `python fiche_docx.py`. |
 | `templates/fiche-initiative.md` | The fields of the fiche and the agent's instructions for each one. |
 | `skills/uqac/dossier-opportunite/SKILL.md` | The skill for phase 2, the dossier d'opportunité: re-read phase 1, analysis of feasibility and alignment, grill-me rounds, solution scenarios, figures, writing in Word, approval. |
+| `skills/uqac/dossier-affaires/SKILL.md` | The skill for phase 3, the dossier d'affaires: re-read the approved DO and the SourceBook notebooks, grill-me rounds, comparison of the solutions, the user's choice, benefits, governance, risks, efforts and costs, writing in Word, approval. |
+| `templates/dossier-affaires.docx` | Word template of the dossier d'affaires (the SCT's « DA allégé »). The `uqac_project` action `write_affaires` fills it, builds its tables (efforts, costs by phase with reserves, annual split, budget impact, funding) and computes their totals and the risks' gravity, and saves `DA_<AAAAMMJJ>_<Titre-court>_V<n>.docx`. Rebuild the default with `affaires_docx.build_template()`; field guide in `dossier-affaires.md`. |
 | `templates/dossier-opportunite.docx` | Word template of the dossier d'opportunité (the SCT's « DO allégé »). The `uqac_project` action `write_dossier` fills it, builds its tables and computes their totals, and saves `DO_<AAAAMMJJ>_<Titre-court>_V<n>.docx`. Rebuild the default with `dossier_docx.build_template()`. |
 | `templates/dossier-opportunite.md` | The fields of the dossier d'opportunité and the agent's instructions for each one. |
+| `templates/dossier-affaires.md` | The fields of the dossier d'affaires and the agent's instructions for each one. |
 
 ## Required plugins
 

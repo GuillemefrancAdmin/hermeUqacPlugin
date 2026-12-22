@@ -54,6 +54,21 @@ At the start of each LGGRI phase, the plugin SHALL create a Hermes kanban board 
 - **WHEN** the user approves the fiche d'initiative
 - **THEN** the card `approbation` of phase 1 is done, `AGENTS.md` shows « Phase courante : 2 · Dossier d'opportunité », and the board `<project>-2-dossier-opportunite` exists with the seven cards of phase 2, the first being `sourcebook` (the project's SourceBook notebook: `uqac_project` `create_sourcebook`, then a deep research of the current best solutions for this type of project)
 
+### Requirement: Dossier d'affaires (phase 3)
+When the user approves the dossier d'opportunité, the agent SHALL call `start_phase` with phase 3. Its board SHALL hold eight cards, in order: `relecture`, `besoins-portee`, `comparer`, `choisir`, `benefices-risques`, `efforts-couts`, `redaction`, `approbation`. The agent SHALL follow the skill `dossier-affaires`. It SHALL re-read the approved dossier d'opportunité and the SourceBook notebooks before any question. It SHALL compare the solutions, the statu quo included, and let the user choose the recommended one. `uqac_project` `write_affaires` SHALL write `3-dossier-affaires/DA_<yyyymmdd>_<title>_V<n>.docx` on the SCT's « Dossier d'affaires allégé » template, never overwriting a version.
+- The tool SHALL compute every total, percentage and risk gravity.
+- It SHALL report what does not follow the SCT guide: no authorization criterion; not 4 to 8 milestones; no execution start; no statu quo; not exactly one recommended solution; no benefit; no risk; reserves outside 15 % to 20 %; an annual split or a funding that does not equal the costs.
+- `read_affaires` SHALL read the user's Word comments.
+- A phase-3 board made before these cards SHALL get them on resume. Its old cards `details` and `valider-details` SHALL be archived, and a done one SHALL carry over as the first new step done.
+
+#### Scenario: Dossier d'opportunité approved
+- **WHEN** the user approves the dossier d'opportunité
+- **THEN** `AGENTS.md` shows « Phase courante : 3 · Dossier d'affaires » and the board `<project>-3-dossier-affaires` exists with its eight cards, the first being `relecture`
+
+#### Scenario: Costs that do not balance
+- **WHEN** `write_affaires` receives an annual split whose execution total differs from the execution cost of 5.1
+- **THEN** the dossier is saved and the reply lists « 5.2 : … les deux doivent être égaux »
+
 ### Requirement: UQAC Projets page with one tab per phase
 The plugin SHALL add a « UQAC Projets » page to the Hermes Desktop sidebar (`desktop/plugin.js`, route `/uqac-projets`); the Projects Hub plugin is not required. Projects are Hermes's own projects (`hermes_cli.projects_db`). It SHALL list the UQAC projects; a project SHALL open on one tab per LGGRI phase, the current phase first. Each tab SHALL show the phase's status (done, current or upcoming, from « Phase courante » in `AGENTS.md`) and the cards of its kanban board with their status. A phase whose board does not exist yet SHALL say how many cards it will get. The data SHALL come from `GET /workspace/{id}/phases`, which SHALL never create a board. New content SHALL be addable to every tab as one more section, without changing the tabs.
 
