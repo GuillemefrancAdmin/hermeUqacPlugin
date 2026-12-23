@@ -69,11 +69,15 @@ The cards SHALL be created without an assignee, so that Hermes runs no agent on 
 - **THEN** none of its cards has an assignee
 
 ### Requirement: Missing steps added on resume
-Creating a board again, or resuming a project, SHALL add the missing steps of `agents/phases.yaml` in order, after the existing ones, without duplicating a card. A board made before its steps were chained SHALL take over the state of its old card: `entree` by `documents`, `revue` and `depart`, `details` by `relecture`, `valider-details` by `besoins-portee`.
+Creating a board again, or resuming a project, SHALL add the missing steps of `agents/phases.yaml` in order, after the existing ones, without duplicating a card. A board made before its steps were chained SHALL take over the state of its old card: `entree` by `documents`, `revue` and `depart`, `details` by `relecture`, `valider-details` by `besoins-portee`. Old cards merged into one step SHALL give it their state: `nom-dossier` and `documents` become `initialisation`, done when both were done; the old cards are archived. A step's spoken summary recorded under its old number SHALL still be found by its key.
 
 #### Scenario: Old phase 3 board
 - **WHEN** a project resumes whose phase 3 board holds the old cards `details` and `valider-details`
 - **THEN** the eight current cards of phase 3 are added in order, the old cards are archived, and a done old card makes its replacement done
+
+#### Scenario: Old phase 1 board
+- **WHEN** a project resumes whose phase 1 board still holds `nom-dossier` and `documents`, both done
+- **THEN** the card `initialisation` is added first and done, the two old cards are archived, and « Revue des documents » keeps its recording `03-revue.mp3`
 
 ### Requirement: Board naming
 The board SHALL be named `<project slug>-<phase folder>`, for example `evaluation-vmware-1-fiche-initiative`, with the phase folder as its default workspace, and `AGENTS.md` SHALL name it « Tableau kanban : … ».

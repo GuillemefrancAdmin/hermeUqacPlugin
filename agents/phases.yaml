@@ -18,8 +18,7 @@
 1-fiche-initiative:
   name: Fiche d'initiative
   cards:
-    - {key: nom-dossier, title: "Nom du projet et dossier", who: usager, step: "/uqac newProject"}
-    - {key: documents, title: "Documents de référence", who: usager, step: "1a. Documents de référence"}
+    - {key: initialisation, title: "Initialisation du projet : nom, dossier et documents de référence", who: usager, step: "/uqac newProject, puis 1a. Documents de référence"}
     - {key: revue, title: "Revue des documents de référence", who: agent, step: "1b. Revoir tous les documents"}
     - {key: depart, title: "Idée ou fiche de départ", who: usager, step: "1c. L'idée ou la fiche existante"}
     - {key: personnes, title: "Questions : personnes promotrice, mandataire, initiatrice", who: usager, step: "2. Comprendre le besoin — thème 2-Personnes"}

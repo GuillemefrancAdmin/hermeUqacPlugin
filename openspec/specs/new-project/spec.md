@@ -77,7 +77,7 @@ At the start of each LGGRI phase, the plugin SHALL create a Hermes kanban board 
 
 #### Scenario: Board of phase 1
 - **WHEN** `uqac_project` `create` makes the project « Évaluation VMware »
-- **THEN** the board `evaluation-vmware-1-fiche-initiative` exists with one card per phase-1 step, the card `nom-dossier` done, and `AGENTS.md` names it
+- **THEN** the board `evaluation-vmware-1-fiche-initiative` exists with one card per phase-1 step, the first card `initialisation` the current step (the agent finishes it once the reference documents are in), and `AGENTS.md` names it
 
 ### Requirement: Moving to the next phase
 `uqac_project` `start_phase` (`project`, `phase`) SHALL set « Phase courante » and « Tableau kanban » in `AGENTS.md` and create that phase's board; the agent SHALL call it when the user approves the previous phase. `card_done` (`project`, `phase`, `card`, `summary`) SHALL move a card to Done (capability `phase-kanban`).

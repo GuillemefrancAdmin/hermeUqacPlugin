@@ -5,11 +5,11 @@ Phase 1 of a UQAC project, « Fiche d'initiative »: how the agent collects the 
 
 ## Requirements
 
-### Requirement: Phase 1 has nine ordered steps
-The phase 1 board SHALL hold the cards `nom-dossier`, `documents`, `revue`, `depart`, `personnes`, `besoin`, `qualification`, `redaction` and `approbation`, in that order, as listed in `agents/phases.yaml`. Finishing a card with `card_done` SHALL make the next card the current step.
+### Requirement: Phase 1 has eight ordered steps
+The phase 1 board SHALL hold the cards `initialisation`, `revue`, `depart`, `personnes`, `besoin`, `qualification`, `redaction` and `approbation`, in that order, as listed in `agents/phases.yaml`. Finishing a card with `card_done` SHALL make the next card the current step.
 
 #### Scenario: Finishing a step
-- **WHEN** the agent finishes the « Documents de référence » card with `card_done`
+- **WHEN** the agent finishes the « Initialisation du projet » card with `card_done`, once the project exists and the user chose « C'est tout » or « Aucun document »
 - **THEN** the « Revue des documents de référence » card becomes the current step
 
 ### Requirement: Reference documents are asked first

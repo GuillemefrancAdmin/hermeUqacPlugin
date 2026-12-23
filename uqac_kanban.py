@@ -29,6 +29,9 @@ LEGACY_CARDS = {"entree": ("documents", "revue", "depart"),
                 # Phase 3 before its skill (0.0.45): its two first steps, now six; a done one carries over.
                 "details": ("relecture",),
                 "valider-details": ("besoins-portee",)}
+# Old cards merged into one step (phase 1, 0.0.54: the project's name and folder, and its reference documents, are
+# one step « initialisation »): the new card is done when every old one was done; the old cards are archived.
+MERGED_CARDS = {"initialisation": ("nom-dossier", "documents")}
 
 
 class KanbanUnavailable(RuntimeError):
@@ -149,7 +152,9 @@ def ensure_board(slug: str, cards: list[dict[str, str]], body_for) -> str:
                                       idempotency_key=f"{slug}:{card['key']}",
                                       parents=[previous] if previous else [], board=slug)
                 created += 1
-                if any(card["key"] in LEGACY_CARDS[old] for old in done_legacy):
+                olds = [by_key[o] for o in MERGED_CARDS.get(card["key"], ()) if o in by_key]
+                if (any(card["key"] in LEGACY_CARDS[old] for old in done_legacy)
+                        or (olds and all(o["status"] == "done" for o in olds))):
                     _force_done(conn, tid, "Repris de l'ancien tableau.")
                     migrated += 1
                 existing = {"id": tid, "parents": [previous] if previous else []}
@@ -157,8 +162,9 @@ def ensure_board(slug: str, cards: list[dict[str, str]], body_for) -> str:
                 kdb.link_tasks(conn, previous, existing["id"])
                 linked += 1
             previous = existing["id"]
-        for old in LEGACY_CARDS:
-            if old in by_key and old not in spec_keys:
+        merged = [old for new, olds in MERGED_CARDS.items() if new in spec_keys for old in olds]
+        for old in [*LEGACY_CARDS, *merged]:
+            if old in by_key and old not in spec_keys and by_key[old]["status"] != "archived":
                 kdb.archive_task(conn, by_key[old]["id"])
         # Cards added during the phase (revisions), not in the list: they stay after it, in their order. A card
         # the agent made as a sub-task of a step (a parent of a later card) is already in the chain: linking it

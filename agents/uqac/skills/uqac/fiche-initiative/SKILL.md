@@ -259,7 +259,7 @@ approbation (redonne alors le lien de la fiche et le formulaire d'approbation).
 ### Tableau kanban de la phase : une carte par étape
 
 `/uqac newProject` a créé le tableau kanban de la phase 1 (« Tableau kanban » dans l'`AGENTS.md`) : une carte par
-étape de ce skill, dans l'ordre, liées entre elles ; la carte `nom-dossier` est déjà terminée. Le tableau est la
+étape de ce skill, dans l'ordre, liées entre elles ; la première, `initialisation` (le projet et ses documents de référence), est l'étape courante. Le tableau est la
 référence de l'avancement (voir « Tableau kanban de chaque phase » dans tes instructions). À la fin de chaque étape,
 termine sa carte : `uqac_project` avec `{"action": "card_done", "project": <dossier du projet>, "phase": 1, "card":
 <clé>, "summary": <une ligne : ce qui a été fait>, "audio": <l'étape racontée à l'usager, 4 à 8 phrases>}` ;
@@ -267,15 +267,14 @@ l'étape suivante devient l'étape courante. Le résumé audio va dans `1-fiche-
 
 | Ordre | Clé | Étape du skill | Terminée quand |
 |---|---|---|---|
-| 1 | `nom-dossier` | `/uqac newProject` | Le projet est créé (fait par l'outil). |
-| 2 | `documents` | 1a | L'usager a choisi « C'est tout » ou « Aucun document » ; les documents sont copiés. |
-| 3 | `revue` | 1b | Chaque document est revu en entier et la revue est écrite (sans document : « aucun document »). |
-| 4 | `depart` | 1c | L'idée ou la fiche de départ est connue. |
-| 5 | `personnes` | 2 (thème 2-Personnes) | Les champs du thème ont une réponse ou sont assumés « À préciser ». |
-| 6 | `besoin` | 2 (thème 3-Besoin) | Les champs du thème et les angles de découverte ont une réponse ou sont « À préciser ». |
-| 7 | `qualification` | 2 (thème 4-Qualification) | Les champs du thème ont une réponse ou sont assumés « À préciser ». |
-| 8 | `redaction` | 3–4 | La fiche V1 est enregistrée en Word (`write_fiche`). |
-| 9 | `approbation` | 5 | L'usager a choisi « Approuver », ou « Modifier » (voir ci-dessous). |
+| 1 | `initialisation` | `/uqac newProject`, puis 1a | Le projet est créé (nom, dossier) et l'usager a choisi « C'est tout » ou « Aucun document » ; les documents sont copiés. Le résumé audio raconte les deux : le projet créé et les documents reçus. |
+| 2 | `revue` | 1b | Chaque document est revu en entier et la revue est écrite (sans document : « aucun document »). |
+| 3 | `depart` | 1c | L'idée ou la fiche de départ est connue. |
+| 4 | `personnes` | 2 (thème 2-Personnes) | Les champs du thème ont une réponse ou sont assumés « À préciser ». |
+| 5 | `besoin` | 2 (thème 3-Besoin) | Les champs du thème et les angles de découverte ont une réponse ou sont « À préciser ». |
+| 6 | `qualification` | 2 (thème 4-Qualification) | Les champs du thème ont une réponse ou sont assumés « À préciser ». |
+| 7 | `redaction` | 3–4 | La fiche V1 est enregistrée en Word (`write_fiche`). |
+| 8 | `approbation` | 5 | L'usager a choisi « Approuver », ou « Modifier » (voir ci-dessous). |
 
 - Les rondes de l'étape 2 touchent plusieurs thèmes : termine les cartes `personnes`, `besoin`, `qualification`
   dans cet ordre, chacune dès que son thème est réglé et que la précédente est terminée. Entre-temps, `card_note`

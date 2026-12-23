@@ -1890,11 +1890,9 @@ def create_project(name: str, parent: str) -> str:
         lines.append(f"✓ Registered in Hermes projects as « {name} » ({pid}).")
     except Exception as exc:  # the folder is usable without it: report, never undo the folder
         lines.append(f"✗ Not registered in Hermes projects ({exc}); add the folder there by hand.")
+    # Its first card, « initialisation », stays the current step: the agent closes it, with its spoken summary,
+    # once the reference documents are in (fiche-initiative skill, 1a).
     lines.append(create_phase_board(root, 1))
-    lines.append(complete_card(root, 1, "nom-dossier", f"{name} — {root}",
-                               f"Le projet {name} est créé. Son dossier contient un dossier par phase du processus, "
-                               "un dossier commun pour la correspondance, et le fichier qui décrit le projet à l'agent. "
-                               "La prochaine étape est la fiche d'initiative."))
     lines.append(f"Save the fiche d'initiative in {root / PHASE_FOLDERS[0]}.")
     return "\n".join(lines)
 
@@ -2933,10 +2931,11 @@ def restart_phase(root: Path, phase: int) -> str:
     started = start_phase(root, phase)  # Phase courante, Tableau kanban, fresh cards
     if started.startswith("✗") or "\n✗" in started:
         lines.append(started)
-    if phase == 1:  # the project's name and folder are known: that step stays done
-        complete_card(root, 1, "nom-dossier", "Projet existant (phase recommencée à zéro).",
-                      "La phase 1 est recommencée à zéro. Le nom et le dossier du projet restent les mêmes ; "
-                      "ce qui avait été produit dans la phase est rangé dans ses archives.")
+    if phase == 1:  # the project's name, folder and reference documents (userfileinput) are kept: that step stays done
+        complete_card(root, 1, "initialisation", "Projet existant (phase recommencée à zéro).",
+                      "La phase 1 est recommencée à zéro. Le nom et le dossier du projet restent les mêmes, ainsi que "
+                      "les documents de référence déjà copiés ; ce qui avait été produit dans la phase est rangé dans "
+                      "ses archives.")
     path = root / "AGENTS.md"
     text = path.read_text(encoding="utf-8")
     text = re.sub(r"(?ms)^## Reprise\n.*?(?=^## |\Z)", "", text).rstrip() + "\n"

@@ -36,7 +36,10 @@ def step_base(phase_folder: Path, number: int, key: str) -> Path:
 def existing(phase_folder: Path, number: int, key: str) -> Path | None:
     """The recording of a step, if one was made."""
     base = step_base(phase_folder, number, key)
-    return next((base.with_suffix(e) for e in EXTENSIONS if base.with_suffix(e).is_file()), None)
+    found = next((base.with_suffix(e) for e in EXTENSIONS if base.with_suffix(e).is_file()), None)
+    if found is None:  # recorded under another number (the phase's steps were renumbered): its key is unique
+        found = next((p for e in EXTENSIONS for p in sorted(base.parent.glob(f"[0-9][0-9]-{key}{e}"))), None)
+    return found
 
 
 def _edge(text: str, out: Path) -> None:

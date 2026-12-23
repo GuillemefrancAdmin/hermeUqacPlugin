@@ -1209,7 +1209,10 @@ AUDIO_MAX_BYTES = 20 * 1024 * 1024
 def _step_audio(root: Path, folder: str, number: int, key: str) -> Path | None:
     """The spoken summary of a finished step: <phase folder>/audio/<NN>-<key>.mp3 (step_audio.py)."""
     base = root / folder / "audio" / f"{number:02d}-{key}"
-    return next((base.with_suffix(e) for e in AUDIO_EXTENSIONS if base.with_suffix(e).is_file()), None)
+    found = next((base.with_suffix(e) for e in AUDIO_EXTENSIONS if base.with_suffix(e).is_file()), None)
+    if found is None and key:  # recorded under another number (the phase's steps were renumbered): its key is unique
+        found = next((p for e in AUDIO_EXTENSIONS for p in sorted(base.parent.glob(f"[0-9][0-9]-{key}{e}"))), None)
+    return found
 
 
 def _audio_text(path: Path) -> str:

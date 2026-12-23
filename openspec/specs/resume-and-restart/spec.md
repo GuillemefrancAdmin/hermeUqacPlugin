@@ -80,7 +80,7 @@ A restart SHALL keep the user's documents in `userfileinput/` and the SourceBook
 - **THEN** its documents are still in `userfileinput/`
 
 ### Requirement: Restart resets the boards
-A restart SHALL archive every card of the boards from that phase on, then create a fresh board for that phase, and SHALL remove the « ## Reprise » section of `AGENTS.md`. For phase 1, its card `nom-dossier` SHALL stay done. A note on the new board's first card SHALL say the phase was restarted.
+A restart SHALL archive every card of the boards from that phase on, then create a fresh board for that phase, and SHALL remove the « ## Reprise » section of `AGENTS.md`. For phase 1, its card `initialisation` SHALL be done (the project's name, folder and reference documents are kept). A note on the new board's first card SHALL say the phase was restarted.
 
 #### Scenario: Restart phase 2
 - **WHEN** phase 2 is restarted
