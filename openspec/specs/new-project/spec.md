@@ -87,7 +87,7 @@ At the start of each LGGRI phase, the plugin SHALL create a Hermes kanban board 
 - **THEN** the card `approbation` of phase 1 is done, `AGENTS.md` shows « Phase courante : 2 · Dossier d'opportunité », and the board `<project>-2-dossier-opportunite` exists with the seven cards of phase 2, the first being `sourcebook` (the project's SourceBook notebook: `uqac_project` `create_sourcebook`, then a deep research of the current best solutions for this type of project)
 
 ### Requirement: Spoken summary of each step
-Every `card_done` from the agent SHALL carry `audio`: what was done in the step, told in French in 4 to 8 spoken sentences. The plugin SHALL write it as `<phase folder>/audio/<NN>-<card>.txt`, NN being the step's number on the board, and record it as `<NN>-<card>.mp3` ([`step_audio.py`](../../../step_audio.py)): Edge's voice `fr-CA-SylvieNeural`, else Hermes's `text_to_speech`, else a French Windows voice (`.wav`).
+Every `card_done` from the agent SHALL carry `audio`: what was done in the step, told in French in 4 to 8 spoken sentences. The plugin SHALL write it as `<phase folder>/audio/<NN>-<card>.txt`, NN being the step's number on the board, and record it as `<NN>-<card>.mp3` ([`step_audio.py`](../../../step_audio.py)): Edge's voice `fr-CA-SylvieNeural` (tried twice), else Hermes's `text_to_speech` only when its voice speaks French (never Hermes's default English Edge voice), else a French Windows voice (`.wav`). No recording SHALL be spoken by a voice that is not French.
 The UQAC Projets page SHALL play it (capability `projects-page`).
 
 #### Scenario: Step done

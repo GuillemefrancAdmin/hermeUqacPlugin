@@ -6,8 +6,9 @@ When a step's card is done, the agent gives a short spoken account in French of 
     <phase folder>/audio/<NN>-<card key>.mp3   the recording, NN = the step's number on the board
     <phase folder>/audio/<NN>-<card key>.txt   what it says (kept even when no voice could be made)
 
-The voice is Microsoft Edge's Québec French voice (fr-CA-SylvieNeural, free, needs the Internet). Without it,
-Hermes's own text_to_speech tool (the provider the user chose), then a French Windows voice (offline, .wav).
+The voice is Microsoft Edge's Québec French voice (fr-CA-SylvieNeural, free, needs the Internet), tried twice.
+Without it, Hermes's own text_to_speech tool (the provider the user chose) only when that voice speaks French
+(Hermes's default Edge voice is English), then a French Windows voice (offline, .wav).
 Nothing here raises: a step is done even when its recording could not be made.
 """
 
@@ -65,8 +66,26 @@ def _edge(text: str, out: Path) -> None:
         raise RuntimeError("fichier vide")
 
 
+def _not_french(tts: dict, provider: str) -> str:
+    """Why Hermes's configured voice would not speak French ('' when it would, or may)."""
+    section = tts.get(provider) or {}
+    if provider == "edge":  # Hermes's default: en-US-AriaNeural reads French text with an English accent
+        voice = str(section.get("voice") or "en-US-AriaNeural")
+        return "" if voice.lower().startswith("fr-") else f"voix {voice}, pas française"
+    if provider in ("piper", "kittentts", "neutts"):  # one language per local model
+        return "" if "fr" in json.dumps(section).lower() else f"modèle {provider} pas français"
+    if provider == "xai":
+        lang = str(section.get("language") or "en").lower()
+        return "" if lang in ("fr", "auto") or lang.startswith("fr-") else f"langue {lang}"
+    return ""  # OpenAI, ElevenLabs multilingual, Gemini, Mistral…: they speak the text's language
+
+
 def _hermes(text: str, out: Path) -> Path:
-    from tools.tts_tool import text_to_speech_tool
+    from tools.tts_tool import _get_provider, _load_tts_config, text_to_speech_tool
+    tts = _load_tts_config()
+    why = _not_french(tts, _get_provider(tts))
+    if why:
+        raise RuntimeError(why)
     result = json.loads(text_to_speech_tool(text, output_path=str(out)))
     path = Path(str(result.get("file_path") or ""))
     if not result.get("success") or not path.is_file():
@@ -116,7 +135,10 @@ def record(phase_folder: Path, number: int, key: str, text: str) -> str:
     for old in EXTENSIONS:  # a step redone: its new account replaces the old one
         base.with_suffix(old).unlink(missing_ok=True)
     errors = []
-    for name, make in (("voix Edge", _edge), ("synthèse vocale de Hermes", _hermes), ("voix Windows", _windows)):
+    # Edge twice (a dropped connection is common), then the others; every voice must speak French
+    voices = (("voix Edge", _edge), ("voix Edge, 2e essai", _edge), ("synthèse vocale de Hermes", _hermes),
+              ("voix Windows", _windows))
+    for name, make in voices:
         target = base.with_suffix(".mp3")
         try:
             made = make(text, target)

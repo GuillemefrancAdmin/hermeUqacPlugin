@@ -648,7 +648,8 @@ function CardsSection({ phase, project }) {
         ? `Il sera créé au début de la phase, avec ${plural((phase.planned_cards || []).length, 'étape')}.`
         : 'Le tableau de cette phase n\u2019a pas été créé.'
     })
-    : h('div', { className: 'flex gap-2 overflow-x-auto pb-1' },
+    // Drawn at 75 % of Hermes's size so more columns fit in the phase view
+    : h('div', { className: 'flex gap-2 overflow-x-auto pb-1', style: { zoom: 0.75 } },
       columns.map((col) => h(BoardColumn, { key: col.name, column: col, numbers, phase, project, cards: cards.filter((c) => c.status === col.name) }))))
 }
 
