@@ -597,7 +597,8 @@ function StatusSection({ phase, project }) {
 }
 
 // The phase's steps chained like the phases in « Avancement », each box coloured by the step's state; under each, the
-// documents it works from (« inputs » in agents/phases.yaml: a click opens them on this computer) and its spoken summary.
+// documents it works from (« inputs » in agents/phases.yaml), its questions-and-answers files (« questions »), a click
+// opening them on this computer, and its spoken summary.
 const STEP_TONE = { done: 'done', ready: 'current', running: 'current', review: 'current', blocked: 'waiting' }
 const STEP_LABEL = { done: 'Terminée', ready: 'Étape courante', running: 'En cours', review: 'En revue', blocked: 'En attente de vous' }
 
@@ -623,18 +624,21 @@ function StepFlow({ phase, project }) {
 
 function StepFiles({ phase, project, card }) {
   const inputs = card.inputs || []
-  if (!inputs.length && !card.audio) return null
+  const questions = card.questions || []
+  if (!inputs.length && !questions.length && !card.audio) return null
+  const files = (label, list, icon) => list.length > 0 && h('div', { className: 'flex flex-col gap-0.5' },
+    h('span', { className: 'uqac-muted' }, label),
+    list.map((f) => h('button', {
+      key: f.path,
+      type: 'button',
+      className: 'uqac-link uqac-focus',
+      title: `Ouvrir ${f.path}`,
+      style: { textAlign: 'left', wordBreak: 'break-word' },
+      onClick: () => openInWindows(project, 'file', { path: f.path })
+    }, `${f.folder ? '\u{1F4C1}' : icon} ${f.name}`)))
   return h('div', { className: 'flex flex-col gap-1 pt-1' },
-    inputs.length > 0 && h('div', { className: 'flex flex-col gap-0.5' },
-      h('span', { className: 'uqac-muted' }, 'Documents'),
-      inputs.map((f) => h('button', {
-        key: f.path,
-        type: 'button',
-        className: 'uqac-link uqac-focus',
-        title: `Ouvrir ${f.path}`,
-        style: { textAlign: 'left', wordBreak: 'break-word' },
-        onClick: () => openInWindows(project, 'file', { path: f.path })
-      }, `${f.folder ? '\u{1F4C1}' : '\u{1F4C4}'} ${f.name}`))),
+    files('Documents', inputs, '\u{1F4C4}'),
+    files('Questions et réponses', questions, '\u{1F4AC}'),
     card.audio && h('div', { className: 'flex flex-col gap-0.5' },
       h('span', { className: 'uqac-muted', title: card.audio_file || '' }, `Audio${card.audio_file ? ` · ${card.audio_file}` : ''}`),
       h(AudioButton, { project, phase, card })))

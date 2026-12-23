@@ -588,12 +588,14 @@ def get_phases(project_id: str):
         if cards == [] and number > current:  # emptied by « Recommencer » on an earlier phase: not started
             cards = None
         inputs = {c["key"]: c.get("inputs") or [] for c in ua._phase_cards(number)}
+        questions = {c["key"]: c.get("questions") or [] for c in ua._phase_cards(number)}
         for index, card in enumerate(cards or [], 1):
             card["number"] = index
             audio = card.get("key") and card.get("status") == "done" and _step_audio(root, folder, index, card["key"])
             card["audio"] = bool(audio)
             card["audio_file"] = audio.name if audio else None
             card["inputs"] = _step_inputs(root, folder, inputs.get(card.get("key"), []))
+            card["questions"] = _step_questions(root, folder, questions.get(card.get("key"), []), index)
         phases.append({
             "number": number,
             "folder": folder,
@@ -1250,6 +1252,21 @@ def _step_inputs(root: Path, folder: str, patterns: list[str]) -> list[dict[str,
             if len(out) >= STEP_INPUTS_MAX:
                 return out
     return out
+
+
+def _step_questions(root: Path, folder: str, patterns: list[str], number: int) -> list[dict[str, Any]]:
+    """The questions-and-answers files of a step: those of its card's « questions » in agents/phases.yaml (globs
+    from the phase folder) that exist, then the step-transition log when it holds this step's « Passer à l'étape
+    suivante ? » (« ### Étape N · »). Each: name and path (from the project folder)."""
+    found = _step_inputs(root, folder, patterns)
+    for log in _step_inputs(root, folder, ["userreference/*_Questions-Reponses_Passages-etapes.md"]):
+        try:
+            text = (root / log["path"]).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        if re.search(rf"^### Étape {number} ·", text, re.M):
+            found.append(log)
+    return [{"name": f["name"], "path": f["path"]} for f in found if not f["folder"]]
 
 
 def _audio_text(path: Path) -> str:

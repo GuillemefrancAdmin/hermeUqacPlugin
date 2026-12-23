@@ -2077,10 +2077,11 @@ def _phase_cards(phase: int) -> list[dict[str, Any]]:
     cards = []
     for card in _phase_spec(phase).get("cards") or []:
         if isinstance(card, dict) and str(card.get("key") or "").strip() and str(card.get("title") or "").strip():
-            inputs = card.get("inputs") if isinstance(card.get("inputs"), list) else []
+            listed = lambda field: [str(g).strip() for g in card.get(field) or [] if str(g).strip()] \
+                if isinstance(card.get(field), list) else []
             cards.append({"key": str(card["key"]).strip(), "title": str(card["title"]).strip(),
                           "who": str(card.get("who") or "").strip(), "step": str(card.get("step") or "").strip(),
-                          "inputs": [str(g).strip() for g in inputs if str(g).strip()]})
+                          "inputs": listed("inputs"), "questions": listed("questions")})
     return cards
 
 
