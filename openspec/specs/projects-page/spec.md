@@ -49,6 +49,17 @@ Clicking a project's card SHALL open its view: a back link « ← Projets », th
 - **WHEN** the user clicks « ← Projets »
 - **THEN** the projects home shows again, with the search, filter and sort as they were
 
+### Requirement: Installation view
+« 0 · Installation » in the phase stepper SHALL open the setup of this Hermes: the Hermes version (with its commit and date), Hermes Desktop's version, Python and the Hermes folder; the UQAC plugin's version in every agent that has it, the date it was installed or last updated, and whether Hermes found a newer version; each UQAC agent's version against the one shipped with the plugin; and, for every agent, all its plugins with their version, on or off, the date they were installed or last updated, their update state (« À jour », « Mise à jour disponible », « Non vérifié ») and their source. « Vérifier les mises à jour » SHALL run Hermes's plugin update check in every agent. « Mettre à jour le plugin UQAC » SHALL do what `/uqac update` does, in the background, showing its steps while it runs and its result after. Only one check or update SHALL run at a time. After an update that changed the plugin, « Redémarrer Hermes Desktop » SHALL be offered, and run only once the user confirms. Data: `GET /setup`; `POST /setup/check`, `/setup/update`, `/setup/restart`.
+
+#### Scenario: Seeing what is installed
+- **WHEN** the user clicks « 0 · Installation » in a project
+- **THEN** the view shows Hermes 1.0.2, Hermes Desktop's version, the UQAC plugin at 0.0.51 in « default » and « uqac » with the date of their last update, and every plugin of both agents
+
+#### Scenario: Updating the UQAC plugin
+- **WHEN** a newer version is on GitHub and the user clicks « Mettre à jour le plugin UQAC »
+- **THEN** both buttons are disabled, the update's steps show as they happen, the result lists each agent's update, and « Redémarrer Hermes Desktop » appears; nothing restarts until the user confirms it
+
 ### Requirement: À faire maintenant
 The project view SHALL show what to do now: the step waiting for the user first, else the current step of the current phase, with the agent's next action from the resume note when there is one.
 

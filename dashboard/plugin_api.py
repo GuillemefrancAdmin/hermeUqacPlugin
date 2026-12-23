@@ -6,6 +6,9 @@ Routes:
 - GET /projects — projects flagged « Type : UQAC », each with its Cadrage summary.
 - GET /workspace/{id}/phases — the six LGGRI phases: name, status, kanban cards and, for the current phase, the
   resume note (« ## Reprise » of AGENTS.md) (the UQAC page's tabs).
+- GET /setup — « 0 · Installation » : Hermes and Hermes Desktop versions, each agent and its plugins (version, on or
+  off, installed or updated when, update waiting), and the running check or update; POST /setup/check, /setup/update
+  (/uqac update, in the background) and /setup/restart (Hermes Desktop and its background service).
 - GET /workspace/{id}/delete-plan — what « Supprimer » removes (boards, project entries, chats, folder).
 - POST /workspace/{id}/delete — delete the project everywhere in this Hermes; body {"confirm": <project name>}.
 - GET /workspace/{id}/cadrage — latest Cadrage questions file, questions with lettered choices,
@@ -711,6 +714,262 @@ def delete_card(project_id: str, body: dict = Body(...)):
         return refusal
     task = str(body.get("task") or "")
     return _kanban_call(lambda k: k.delete_task(task, board=slug))
+
+
+# --- « 0 · Installation » : this Hermes, its agents and their plugins; the UQAC plugin update -----------
+
+_SETUP_JOB: dict[str, Any] = {"kind": None, "running": False, "steps": [], "result": "", "started": None,
+                              "finished": None, "updated": False}
+_SETUP_CHECKS: dict[str, dict[str, dict[str, Any]]] = {}  # agent -> plugin -> check-updates entry (last « Vérifier »)
+_SETUP_LOCK = __import__("threading").Lock()
+_DESKTOP_VERSION: list[str | None] = []  # cached: Get-AppxPackage takes a second
+
+
+def _iso(epoch: float | int | None) -> str | None:
+    if not epoch:
+        return None
+    from datetime import datetime, timezone
+    return datetime.fromtimestamp(float(epoch), tz=timezone.utc).isoformat()
+
+
+def _hermes_version() -> dict[str, Any]:
+    info: dict[str, Any] = {"version": None, "release_date": None, "commit": None, "commit_date": None,
+                            "source": None, "distribution": None}
+    try:
+        import hermes_cli
+        info["release_date"] = getattr(hermes_cli, "__release_date__", None)
+    except Exception:
+        pass
+    try:
+        from hermes_cli.version_info import get_version_info
+        v = get_version_info()
+        info.update(version=v.display_version, commit=(v.commit or "")[:7] or None, commit_date=_iso(v.commit_date),
+                    source=v.source, distribution=v.distribution)
+    except Exception:
+        log.debug("setup: no Hermes version info", exc_info=True)
+    return info
+
+
+def _desktop_version() -> str | None:
+    if _DESKTOP_VERSION:
+        return _DESKTOP_VERSION[0]
+    version = None
+    if os.name == "nt":
+        import subprocess
+        try:
+            out = subprocess.run(["powershell", "-NoProfile", "-NonInteractive", "-Command",
+                                  "(Get-AppxPackage NousResearchInc.HermesAgent | Select-Object -First 1).Version"],
+                                 capture_output=True, text=True, timeout=30, stdin=subprocess.DEVNULL).stdout.strip()
+            version = out or None
+        except Exception:
+            pass
+    _DESKTOP_VERSION.append(version)
+    return version
+
+
+def _git_updated(folder: Path) -> tuple[str | None, str | None]:
+    """(source URL, date the checkout last changed) of a plugin installed from git; reads .git only."""
+    git = folder / ".git"
+    if not git.is_dir():
+        return None, None
+    url = None
+    try:
+        m = re.search(r'\[remote "origin"\][^\[]*?url\s*=\s*(\S+)', (git / "config").read_text(encoding="utf-8", errors="replace"))
+        url = m.group(1) if m else None
+    except OSError:
+        pass
+    when = None
+    try:
+        last = (git / "logs" / "HEAD").read_text(encoding="utf-8", errors="replace").strip().splitlines()[-1]
+        m = re.search(r">\s+(\d{9,})\s+[+-]\d{4}\t", last)  # « <old> <new> <who> <epoch> <tz>\t<what> »
+        when = _iso(int(m.group(1))) if m else None
+    except (OSError, IndexError):
+        pass
+    if when is None:
+        try:
+            when = _iso((git / "HEAD").stat().st_mtime)
+        except OSError:
+            pass
+    return url, when
+
+
+def _update_checks(home: Path) -> tuple[dict[str, dict[str, Any]], str | None]:
+    """Hermes's last plugin update check for the agent at *home*: entries by plugin name, and when it ran."""
+    folder = home / "plugin-update-checks"
+    entries: dict[str, dict[str, Any]] = {}
+    try:
+        for e in json.loads((folder / "results.json").read_text(encoding="utf-8")):
+            if isinstance(e, dict) and e.get("name"):
+                entries[str(e["name"])] = e
+    except (OSError, ValueError, TypeError):
+        pass
+    try:
+        ran = _iso(int((folder / "last-run").read_text(encoding="utf-8").strip()))
+    except (OSError, ValueError):
+        ran = None
+    return entries, ran
+
+
+def _agent_plugins(ua, home: Path, checks: dict[str, dict[str, Any]], fresh: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
+    cfg = ua._read_yaml(home / "config.yaml").get("plugins") or {}
+    enabled = set(cfg.get("enabled") or []) if isinstance(cfg, dict) else set()
+    plugins = []
+    folder = home / "plugins"
+    for d in sorted(folder.iterdir() if folder.is_dir() else [], key=lambda p: p.name.lower()):
+        manifest = d / "plugin.yaml"
+        if not d.is_dir() or not manifest.is_file():
+            continue
+        meta = ua._read_yaml(manifest)
+        catalog: dict[str, Any] = {}
+        try:
+            catalog = json.loads((d / ".hermes-catalog.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            pass
+        url, git_when = _git_updated(d)
+        check = fresh.get(d.name) or checks.get(d.name) or {}
+        current, latest = str(check.get("current") or catalog.get("sha") or ""), str(check.get("latest") or "")
+        plugins.append({
+            "name": d.name,
+            "label": meta.get("label") or meta.get("display_name") or meta.get("name") or d.name,
+            "version": str(meta.get("version") or "") or None,
+            "enabled": d.name in enabled,
+            "source": catalog.get("repo") or url or (check.get("checked_install") or {}).get("source"),
+            "tier": catalog.get("tier"),
+            "revision": current[:7] or None,
+            "latest": latest[:7] or None,
+            "update_available": bool(check.get("update_available")) if check else None,
+            "installed_at": catalog.get("installed_at"),
+            "updated_at": git_when or catalog.get("installed_at"),
+            "uqac": d.name == ua.PLUGIN_NAME,
+        })
+    return plugins
+
+
+def _setup_job_view() -> dict[str, Any]:
+    with _SETUP_LOCK:
+        return {k: (list(v) if isinstance(v, list) else v) for k, v in _SETUP_JOB.items()}
+
+
+@router.get("/setup")
+def setup_info():
+    """Everything « 0 · Installation » shows: Hermes and Hermes Desktop versions, each agent (the UQAC
+    ones with their version) and its plugins (version, on or off, source, when installed or updated,
+    whether an update is waiting), and the state of a running « Vérifier » or « Mettre à jour »."""
+    import sys
+    ua = _uqac_agent()
+    bundled = {a.name: a for a in ua.bundled_agents()}
+    agents = []
+    for agent in ua.existing_agents():
+        checks, ran = _update_checks(agent.home)
+        b = bundled.get(agent.name)
+        agents.append({
+            "name": agent.name,
+            "uqac": b is not None,
+            "version": b.version if b else None,
+            "shipped_version": str(ua._read_yaml(b.source / "distribution.yaml").get("version") or "") or None if b else None,
+            "checked_at": ran,
+            "plugins": _agent_plugins(ua, agent.home, checks, _SETUP_CHECKS.get(agent.name, {})),
+        })
+    for name, b in bundled.items():
+        if not b.installed:
+            agents.append({"name": name, "uqac": True, "version": None, "missing": True, "plugins": []})
+    here = Path(__file__).resolve().parent.parent
+    return {
+        "hermes": {**_hermes_version(), "desktop_version": _desktop_version(),
+                   "python": ".".join(str(n) for n in sys.version_info[:3]), "home": str(ua._root_home())},
+        "uqac": {"version": str(ua._read_yaml(here / "plugin.yaml").get("version") or "") or None,
+                 "desktop_app": os.name == "nt"},
+        "agents": agents,
+        "job": _setup_job_view(),
+    }
+
+
+class _JobProgress:
+    """Receives uqac_agent's _step/_report lines while a setup job runs."""
+    def step(self, text: str) -> None:
+        with _SETUP_LOCK:
+            _SETUP_JOB["steps"].append(text)
+
+    def finished(self, result: str) -> None:
+        self.step(result)
+
+    def close(self, head: str | None = None) -> None:
+        pass
+
+
+def _start_job(kind: str, work) -> dict[str, Any]:
+    import threading
+    with _SETUP_LOCK:
+        if _SETUP_JOB["running"]:
+            return {"error": {"code": "busy", "message": "Une vérification ou une mise à jour est déjà en cours."}}
+        _SETUP_JOB.update(kind=kind, running=True, steps=[], result="", started=time.time(), finished=None, updated=False)
+
+    def run() -> None:
+        ua = _uqac_agent()
+        token = ua._PROGRESS.set(_JobProgress())
+        result, updated = "", False
+        try:
+            result, updated = work(ua)
+        except Exception as exc:
+            log.warning("setup %s failed", kind, exc_info=True)
+            result = f"✗ Échec : {exc}"
+        finally:
+            ua._PROGRESS.reset(token)
+            with _SETUP_LOCK:
+                _SETUP_JOB.update(running=False, result=result, finished=time.time(), updated=updated)
+
+    threading.Thread(target=run, name=f"uqac-setup-{kind}", daemon=True).start()
+    return {"ok": True, "job": _setup_job_view()}
+
+
+def _check_all(ua) -> tuple[str, bool]:
+    """« Vérifier les mises à jour » : Hermes's plugin update check, in every agent."""
+    lines = []
+    for agent in ua.existing_agents():
+        ua._step(f"Recherche de mises à jour des plugins de {agent.label}…")
+        code, out = ua._run_hermes(["-p", agent.name, "plugins", "check-updates", "--json"], ua.CONFIG_TIMEOUT_S)
+        start = out.find("[")
+        try:
+            entries = json.JSONDecoder().raw_decode(out[start:])[0] if code == 0 and start >= 0 else None
+        except ValueError:
+            entries = None
+        if entries is None:
+            lines.append(f"✗ {agent.label} : impossible de vérifier (vérifiez la connexion Internet).")
+            continue
+        _SETUP_CHECKS[agent.name] = {str(e["name"]): e for e in entries if isinstance(e, dict) and e.get("name")}
+        waiting = [e["name"] for e in entries if isinstance(e, dict) and e.get("update_available")]
+        lines.append(f"✓ {agent.label} : " + (f"mise à jour disponible pour {', '.join(waiting)}." if waiting
+                                               else "tous les plugins sont à jour."))
+    return "\n".join(lines), False
+
+
+def _update_uqac(ua) -> tuple[str, bool]:
+    result = ua.update_plugin()
+    _SETUP_CHECKS.clear()  # the versions changed: show Hermes's own check again until the next « Vérifier »
+    return result, ua._UPDATE_RESTART_LINE in result
+
+
+@router.post("/setup/check")
+def setup_check():
+    return _start_job("check", _check_all)
+
+
+@router.post("/setup/update")
+def setup_update():
+    """« Mettre à jour le plugin UQAC » : /uqac update, run here (GitHub, every agent that has the plugin,
+    then the UQAC agents). The page polls GET /setup for its steps."""
+    return _start_job("update", _update_uqac)
+
+
+@router.post("/setup/restart")
+def setup_restart():
+    """« Redémarrer Hermes Desktop » (the page asks first): closes the app, restarts the background service so
+    it loads the new plugin code, and opens the app again."""
+    ua = _uqac_agent()
+    result = ua._restart_desktop()
+    if result.startswith("✗"):
+        return {"error": {"code": "restart", "message": result.lstrip("✗ ")}}
+    return {"ok": True, "message": result}
 
 
 # --- « Tableau de bord » : the project at a glance, from its Word documents and its folders ----------------

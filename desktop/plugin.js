@@ -506,8 +506,14 @@ function MiniStepper({ current, done }) {
 
 /** The project's phase stepper: 0 · Installation (done), then the six phases; a phase opens its view. */
 function PhaseStepper({ phases, selected, onSelect }) {
-  const items = [h('button', { key: 's0', type: 'button', className: 'uqac-step is-done', disabled: true, title: 'Plugin et agent uqac installés (/uqac init)' },
-    h('span', { className: 'uqac-step-num' }, '✓'), '0 · Installation')]
+  const items = [h('button', {
+    key: 's0',
+    type: 'button',
+    className: `uqac-step is-done ${selected === 'install' ? 'is-selected' : ''}`,
+    'aria-current': selected === 'install' ? 'page' : undefined,
+    title: 'Versions de Hermes, des agents et des plugins ; mise à jour du plugin UQAC',
+    onClick: () => onSelect('install')
+  }, h('span', { className: 'uqac-step-num' }, '✓'), '0 · Installation')]
   for (const p of phases) {
     items.push(h('span', { key: `l${p.number}`, className: `uqac-step-line ${p.status !== 'upcoming' ? 'is-done' : ''}` }))
     const c = phaseCounts(p)
@@ -1416,6 +1422,126 @@ function DeleteReport({ lines, onClose }) {
 
 const DOC_OPEN = { affaires: 'Ouvrir le dossier d\u2019affaires', dossier: 'Ouvrir le dossier d\u2019opportunité', fiche: 'Ouvrir la fiche d\u2019initiative' }
 
+// « 0 · Installation » : this Hermes (version, Hermes Desktop, Python), each agent and its plugins (version, on or
+// off, when installed or updated, whether an update waits), « Vérifier les mises à jour », « Mettre à jour le
+// plugin UQAC » (/uqac update, run by the backend; its steps show while it runs) and « Redémarrer Hermes Desktop ».
+// Data: GET /setup; POST /setup/check, /setup/update, /setup/restart.
+const dateTime = (value) => {
+  if (!value) return ''
+  const t = Date.parse(value)
+  return Number.isFinite(t) ? new Date(t).toLocaleString('fr-CA', { dateStyle: 'medium', timeStyle: 'short' }) : String(value)
+}
+const When = ({ value }) => value ? h('span', { title: dateTime(value) }, `${dateTime(value)} · ${ago(value)}`) : h('span', { className: 'uqac-muted' }, '—')
+const shortSource = (url) => String(url || '').replace(/^https?:\/\/(www\.)?github\.com\//, '').replace(/\.git$/, '')
+
+function UpdateState({ plugin }) {
+  if (plugin.update_available) return h(Chip, { tone: 'is-waiting', dot: true, title: `${plugin.revision || '?'} → ${plugin.latest || '?'}` }, 'Mise à jour disponible')
+  if (plugin.update_available === false) return h(Chip, { tone: 'is-done', title: plugin.revision || '' }, 'À jour')
+  return h('span', { className: 'uqac-muted' }, 'Non vérifié')
+}
+
+function AgentPlugins({ agent }) {
+  const title = `Plugins de l\u2019agent « ${agent.name} »`
+  if (agent.missing) {
+    return h(Section, { title }, h('div', { className: 'uqac-muted' }, 'Agent non installé : tapez /uqac init dans une conversation.'))
+  }
+  return h(Section, { title, aside: agent.checked_at ? `Dernière vérification par Hermes : ${dateTime(agent.checked_at)}` : 'Jamais vérifié par Hermes' },
+    agent.uqac && h('div', { className: 'flex flex-wrap items-center gap-2' },
+      h('span', {}, `Agent UQAC « ${agent.name} », version ${agent.version || '?'}`),
+      agent.shipped_version && agent.version !== agent.shipped_version
+        ? h(Chip, { tone: 'is-waiting', dot: true }, `Version ${agent.shipped_version} fournie avec le plugin : elle s\u2019installe au prochain démarrage`)
+        : h(Chip, { tone: 'is-done' }, 'À jour avec le plugin')),
+    h('div', { style: { overflowX: 'auto' } },
+      h('table', { className: 'uqac-table' },
+        h('thead', {}, h('tr', {}, ['Plugin', 'Version', 'État', 'Installé ou mis à jour', 'Mise à jour', 'Source'].map((t) => h('th', { key: t }, t)))),
+        h('tbody', {}, agent.plugins.map((p) => h('tr', { key: p.name },
+          h('td', {}, h('span', { className: p.uqac ? 'uqac-strong' : '' }, p.label), p.label !== p.name && h('div', { className: 'uqac-muted uqac-small' }, p.name)),
+          h('td', { style: { whiteSpace: 'nowrap' } }, p.version || '—', p.revision && h('div', { className: 'uqac-muted uqac-small' }, p.revision)),
+          h('td', {}, p.enabled ? h(Chip, { tone: 'is-done' }, 'Activé') : h(Chip, {}, 'Désactivé')),
+          h('td', { style: { whiteSpace: 'nowrap' } }, h(When, { value: p.updated_at })),
+          h('td', {}, h(UpdateState, { plugin: p })),
+          h('td', { className: 'uqac-muted uqac-small' }, p.source ? h('span', { title: p.source }, shortSource(p.source)) : '—'))))))
+  )
+}
+
+function InstallationView() {
+  const query = useQuery({
+    queryKey: [ID, 'setup'],
+    queryFn: () => backendFetch('/setup', { timeoutMs: 60000 }),
+    refetchInterval: (q) => ((q?.state ? q.state.data : q)?.job?.running ? 1500 : 60000)  // react-query v5 passes the query, v4 the data
+  })
+  const [confirmRestart, setConfirmRestart] = useState(false)
+  const data = query.data
+  if (query.isLoading) return h(Section, { title: '0 · Installation' }, h('div', { className: 'flex justify-center p-4' }, jsx(GlyphSpinner, {})))
+  if (query.error || !data) return jsx(ErrorState, { title: 'Installation indisponible', description: String(query.error?.message || ''), onRetry: () => query.refetch() })
+  const job = data.job || {}
+  const hermes = data.hermes || {}
+  const start = async (path) => {
+    try {
+      await backendFetch(path, { method: 'POST', body: {} })
+    } catch (e) {
+      host.notify?.({ kind: 'error', message: backendMessage(e) })
+    }
+    queryClient.invalidateQueries({ queryKey: [ID, 'setup'] })
+  }
+  const restart = async () => {
+    setConfirmRestart(false)
+    try {
+      const res = await backendFetch('/setup/restart', { method: 'POST', body: {}, timeoutMs: 90000 })
+      host.notify?.({ kind: 'info', message: res?.message || 'Hermes Desktop redémarre.' })
+    } catch (e) {
+      host.notify?.({ kind: 'error', message: backendMessage(e) })
+    }
+  }
+  const uqacPlugins = (data.agents || []).flatMap((a) => (a.plugins || []).filter((p) => p.uqac).map((p) => ({ agent: a.name, ...p })))
+  const waiting = uqacPlugins.some((p) => p.update_available)
+  const rows = [
+    ['Hermes', [hermes.version || '?', hermes.commit && `commit ${hermes.commit}`].filter(Boolean).join(' · ')],
+    ['Code de Hermes daté du', hermes.commit_date && h(When, { value: hermes.commit_date })],
+    ['Date de la version', hermes.release_date],
+    ['Hermes Desktop', hermes.desktop_version],
+    ['Python', hermes.python],
+    ['Dossier de Hermes', hermes.home]
+  ].filter(([, v]) => v)
+  return h('div', { className: 'flex flex-col gap-3.5' },
+    h(Section, { title: 'Hermes', aside: 'Ce qui est installé sur cet ordinateur' },
+      h('div', { className: 'uqac-rows' }, rows.map(([label, value]) => h('div', { key: label, className: 'uqac-row' },
+        h('span', { className: 'uqac-label' }, label), h('span', { className: 'uqac-grow' }, value))))),
+    h(Section, {
+      title: 'Plugin UQAC',
+      aside: h('span', { className: 'flex items-center gap-2' },
+        h(Button, { size: 'sm', variant: 'ghost', disabled: job.running, title: 'Demande à GitHub s\u2019il y a une nouvelle version de chaque plugin, dans chaque agent', onClick: () => start('/setup/check'), children: 'Vérifier les mises à jour' }),
+        h(Button, { size: 'sm', disabled: job.running, title: 'Comme /uqac update : télécharge la dernière version depuis GitHub dans chaque agent qui a le plugin, puis met les agents UQAC à jour', onClick: () => start('/setup/update'), children: 'Mettre à jour le plugin UQAC' }))
+    },
+    h('div', { className: 'uqac-rows' },
+      h('div', { className: 'uqac-row' }, h('span', { className: 'uqac-label' }, 'Version chargée dans cette page'), h('span', { className: 'uqac-grow' }, data.uqac?.version || '?')),
+      uqacPlugins.map((p) => h('div', { key: p.agent, className: 'uqac-row' },
+        h('span', { className: 'uqac-label' }, `Agent « ${p.agent} »`),
+        h('span', { className: 'uqac-grow flex flex-wrap items-center gap-2' },
+          `version ${p.version || '?'}${p.revision ? ` (${p.revision})` : ''} · mis à jour ${p.updated_at ? dateTime(p.updated_at) : '?'}`,
+          h(UpdateState, { plugin: p }))))),
+    waiting && !job.running && h('div', { className: 'uqac-small', style: { color: 'var(--uqac-attention)' } }, 'Une nouvelle version du plugin UQAC est disponible : « Mettre à jour le plugin UQAC ».'),
+    (job.running || job.result) && h('div', { className: 'uqac-card', style: { padding: '10px 12px' } },
+      h('div', { className: 'flex items-center gap-2 uqac-strong' },
+        job.running && jsx(GlyphSpinner, {}),
+        job.kind === 'update' ? 'Mise à jour du plugin UQAC' : 'Vérification des mises à jour',
+        h('span', { className: 'uqac-muted uqac-small' }, job.running ? `commencée ${ago(job.started)}` : `terminée ${ago(job.finished)}`)),
+      (job.running ? job.steps.slice(-6) : []).map((line, i) => h('div', { key: i, className: 'uqac-muted uqac-small' }, line)),
+      job.result && h('div', { className: 'whitespace-pre-line uqac-small', style: { marginTop: 6 } }, job.result)),
+    job.updated && !job.running && data.uqac?.desktop_app && h('div', { className: 'flex flex-wrap items-center gap-2' },
+      h('span', {}, 'Redémarrez Hermes Desktop pour charger la nouvelle version.'),
+      h(Button, { size: 'sm', onClick: () => setConfirmRestart(true), children: 'Redémarrer Hermes Desktop' }))),
+    (data.agents || []).map((a) => h(AgentPlugins, { key: a.name, agent: a })),
+    jsx(ConfirmDialog, {
+      open: confirmRestart,
+      onClose: () => setConfirmRestart(false),
+      onConfirm: restart,
+      title: 'Redémarrer Hermes Desktop ?',
+      description: 'L\u2019application se ferme, son service d\u2019arrière-plan redémarre pour charger le nouveau plugin, puis elle se rouvre. Une conversation en cours est interrompue.',
+      confirmLabel: 'Redémarrer'
+    }))
+}
+
 function ProjectView({ project, tab, setTab, onBack, onDeleted, menuOpen, setMenuOpen }) {
   const { data, isLoading, error, refetch } = useQuery({
     queryKey: [ID, 'phases', project.id],
@@ -1463,7 +1589,9 @@ function ProjectView({ project, tab, setTab, onBack, onDeleted, menuOpen, setMen
             ? jsx(ErrorState, { title: 'Projet indisponible', description: String(error?.message || ''), onRetry: () => refetch() })
             : [
               h(NowSection, { key: 'now', data }),
-              onDashboard || !phase
+              tab === 'install'
+                ? h(InstallationView, { key: 'install' })
+                : onDashboard || !phase
                 ? h(ProjectDashboard, { key: 'dash', data, onOpenPhase: setTab })
                 : h('div', { key: `ph${phase.number}`, className: 'flex flex-col gap-3.5' },
                   PHASE_SECTIONS.map((S, i) => h(S, { key: i, phase, project: data.project, data })))
