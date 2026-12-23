@@ -92,7 +92,7 @@ The UQAC Projets page SHALL play it (capability `projects-page`).
 
 #### Scenario: Step done
 - **WHEN** the agent calls `card_done` for `besoins-portee` of phase 3 with `audio`
-- **THEN** `3-dossier-affaires/audio/02-besoins-portee.mp3` and `.txt` exist and the card shows « ▶ Écouter »
+- **THEN** `3-dossier-affaires/audio/02-besoins-portee.mp3` and `.txt` exist and the phase's « Résumés audio » section shows « ▶ Écouter » for it
 
 ### Requirement: Step done without a voice
 A step SHALL be done even when no voice could be made; the reply then says ⚠ and the transcript stays.

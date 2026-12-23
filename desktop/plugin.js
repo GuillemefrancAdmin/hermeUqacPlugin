@@ -11,8 +11,8 @@
  *    maintenant », then the dashboard (key-figure tiles, Avancement, Activité récente, deliverables, figures,
  *    SourceBook, history). Data: GET /workspace/{id}/phases (its « summary », with « timeline »).
  *  - Phase (from the stepper): status, the agent's resume note, the kanban board drawn like Hermes's Kanban page,
- *    « Recommencer cette phase à zéro ». To show more in every phase view, add a component to PHASE_SECTIONS: it
- *    receives { phase, project }.
+ *    the phase's « Résumés audio », « Recommencer cette phase à zéro ». To show more in every phase view, add a
+ *    component to PHASE_SECTIONS: it receives { phase, project, data }.
  * Phases after BUILT_PHASES (4 to 6) are marked « En construction »: badge in Avancement, mark in the stepper,
  * banner at the top of their phase view (ConstructionSection).
  * A done step with a spoken summary plays it in the page (« ▶ Écouter »: GET /workspace/{id}/audio, one at a time;
@@ -610,9 +610,7 @@ function BoardCard({ card, number, tone, phase, project }) {
     h('span', { className: 'shrink-0 tabular-nums text-(--ui-text-tertiary)' }, `${number}.`),
     h('span', { className: card.status === 'done' ? 'min-w-0 flex-1 text-(--ui-text-tertiary)' : card.current ? 'min-w-0 flex-1 font-semibold' : 'min-w-0 flex-1 font-medium' }, card.title)),
   note && h('div', { className: 'line-clamp-3 whitespace-pre-line text-[11px] text-(--ui-text-tertiary)' }, note),
-  card.status === 'done' && card.completed_at && h('div', { className: 'text-[10px] text-(--ui-text-quaternary)' }, `Terminée ${ago(card.completed_at)}`),
-  // The step told aloud (<phase>/audio/<NN>-<key>.mp3, written by the agent when the step is done)
-  card.audio && project && h(AudioButton, { project, phase, card }))
+  card.status === 'done' && card.completed_at && h('div', { className: 'text-[10px] text-(--ui-text-quaternary)' }, `Terminée ${ago(card.completed_at)}`))
 }
 
 function BoardColumn({ column, cards, numbers, phase, project }) {
@@ -699,7 +697,18 @@ function RestartSection({ phase, project }) {
     h(RestartDialog, { phase, project, open, onClose: () => setOpen(false) }))
 }
 
-const PHASE_SECTIONS = [ConstructionSection, StatusSection, ResumeSection, CardsSection, RestartSection]
+// « Résumés audio » of this phase: each done step told aloud (<phase>/audio/<NN>-<key>.mp3, written by the agent
+// when the step is done), in step order, same rows as the dashboard's card.
+function PhaseAudioSection({ phase, data }) {
+  if (phase.status === 'upcoming') return null
+  const items = (data?.summary?.audio || []).filter((it) => String(it.phase) === String(phase.number))
+  return h(Section, { title: 'Résumés audio', aside: items.length ? plural(items.length, 'enregistrement') : '' },
+    !items.length
+      ? h('div', { className: 'uqac-muted uqac-small' }, 'Aucun résumé audio dans cette phase pour l\u2019instant : chaque étape terminée en aura un, à écouter ici.')
+      : items.map((it) => h(AudioRow, { key: `${it.number}-${it.key}`, item: it, project: data.project })))
+}
+
+const PHASE_SECTIONS = [ConstructionSection, StatusSection, ResumeSection, CardsSection, PhaseAudioSection, RestartSection]
 
 // ---------------------------------------------------------------------------
 // Dashboard: the project at a glance
@@ -1114,7 +1123,7 @@ function ProjectView({ project, tab, setTab, onBack, onDeleted, menuOpen, setMen
               onDashboard || !phase
                 ? h(ProjectDashboard, { key: 'dash', data, onOpenPhase: setTab })
                 : h('div', { key: `ph${phase.number}`, className: 'flex flex-col gap-3.5' },
-                  PHASE_SECTIONS.map((S, i) => h(S, { key: i, phase, project: data.project })))
+                  PHASE_SECTIONS.map((S, i) => h(S, { key: i, phase, project: data.project, data })))
             ])),
     currentPhase && h(RestartDialog, { phase: currentPhase, project: proj, open: restartOpen, onClose: () => setRestartOpen(false) }),
     h(DeleteDialog, { project: { ...project, name: proj.name || project.name }, open: deleteOpen, onClose: () => setDeleteOpen(false), onDeleted }))
