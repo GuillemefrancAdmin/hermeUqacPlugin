@@ -589,6 +589,10 @@ def get_phases(project_id: str):
             cards = None
         inputs = {c["key"]: c.get("inputs") or [] for c in ua._phase_cards(number)}
         questions = {c["key"]: c.get("questions") or [] for c in ua._phase_cards(number)}
+        for old_key, new_keys in _old_card_keys().items():  # a board not yet moved to agents/phases.yaml's steps
+            for spec in (inputs, questions):
+                if old_key not in spec and any(k in spec for k in new_keys):
+                    spec[old_key] = list(dict.fromkeys(g for k in new_keys for g in spec.get(k, [])))
         for index, card in enumerate(cards or [], 1):
             card["number"] = index
             audio = card.get("key") and card.get("status") == "done" and _step_audio(root, folder, index, card["key"])
@@ -1223,6 +1227,19 @@ def _step_audio(root: Path, folder: str, number: int, key: str) -> Path | None:
         found = next((p for old in reversed(merged) for e in AUDIO_EXTENSIONS
                       for p in sorted(base.parent.glob(f"[0-9][0-9]-{old}{e}"))), None)
     return found
+
+
+def _old_card_keys() -> dict[str, tuple[str, ...]]:
+    """The cards of older boards (uqac_kanban: LEGACY_CARDS, MERGED_CARDS) and the steps that replace them. The
+    agent moves a board to the new steps when it resumes the project; until then, the page shows an old card with
+    the documents and questions files of its new steps."""
+    import sys
+    module = sys.modules.get("uqac_project_management_kanban")
+    keys = {old: tuple(new) for old, new in (getattr(module, "LEGACY_CARDS", {}) or {}).items()}
+    for new, olds in (getattr(module, "MERGED_CARDS", {}) or {}).items():
+        for old in olds:
+            keys[old] = (*keys.get(old, ()), new)
+    return keys
 
 
 STEP_INPUTS_MAX = 30
