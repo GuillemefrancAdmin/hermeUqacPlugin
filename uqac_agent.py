@@ -2143,6 +2143,81 @@ def complete_card(root: Path, phase: int, key: str, summary: str = "", audio: st
     return result
 
 
+# --- Step gate: the user accepts every move from one step to the next ----------------------------------
+GATE_ACCEPT = "Accepter et passer à l'étape suivante"
+GATE_BACK = "Revenir sur cette étape"
+GATE_PAUSE = "Pause : on continue plus tard"
+GATE_CHOICES = (GATE_ACCEPT, GATE_BACK, GATE_PAUSE)
+PHASE_CODES = ("FI", "DO", "DA", "PLAN", "REAL", "CLOT")
+GATE_THEME = "Passages-etapes"
+GATE_RULE = (f"Step gate: the user accepts every move to the next step. At the end of the step, tell the user in a few "
+             f"lines what was done and what the next step is, then ask with clarify « Étape <n> terminée : <what was "
+             f"done>. Passer à l'étape suivante ? », choices exactly [« {GATE_ACCEPT} », « {GATE_BACK} », "
+             f"« {GATE_PAUSE} »] (the first is the recommendation). « {GATE_ACCEPT[:8]} » : card_done with « gate » = the "
+             f"user's answer. « {GATE_BACK} » or « Pause » : card_gate with « gate » = the answer and « summary » = what "
+             f"the user wants changed (empty for a pause); then redo what was asked and ask the gate again, or pause. "
+             f"An approval step, whose last question already is the user's decision (« Approuver » or « Modifier »), "
+             f"asks nothing more: its card_done passes that decision as « gate ».")
+
+
+def _gate_log(root: Path, phase: int, key: str, summary: str, answer: str, note: str = "") -> str:
+    """Append one step gate (question, choices, answer) to the phase's questions-and-answers file of step gates,
+    <phase>/userreference/<yyyymmdd>_<code>_Questions-Reponses_Passages-etapes.md (created the first time)."""
+    folder = root / PHASE_FOLDERS[phase - 1] / USER_REF
+    code = PHASE_CODES[phase - 1]
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        existing = sorted(folder.glob(f"*_{code}_Questions-Reponses_{GATE_THEME}.md"))
+        path = existing[-1] if existing else folder / _qa_log_name(code, GATE_THEME)
+        step = _step_number(root, phase, key)
+        head = f"Étape {step[0]} · {step[1]}" if step else key
+        text = "" if path.is_file() else (f"# {_phase_name(phase)} : passages d'une étape à la suivante\n\n"
+                                          f"Projet : {_project_name(root)}\n")
+        text += (f"\n### {head} — {datetime.now():%d/%m/%Y %H:%M}\n"
+                 f"- Question : {head.split(' · ')[0]} terminée : {summary or '(sans résumé)'}. Passer à l'étape suivante ?\n"
+                 f"- Choix : {' · '.join(GATE_CHOICES)}\n- Réponse : {answer}\n" + (f"- Précision : {note}\n" if note else ""))
+        with path.open("a", encoding="utf-8") as f:
+            f.write(text)
+        return f"✓ Passage d'étape enregistré dans {path.name}."
+    except OSError as exc:
+        return f"⚠ Passage d'étape non enregistré ({exc})."
+
+
+def _gate_answer(gate: str) -> str | None:
+    """Which gate choice the user's answer is: GATE_ACCEPT, GATE_BACK, GATE_PAUSE, or None."""
+    g = (gate or "").strip().lower()
+    for choice, word in ((GATE_ACCEPT, "accepter"), (GATE_BACK, "revenir"), (GATE_PAUSE, "pause")):
+        if g.startswith(word):
+            return choice
+    return None
+
+
+def gated_card_done(root: Path, phase: int, key: str, summary: str, audio: str | None, gate: str) -> str:
+    """``card_done`` from the agent: only once the user accepted the move to the next step (step gate)."""
+    decision = (gate or "").strip().lower().startswith(("approuver", "modifier"))  # an approval step's own decision
+    if _gate_answer(gate) != GATE_ACCEPT and not decision:
+        return "✗ Étape non terminée : l'usager n'a pas accepté le passage. " + GATE_RULE
+    result = complete_card(root, phase, key, summary, audio)
+    if result.startswith("✓"):
+        result += "\n" + _gate_log(root, phase, key, summary, gate.strip())
+    return result
+
+
+def gate_not_accepted(root: Path, phase: int, key: str, gate: str, note: str = "") -> str:
+    """``card_gate``: the user chose « Revenir sur cette étape » or « Pause » at a step gate: recorded, and noted
+    on the step's card; the step stays current."""
+    answer = _gate_answer(gate)
+    if answer is None or answer == GATE_ACCEPT:
+        return (f"✗ « gate » must be « {GATE_BACK} » or « {GATE_PAUSE} » ; for « {GATE_ACCEPT} », call card_done "
+                "with « gate ».")
+    logged = _gate_log(root, phase, key, "", gate.strip(), note)
+    noted = card_action(root, phase, "card_note", key,
+                        f"Passage refusé : {gate.strip()}" + (f" — {note}" if note else ""))
+    nxt = ("Redo what the user asked in this step, then ask the step gate again." if answer == GATE_BACK
+           else "Pause: save_state with « pause »: true, then follow « Pause et reprise ».")
+    return f"✓ {answer}. {logged} {noted}\n{nxt}"
+
+
 def _step_number(root: Path, phase: int, key: str) -> tuple[int, str] | None:
     """(number on the board, title) of a step of the phase, counted from 1; None when it is not there."""
     cards = _board_cards(root, phase)
@@ -2968,13 +3043,13 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
     if action not in ("pick_folder", "pick_file", "save_file", "start_phase", "card_done", "write_fiche",
                       "write_dossier", "read_dossier", "write_affaires", "read_affaires", "open_file", "read_fiche",
                       "list_references", "save_state", "resume", "list_projects", "card_wait", "card_start", "card_note", "card_reopen",
-                      "card_add", "create_sourcebook", "restart_phase", "card_audio"):
+                      "card_add", "create_sourcebook", "restart_phase", "card_audio", "card_gate"):
         return ("Unknown action. Use « create », « create_sourcebook », « pick_folder », « pick_file », « save_file », « start_phase », "
                 "« card_done », « write_fiche », « write_dossier », « write_affaires », « open_file », « read_fiche », "
                 "« read_dossier », « read_affaires », "
                 "« list_references », « save_state », "
-                "« resume », « list_projects », « card_wait », « card_start », « card_note », « card_reopen », « card_add » "
-                "or « card_audio ».")
+                "« resume », « list_projects », « card_wait », « card_start », « card_note », « card_reopen », « card_add », "
+                "« card_audio » or « card_gate ».")
     root = _uqac_root(str(args.get("project") or ""))
     if root is None:
         return "✗ « project » must be the full path of a UQAC project folder (its AGENTS.md has « Type : UQAC »)."
@@ -2984,7 +3059,7 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
                                 2 if action in ("write_dossier", "read_dossier", "create_sourcebook") else
                                 3 if action in ("write_affaires", "read_affaires") else 0))
         if action in ("save_state", "resume", "card_wait", "card_start", "card_note", "card_reopen", "card_add",
-                      "card_done", "card_audio") and not args.get("phase"):
+                      "card_done", "card_audio", "card_gate") and not args.get("phase"):
             phase = _current_phase_of(root)
     except (TypeError, ValueError):
         phase = 0
@@ -3030,8 +3105,11 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
         return restart_phase(root, phase)
     if action == "card_audio":
         return record_step_audio(root, phase, str(args.get("card") or "").strip(), str(args.get("audio") or ""))
-    return complete_card(root, phase, str(args.get("card") or "").strip(), str(args.get("summary") or "").strip(),
-                         str(args.get("audio") or ""))
+    if action == "card_gate":
+        return gate_not_accepted(root, phase, str(args.get("card") or "").strip(), str(args.get("gate") or ""),
+                                 str(args.get("summary") or "").strip())
+    return gated_card_done(root, phase, str(args.get("card") or "").strip(), str(args.get("summary") or "").strip(),
+                           str(args.get("audio") or ""), str(args.get("gate") or ""))
 
 
 PROJECT_TOOL_SCHEMA = {
@@ -3085,12 +3163,13 @@ PROJECT_TOOL_SCHEMA = {
                     "comment, « card_reopen » restarts at an earlier step (later steps go back to todo), « card_add » "
                     "adds a step at the end (« card », « title »), e.g. a revision. Every card_done carries « audio »: "
                     "the step told aloud in French, recorded in <phase>/audio/<NN>-<card>.mp3 (with its .txt); "
-                    "« card_audio » (« card », « audio ») records or redoes it for a step already done."),
+                    "« card_audio » (« card », « audio ») records or redoes it for a step already done. " + GATE_RULE),
     "parameters": {
         "type": "object",
         "properties": {
             "action": {"type": "string", "enum": ["create", "create_sourcebook", "restart_phase", "pick_folder", "pick_file", "save_file", "start_phase", "card_done", "card_audio", "write_fiche", "write_dossier", "write_affaires", "open_file", "read_fiche", "read_dossier", "read_affaires", "list_references", "save_state", "resume", "list_projects",
-                                                   "card_wait", "card_start", "card_note", "card_reopen", "card_add"]},
+                                                   "card_wait", "card_start", "card_note", "card_reopen", "card_add", "card_gate"]},
+            "gate": {"type": "string", "description": f"card_done, card_gate: the user's answer to the step gate, as chosen: « {GATE_ACCEPT} » (card_done), « {GATE_BACK} » or « {GATE_PAUSE} » (card_gate)."},
             "path": {"type": "string", "description": "save_file: full path of the file or folder the user attached. open_file: full path of the project's document to open. read_fiche: the .docx to read (default: the latest version)."},
             "title": {"type": "string", "description": "pick_folder, pick_file: the question shown in the dialog's title bar. card_add: the new step's title."},
             "start": {"type": "string", "description": "pick_folder, pick_file: optional folder the dialog opens in."},
@@ -3104,7 +3183,7 @@ PROJECT_TOOL_SCHEMA = {
                       "decided and why, the files written or changed, what comes next. Plain sentences: no lists, "
                       "markdown, file paths or abbreviations that read badly aloud. The project, phase and step are "
                       "announced before it."},
-            "summary": {"type": "string", "description": "card_done: one line on what was done. card_wait: what the user is waiting on. card_note: the comment. card_reopen: why. save_state: a few lines on what is settled and what remains."},
+            "summary": {"type": "string", "description": "card_done: one line on what was done. card_gate: what the user wants changed in the step. card_wait: what the user is waiting on. card_note: the comment. card_reopen: why. save_state: a few lines on what is settled and what remains."},
             "step": {"type": "string", "description": "save_state: where the work stands, e.g. « 2 · Comprendre le besoin — ronde 3 »."},
             "pause": {"type": "boolean", "description": "save_state: true when the user pauses: the current step waits for the user."},
             "pending": {"type": "array", "items": {"type": "string"}, "description": "save_state: the questions asked but not answered yet, as asked."},

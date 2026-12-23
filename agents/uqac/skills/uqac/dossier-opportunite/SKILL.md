@@ -38,7 +38,8 @@ propose de terminer la phase 1.
 
 `start_phase` (phase 2) a créé le tableau ; les cartes suivent les étapes de ce skill. Termine chaque carte avec
 `uqac_project` `{"action": "card_done", "project": <dossier>, "phase": 2, "card": <clé>, "summary": <une ligne>,
-"audio": <l'étape racontée, 4 à 8 phrases>}` (voir `audio` dans tes instructions).
+""audio": <l'étape racontée, 4 à 8 phrases>, "gate": <la réponse de l'usager>}` (voir `audio` dans tes instructions)
+(« Passage d'une étape à la suivante » dans tes instructions : l'usager accepte d'abord le passage).
 
 | Ordre | Clé | Étape | Terminée quand |
 |---|---|---|---|
@@ -112,8 +113,8 @@ solutions. Il se constitue au tout début de la phase 2, avant toute analyse et 
 5. Enregistre ce résumé dans le notebook (`sourcebook_save_note`, titre « État de l'art — <JJ/MM/AAAA> ») pour
    qu'il serve aux phases suivantes.
 6. Montre à l'usager en quelques lignes : le notebook (nom, nombre de sources), les sujets cherchés, les
-   familles de solutions et les solutions les plus citées, et le chemin de l'état de l'art. Puis `card_done` (`sourcebook`) et passe à
-   l'étape 2, sans demander de confirmation.
+   familles de solutions et les solutions les plus citées, et le chemin de l'état de l'art. Puis demande le passage à l'étape suivante, `card_done` (`sourcebook`)
+   une fois accepté, et passe à l'étape 2.
 
 **Pour tout le reste du projet**, le notebook est la première référence : cherche-y (`sourcebook_search`) avant
 d'affirmer un fait externe ; chaque nouveau document de l'usager y est ajouté en rappelant `create_sourcebook` ;

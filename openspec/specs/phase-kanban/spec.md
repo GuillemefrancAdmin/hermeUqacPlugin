@@ -68,6 +68,17 @@ The cards SHALL be created without an assignee, so that Hermes runs no agent on 
 - **WHEN** a phase board is created
 - **THEN** none of its cards has an assignee
 
+### Requirement: The user accepts every step change
+In every phase, the move from one step to the next SHALL be accepted by the user. At the end of a step the agent SHALL say what was done and ask with `clarify` « Étape <n> terminée : … Passer à l'étape suivante ? », choices exactly « Accepter et passer à l'étape suivante », « Revenir sur cette étape », « Pause : on continue plus tard ». `uqac_project` `card_done` SHALL refuse to finish a step unless its `gate` is the user's « Accepter… », or, for an approval step whose last question already is the user's decision, « Approuver » or « Modifier ». `card_gate` SHALL record « Revenir sur cette étape » (with what the user wants changed) or « Pause » and note it on the step's card, which stays current. Every gate (question, choices, answer) SHALL be appended to `<phase>/userreference/<AAAAMMJJ>_<Phase>_Questions-Reponses_Passages-etapes.md`.
+
+#### Scenario: Step finished without the user's acceptance
+- **WHEN** the agent calls `card_done` on « initialisation » without `gate`
+- **THEN** the step stays current and the tool tells the agent to ask the step gate first
+
+#### Scenario: The user comes back to a step
+- **WHEN** the user answers « Revenir sur cette étape » and asks to add a quote to the documents
+- **THEN** `card_gate` records the answer and the request in the step gates file, notes it on the card, and the agent redoes the step and asks the gate again
+
 ### Requirement: Missing steps added on resume
 Creating a board again, or resuming a project, SHALL add the missing steps of `agents/phases.yaml` in order, after the existing ones, without duplicating a card. A board made before its steps were chained SHALL take over the state of its old card: `entree` by `documents`, `revue` and `depart`, `details` by `relecture`, `valider-details` by `besoins-portee`. Old cards merged into one step SHALL give it their state: `nom-dossier` and `documents` become `initialisation`, done when both were done; the old cards are archived. A step's spoken summary recorded under its old number SHALL still be found by its key.
 

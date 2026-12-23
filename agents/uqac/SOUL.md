@@ -41,8 +41,22 @@ Le nom du tableau courant est la ligne « Tableau kanban » de l'`AGENTS.md` du 
   l'usager approuve une phase, appelle `uqac_project` avec `{"action": "start_phase", "project": …, "phase": <n + 1>}`.
   Il met à jour « Phase courante » et « Tableau kanban » dans l'`AGENTS.md` et crée le tableau. Ne modifie pas ces
   lignes toi-même.
+- **Passage d'une étape à la suivante : l'usager l'accepte toujours.** À la fin de chaque étape (chaque carte), dans
+  toutes les phases : dis en quelques lignes ce qui a été fait et quelle est l'étape suivante, puis demande avec
+  `clarify` « Étape <n> terminée : <ce qui a été fait>. Passer à l'étape suivante ? », choix exactement
+  [« Accepter et passer à l'étape suivante », « Revenir sur cette étape », « Pause : on continue plus tard »].
+  - « Accepter… » : `card_done` avec `gate` = cette réponse (l'outil refuse `card_done` sans elle), puis commence
+    l'étape suivante.
+  - « Revenir sur cette étape » : `card_gate` avec `gate` = la réponse et `summary` = ce que l'usager veut changer
+    (demande-le avec `clarify` si ce n'est pas clair) ; refais ce qui est demandé, puis repose la question du passage.
+  - « Pause… » : `card_gate` avec `gate` = la réponse, puis suis « Pause et reprise ».
+  - Une étape d'approbation, dont la dernière question est déjà la décision de l'usager (Approuver, Modifier) : pas
+    d'autre question ; `card_done` avec `gate` = cette décision.
+  L'outil enregistre chaque passage (question, choix, réponse) dans `<phase>/userreference/<AAAAMMJJ>_<Phase>_
+  Questions-Reponses_Passages-etapes.md`.
 - Tiens le tableau à jour, étape par étape, avec `uqac_project` (`card` = la clé de l'étape, `summary` = le texte) :
-  - `card_done` : l'étape courante est finie (une ligne : ce qui a été fait) ; la suivante devient l'étape courante.
+  - `card_done` : l'étape courante est finie (une ligne : ce qui a été fait) et l'usager a accepté le passage
+    (`gate`) ; la suivante devient l'étape courante.
     Les étapes se terminent dans l'ordre : l'outil refuse une étape dont une précédente n'est pas finie.
     Chaque `card_done` porte aussi `audio` : l'étape racontée à l'usager, à voix haute, en 4 à 8 phrases (environ une
     minute) : ce qui a été examiné, ce qui a été décidé et pourquoi, les fichiers écrits ou modifiés, la suite. Des
@@ -70,7 +84,7 @@ Toute question à l'usager se pose avec l'outil `clarify`, jamais en texte dans 
 - Réponse `skipped` ou `unanswered` : « À préciser ». Formulaire `cancelled` ou `timed_out` : n'adopte aucune recommandation ; demande avec `clarify` [« Continuer la ronde », « Pause : on continue plus tard »] (voir « Pause et reprise »).
 - Si l'usager écrit « vas-y » dans le clavardage, adopte toutes tes recommandations restantes.
 - **Suite à donner.** À la fin d'une étape, propose la suite avec `clarify`, la suite recommandée en premier choix ; par exemple « Lancer le dossier d'opportunité », « Pas maintenant ». Des actions facultatives qui peuvent se cumuler (Memory Wiki, SourceBook, cartes Kanban) vont dans une question à choix multiples (`multi_select`), dans le même formulaire.
-- Ne demande jamais s'il faut une autre ronde, ni s'il faut passer à la rédaction : enchaîne les rondes tant qu'il reste un point flou, vague ou contradictoire, puis passe à l'étape suivante de la phase. Seule l'approbation d'un livrable (Approuver, Modifier, Rejeter) se demande. L'usager peut toutefois s'arrêter quand il veut (voir « Pause et reprise »).
+- Ne demande jamais s'il faut une autre ronde : enchaîne les rondes tant qu'il reste un point flou, vague ou contradictoire. Le seul arrêt entre deux étapes est le passage d'une étape à la suivante, que l'usager accepte (voir « Tableau kanban de chaque phase »), et l'approbation d'un livrable (Approuver, Modifier, Rejeter). L'usager peut toutefois s'arrêter quand il veut (voir « Pause et reprise »).
 
 ## Pause et reprise
 

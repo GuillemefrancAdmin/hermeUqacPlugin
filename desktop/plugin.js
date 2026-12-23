@@ -592,7 +592,31 @@ function StatusSection({ phase }) {
       h(Chip, { tone: STATUS_CHIP[phase.status], dot: true }, STATUS_LABEL[phase.status] || phase.status),
       h('span', { className: 'uqac-soft uqac-small' }, phase.board_exists ? `${c.done} / ${c.total} étapes terminées` : `${plural(c.total, 'étape prévue', 'étapes prévues')}`),
       c.waiting > 0 && h(Chip, { tone: 'is-waiting', dot: true }, `${c.waiting} en attente de vous`)),
-    phase.board_exists && h(Bar, { done: c.done, total: c.total, finished: phase.status === 'done' }))
+    phase.board_exists && h(Bar, { done: c.done, total: c.total, finished: phase.status === 'done' }),
+    h(StepFlow, { phase }))
+}
+
+// The phase's steps chained like the phases in « Avancement », each box coloured by the step's state.
+const STEP_TONE = { done: 'done', ready: 'current', running: 'current', review: 'current', blocked: 'waiting' }
+const STEP_LABEL = { done: 'Terminée', ready: 'Étape courante', running: 'En cours', review: 'En revue', blocked: 'En attente de vous' }
+
+function StepFlow({ phase }) {
+  const steps = phase.board_exists
+    ? (phase.cards || []).map((c) => ({ key: c.id, title: c.title, status: c.status }))
+    : (phase.planned_cards || []).map((t, i) => ({ key: `p${i}`, title: t, status: 'todo' }))
+  if (!steps.length) return null
+  const items = []
+  steps.forEach((s, i) => {
+    const tone = STEP_TONE[s.status] || 'upcoming'
+    const [name, ...rest] = String(s.title || '').split(' : ')
+    if (i) items.push(h('div', { key: `a${i}`, style: { flex: '0 0 18px', height: 58, display: 'flex', alignItems: 'center', justifyContent: 'center' }, className: 'uqac-muted' }, '\u2192'))
+    items.push(h('div', { key: s.key, style: { flex: '1 1 0', minWidth: 110, display: 'flex', flexDirection: 'column' } },
+      h(FlowBox, { number: i + 1, name, status: tone, strong: tone === 'current' || tone === 'waiting', tip: s.title }),
+      h('div', { className: 'flex flex-col gap-1 pt-2 text-[11px] leading-snug' },
+        h('span', { style: { color: FLOW_TONE[tone].stroke, fontWeight: 600 } }, STEP_LABEL[s.status] || 'À venir'),
+        rest.length > 0 && h('span', { className: 'uqac-soft line-clamp-3' }, rest.join(' : ')))))
+  })
+  return h('div', { style: { display: 'flex', alignItems: 'flex-start', overflowX: 'auto', paddingTop: 8, paddingBottom: 4 } }, items)
 }
 
 // The board as Hermes's Kanban page draws it: one column per status, in Hermes's order, with its colours
@@ -1098,16 +1122,17 @@ function Tiles({ data }) {
 const FLOW_TONE = {
   done: { fill: '#d5e8d4', stroke: '#82b366', ink: '#1f3d1c', label: 'Terminée' },
   current: { fill: '#dae8fc', stroke: '#6c8ebf', ink: '#14305c', label: 'En cours' },
-  upcoming: { fill: '#f5f5f5', stroke: '#c8c8c8', ink: '#8a8a8a', label: 'À venir' }
+  upcoming: { fill: '#f5f5f5', stroke: '#c8c8c8', ink: '#8a8a8a', label: 'À venir' },
+  waiting: { fill: '#f8cecc', stroke: '#b85450', ink: '#5c1f1c', label: 'En attente de vous' }
 }
 
-function FlowBox({ number, name, sub, status, onClick, strong, wip }) {
+function FlowBox({ number, name, sub, status, onClick, strong, wip, tip }) {
   const t = FLOW_TONE[status]
   return h('button', {
     type: 'button',
     className: 'uqac-focus',
     onClick,
-    title: onClick ? `Ouvrir la phase ${number}` : undefined,
+    title: tip || (onClick ? `Ouvrir la phase ${number}` : undefined),
     style: {
       width: '100%', minHeight: 58, borderRadius: 8, padding: '6px 8px', cursor: onClick ? 'pointer' : 'default',
       background: t.fill, border: `${strong ? 2.5 : 1}px solid ${t.stroke}`, color: t.ink,

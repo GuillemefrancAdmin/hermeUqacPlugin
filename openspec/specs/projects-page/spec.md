@@ -98,6 +98,13 @@ Each phase of the stepper SHALL open a view with the phase's status (done, curre
 - **WHEN** the user opens phase 1 of a project in phase 1
 - **THEN** the view shows « En cours » and the cards of its board; phases 2 to 6 show as to come in the stepper, each saying how many steps it will get
 
+### Requirement: Steps of the phase in its status
+The phase status SHALL show every step of the phase in process order, chained like the phases in « Avancement », each box with its number, its name and its state (Terminée, Étape courante, En cours, En revue, En attente de vous or À venir) in the dashboard's colours. A phase without a board SHALL show its planned steps as to come.
+
+#### Scenario: Finished phase 1
+- **WHEN** the user opens phase 1 after all its steps are done
+- **THEN** the status shows the nine steps, from « 1 · Initialisation du projet » on, each green and « Terminée »
+
 ### Requirement: Phases under construction
 Phases 4 to 6 (Planification, Réalisation, Clôture et bilan), which the uqac agent does not run yet, SHALL be marked « 🚧 En construction » wherever the page shows them: a striped badge on their box of « Avancement » with « Pas encore offerte par l'agent uqac. », a 🚧 mark in the phase stepper, and a banner at the top of their phase view saying the agent does not do this phase yet and that phases 1 to 3 are ready. The badge SHALL read in the light and the dark theme.
 
