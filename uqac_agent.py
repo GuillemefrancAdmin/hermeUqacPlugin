@@ -2073,12 +2073,14 @@ def _phase_name(phase: int) -> str:
     return str(_phase_spec(phase).get("name") or PHASE_FOLDERS[phase - 1].split("-", 1)[1].replace("-", " ").capitalize())
 
 
-def _phase_cards(phase: int) -> list[dict[str, str]]:
+def _phase_cards(phase: int) -> list[dict[str, Any]]:
     cards = []
     for card in _phase_spec(phase).get("cards") or []:
         if isinstance(card, dict) and str(card.get("key") or "").strip() and str(card.get("title") or "").strip():
+            inputs = card.get("inputs") if isinstance(card.get("inputs"), list) else []
             cards.append({"key": str(card["key"]).strip(), "title": str(card["title"]).strip(),
-                          "who": str(card.get("who") or "").strip(), "step": str(card.get("step") or "").strip()})
+                          "who": str(card.get("who") or "").strip(), "step": str(card.get("step") or "").strip(),
+                          "inputs": [str(g).strip() for g in inputs if str(g).strip()]})
     return cards
 
 

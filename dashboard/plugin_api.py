@@ -587,10 +587,13 @@ def get_phases(project_id: str):
         cards = _board_cards(slug)
         if cards == [] and number > current:  # emptied by « Recommencer » on an earlier phase: not started
             cards = None
+        inputs = {c["key"]: c.get("inputs") or [] for c in ua._phase_cards(number)}
         for index, card in enumerate(cards or [], 1):
             card["number"] = index
-            card["audio"] = bool(card.get("key") and card.get("status") == "done"
-                                 and _step_audio(root, folder, index, card["key"]))
+            audio = card.get("key") and card.get("status") == "done" and _step_audio(root, folder, index, card["key"])
+            card["audio"] = bool(audio)
+            card["audio_file"] = audio.name if audio else None
+            card["inputs"] = _step_inputs(root, folder, inputs.get(card.get("key"), []))
         phases.append({
             "number": number,
             "folder": folder,
@@ -1212,7 +1215,41 @@ def _step_audio(root: Path, folder: str, number: int, key: str) -> Path | None:
     found = next((base.with_suffix(e) for e in AUDIO_EXTENSIONS if base.with_suffix(e).is_file()), None)
     if found is None and key:  # recorded under another number (the phase's steps were renumbered): its key is unique
         found = next((p for e in AUDIO_EXTENSIONS for p in sorted(base.parent.glob(f"[0-9][0-9]-{key}{e}"))), None)
+    if found is None and key:  # a step merged from older ones (uqac_kanban.MERGED_CARDS): the last one's recording
+        import sys
+        merged = getattr(sys.modules.get("uqac_project_management_kanban"), "MERGED_CARDS", {}).get(key, ())
+        found = next((p for old in reversed(merged) for e in AUDIO_EXTENSIONS
+                      for p in sorted(base.parent.glob(f"[0-9][0-9]-{old}{e}"))), None)
     return found
+
+
+STEP_INPUTS_MAX = 30
+RUNNABLE_SUFFIXES = {".exe", ".bat", ".cmd", ".com", ".ps1", ".psm1", ".vbs", ".vbe", ".js", ".jse", ".wsf", ".wsh",
+                     ".msi", ".msp", ".lnk", ".scr", ".pif", ".hta", ".jar", ".cpl", ".reg", ".url", ".appref-ms"}
+
+
+def _step_inputs(root: Path, folder: str, patterns: list[str]) -> list[dict[str, Any]]:
+    """The documents a step works from (« inputs » of its card in agents/phases.yaml) that exist: each glob is
+    relative to the phase folder, ../ reaching another phase. Only paths inside the project; Word's ~$ lock files
+    and hidden files are left out. Each: name, path (from the project folder) and whether it is a folder."""
+    base, top, seen, out = root / folder, root.resolve(), set(), []
+    for pattern in patterns:
+        try:
+            found = sorted(base.glob(pattern), key=lambda p: p.name.lower())
+        except (ValueError, OSError):
+            continue
+        for path in found:
+            try:
+                rel = path.resolve().relative_to(top)
+            except (ValueError, OSError):
+                continue
+            if rel in seen or path.name.startswith(("~$", ".")):
+                continue
+            seen.add(rel)
+            out.append({"name": path.name, "path": rel.as_posix(), "folder": path.is_dir()})
+            if len(out) >= STEP_INPUTS_MAX:
+                return out
+    return out
 
 
 def _audio_text(path: Path) -> str:
@@ -1371,7 +1408,8 @@ def get_step_audio(project_id: str, phase: int = Query(0), number: int = Query(0
 @router.post("/workspace/{project_id}/open")
 def open_in_windows(project_id: str, body: dict = Body(...)):
     """Open the project's folder (Explorer), or its latest fiche, dossier d'opportunité or dossier d'affaires
-    (Word), or the spoken summary of a step (what « audio », with « phase », « number », « card »), on this computer."""
+    (Word), or the spoken summary of a step (what « audio », with « phase », « number », « card »), or a document of
+    a step (what « file », with « path » from the project folder), on this computer."""
     root, error = _uqac_project_root(project_id)
     if error:
         return error
@@ -1387,7 +1425,20 @@ def open_in_windows(project_id: str, body: dict = Body(...)):
             return JSONResponse({"error": {"code": "open_failed", "message": f"Impossible d'ouvrir {audio.name} : {exc}"}},
                                 status_code=500)
         return {"ok": True, "opened": str(audio)}
-    target = {"folder": lambda: root, "fiche": lambda: _latest_fiche(root),
+    if what == "file":  # a document of a step (« path » from the project folder, as /phases lists it)
+        try:
+            target = (root / str(body.get("path") or "")).resolve()
+            target.relative_to(root.resolve())
+        except (ValueError, OSError):
+            target = None
+        if target is None or not str(body.get("path") or "").strip() or not target.exists():
+            return JSONResponse({"error": {"code": "not_found", "message": "Ce document n'est plus dans le projet."}},
+                                status_code=404)
+        if target.is_file() and target.suffix.lower() in RUNNABLE_SUFFIXES and hasattr(os, "startfile"):
+            import subprocess  # a program is never started from the page: Explorer shows it, selected
+            subprocess.Popen(["explorer", "/select,", str(target)])  # noqa: S603, S607
+            return {"ok": True, "opened": str(target.parent)}
+    target = target if what == "file" else {"folder": lambda: root, "fiche": lambda: _latest_fiche(root),
               "dossier": lambda: _latest_dossier(root), "affaires": lambda: _latest_affaires(root)}.get(what, lambda: None)()
     if target is None:
         missing = {"fiche": "Aucune fiche d'initiative dans ce projet.",

@@ -14,41 +14,43 @@
 #       title: <title>     the card's title
 #       who: usager|agent  who does the task: the cards have no assignee, so no agent runs them on its own
 #       step: <text>       optional: the step of the phase's skill this card follows (shown to the agent)
+#       inputs: [<glob>]   optional: the documents the step works from, relative to the phase folder (../ for another
+#                          phase's folder); the UQAC page lists the ones that exist under the step
 
 1-fiche-initiative:
   name: Fiche d'initiative
   cards:
-    - {key: initialisation, title: "Initialisation du projet : nom, dossier et documents de référence", who: usager, step: "/uqac newProject, puis 1a. Documents de référence"}
-    - {key: revue, title: "Revue des documents de référence", who: agent, step: "1b. Revoir tous les documents"}
-    - {key: depart, title: "Idée ou fiche de départ", who: usager, step: "1c. L'idée ou la fiche existante"}
-    - {key: personnes, title: "Questions : personnes promotrice, mandataire, initiatrice", who: usager, step: "2. Comprendre le besoin — thème 2-Personnes"}
-    - {key: besoin, title: "Questions : besoin (découverte, situations, difficultés, bénéfices, parties prenantes)", who: usager, step: "2. Comprendre le besoin — thème 3-Besoin"}
-    - {key: qualification, title: "Questions : qualification (cartographie, actif, obligation légale)", who: usager, step: "2. Comprendre le besoin — thème 4-Qualification"}
-    - {key: redaction, title: "Rédaction de la fiche d'initiative V1 (Word)", who: agent, step: "3–4. Rédiger et enregistrer"}
-    - {key: approbation, title: "Relecture et approbation de la fiche V1", who: usager, step: "5. Faire relire et approuver"}
+    - {key: initialisation, title: "Initialisation du projet : nom, dossier et documents de référence", who: usager, step: "/uqac newProject, puis 1a. Documents de référence", inputs: ["userfileinput/*"]}
+    - {key: revue, title: "Revue des documents de référence", who: agent, step: "1b. Revoir tous les documents", inputs: ["userfileinput/*"]}
+    - {key: depart, title: "Idée ou fiche de départ", who: usager, step: "1c. L'idée ou la fiche existante", inputs: ["userreference/*_FI_Revue-documents.md", "userfileinput/*"]}
+    - {key: personnes, title: "Questions : personnes promotrice, mandataire, initiatrice", who: usager, step: "2. Comprendre le besoin — thème 2-Personnes", inputs: ["userreference/*_FI_Revue-documents.md", "userreference/*_FI_Questions-Reponses_1-Projet.md"]}
+    - {key: besoin, title: "Questions : besoin (découverte, situations, difficultés, bénéfices, parties prenantes)", who: usager, step: "2. Comprendre le besoin — thème 3-Besoin", inputs: ["userreference/*_FI_Revue-documents.md", "userreference/*_FI_Questions-Reponses_2-Personnes.md"]}
+    - {key: qualification, title: "Questions : qualification (cartographie, actif, obligation légale)", who: usager, step: "2. Comprendre le besoin — thème 4-Qualification", inputs: ["userreference/*_FI_Revue-documents.md", "userreference/*_FI_Questions-Reponses_3-Besoin.md"]}
+    - {key: redaction, title: "Rédaction de la fiche d'initiative V1 (Word)", who: agent, step: "3–4. Rédiger et enregistrer", inputs: ["userreference/*_FI_Revue-documents.md", "userreference/*_FI_Questions-Reponses_*.md"]}
+    - {key: approbation, title: "Relecture et approbation de la fiche V1", who: usager, step: "5. Faire relire et approuver", inputs: ["FI_*_V*.docx"]}
 
 2-dossier-opportunite:
   name: Dossier d'opportunité
   cards:
-    - {key: sourcebook, title: "Constituer le SourceBook du projet : meilleures solutions actuelles", who: agent, step: "1. Constituer le SourceBook (create_sourcebook, recherche approfondie, état de l'art)"}
-    - {key: faisabilite, title: "Analyser la faisabilité et l'alignement stratégique", who: agent, step: "2. Analyser (relire la phase 1, nouveaux documents, analyse)"}
-    - {key: valider-analyse, title: "Valider l'analyse", who: usager, step: "3. Valider l'analyse — thèmes 1-Contexte, 2-Besoins, 3-Portee"}
-    - {key: options, title: "Proposer les options de solution", who: agent, step: "4. Proposer les options (initiatives comparables, scénarios, un SourceBook par solution)"}
-    - {key: evaluer-options, title: "Évaluer les options", who: usager, step: "5. Évaluer les options et chiffrer — thèmes 4 à 6"}
-    - {key: redaction, title: "Rédiger le dossier d'opportunité", who: agent, step: "6. Rédiger (write_dossier)"}
-    - {key: approbation, title: "Valider la recommandation de poursuite", who: usager, step: "7. Faire relire et approuver"}
+    - {key: sourcebook, title: "Constituer le SourceBook du projet : meilleures solutions actuelles", who: agent, step: "1. Constituer le SourceBook (create_sourcebook, recherche approfondie, état de l'art)", inputs: ["../1-fiche-initiative/FI_*_V*.docx", "../1-fiche-initiative/userfileinput/*", "userfileinput/*"]}
+    - {key: faisabilite, title: "Analyser la faisabilité et l'alignement stratégique", who: agent, step: "2. Analyser (relire la phase 1, nouveaux documents, analyse)", inputs: ["../1-fiche-initiative/FI_*_V*.docx", "userreference/*_DO_Etat-de-l-art.md", "userfileinput/*"]}
+    - {key: valider-analyse, title: "Valider l'analyse", who: usager, step: "3. Valider l'analyse — thèmes 1-Contexte, 2-Besoins, 3-Portee", inputs: ["userreference/*_DO_Analyse.md", "userreference/*_DO_Etat-de-l-art.md"]}
+    - {key: options, title: "Proposer les options de solution", who: agent, step: "4. Proposer les options (initiatives comparables, scénarios, un SourceBook par solution)", inputs: ["userreference/*_DO_Analyse.md", "userreference/*_DO_Questions-Reponses_*.md"]}
+    - {key: evaluer-options, title: "Évaluer les options", who: usager, step: "5. Évaluer les options et chiffrer — thèmes 4 à 6", inputs: ["userreference/*_DO_Options.md"]}
+    - {key: redaction, title: "Rédiger le dossier d'opportunité", who: agent, step: "6. Rédiger (write_dossier)", inputs: ["userreference/*_DO_Analyse.md", "userreference/*_DO_Options.md", "userreference/*_DO_Etat-de-l-art.md", "userreference/*_DO_Questions-Reponses_*.md"]}
+    - {key: approbation, title: "Valider la recommandation de poursuite", who: usager, step: "7. Faire relire et approuver", inputs: ["DO_*_V*.docx"]}
 
 3-dossier-affaires:
   name: Dossier d'affaires
   cards:
-    - {key: relecture, title: "Relire le dossier d'opportunité, la planification et les SourceBook", who: agent, step: "1. Relire (DO approuvé, notebooks, nouveaux documents) et écrire le point de départ"}
-    - {key: besoins-portee, title: "Préciser les besoins, la portée, l'échéancier et les parties prenantes", who: usager, step: "2. Préciser — thèmes 1-Besoins, 2-Portee, 3-Parties-prenantes"}
-    - {key: comparer, title: "Comparer les solutions selon des critères", who: agent, step: "3. Comparer les solutions (critères, avantages, inconvénients, sécurité, infonuagique, services communs)"}
-    - {key: choisir, title: "Choisir la solution recommandée", who: usager, step: "4. Choisir — thème 4-Solution"}
-    - {key: benefices-risques, title: "Résultats, bénéfices, gouvernance et risques", who: usager, step: "5. Résultats, bénéfices, gouvernance et risques — thèmes 5 et 6"}
-    - {key: efforts-couts, title: "Échéancier, efforts et coûts de l'exécution", who: usager, step: "6. Chiffrer l'exécution — thème 7-Efforts-Couts"}
-    - {key: redaction, title: "Rédiger le dossier d'affaires", who: agent, step: "7. Rédiger (write_affaires)"}
-    - {key: approbation, title: "Faire approuver le dossier d'affaires", who: usager, step: "8. Faire relire et approuver"}
+    - {key: relecture, title: "Relire le dossier d'opportunité, la planification et les SourceBook", who: agent, step: "1. Relire (DO approuvé, notebooks, nouveaux documents) et écrire le point de départ", inputs: ["../2-dossier-opportunite/DO_*_V*.docx", "../2-dossier-opportunite/userreference/*_DO_Options.md", "userfileinput/*"]}
+    - {key: besoins-portee, title: "Préciser les besoins, la portée, l'échéancier et les parties prenantes", who: usager, step: "2. Préciser — thèmes 1-Besoins, 2-Portee, 3-Parties-prenantes", inputs: ["userreference/*_DA_Point-de-depart.md"]}
+    - {key: comparer, title: "Comparer les solutions selon des critères", who: agent, step: "3. Comparer les solutions (critères, avantages, inconvénients, sécurité, infonuagique, services communs)", inputs: ["userreference/*_DA_Point-de-depart.md", "userreference/*_DA_Questions-Reponses_*.md"]}
+    - {key: choisir, title: "Choisir la solution recommandée", who: usager, step: "4. Choisir — thème 4-Solution", inputs: ["userreference/*_DA_Comparaison.md"]}
+    - {key: benefices-risques, title: "Résultats, bénéfices, gouvernance et risques", who: usager, step: "5. Résultats, bénéfices, gouvernance et risques — thèmes 5 et 6", inputs: ["userreference/*_DA_Comparaison.md", "userreference/*_DA_Questions-Reponses_*.md"]}
+    - {key: efforts-couts, title: "Échéancier, efforts et coûts de l'exécution", who: usager, step: "6. Chiffrer l'exécution — thème 7-Efforts-Couts", inputs: ["userreference/*_DA_Comparaison.md", "userreference/*_DA_Questions-Reponses_*.md"]}
+    - {key: redaction, title: "Rédiger le dossier d'affaires", who: agent, step: "7. Rédiger (write_affaires)", inputs: ["userreference/*_DA_Point-de-depart.md", "userreference/*_DA_Comparaison.md", "userreference/*_DA_Questions-Reponses_*.md"]}
+    - {key: approbation, title: "Faire approuver le dossier d'affaires", who: usager, step: "8. Faire relire et approuver", inputs: ["DA_*_V*.docx"]}
 
 4-planification:
   name: Planification

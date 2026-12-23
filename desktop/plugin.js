@@ -585,7 +585,7 @@ function ShortcutsHint() {
 // Phase view: add a section here to show more in every phase
 // ---------------------------------------------------------------------------
 
-function StatusSection({ phase }) {
+function StatusSection({ phase, project }) {
   const c = phaseCounts(phase)
   return h(Section, { title: 'Statut de la phase', aside: `Dossier : ${phase.folder}/` },
     h('div', { className: 'flex flex-wrap items-center gap-2' },
@@ -593,16 +593,17 @@ function StatusSection({ phase }) {
       h('span', { className: 'uqac-soft uqac-small' }, phase.board_exists ? `${c.done} / ${c.total} étapes terminées` : `${plural(c.total, 'étape prévue', 'étapes prévues')}`),
       c.waiting > 0 && h(Chip, { tone: 'is-waiting', dot: true }, `${c.waiting} en attente de vous`)),
     phase.board_exists && h(Bar, { done: c.done, total: c.total, finished: phase.status === 'done' }),
-    h(StepFlow, { phase }))
+    h(StepFlow, { phase, project }))
 }
 
-// The phase's steps chained like the phases in « Avancement », each box coloured by the step's state.
+// The phase's steps chained like the phases in « Avancement », each box coloured by the step's state; under each, the
+// documents it works from (« inputs » in agents/phases.yaml: a click opens them on this computer) and its spoken summary.
 const STEP_TONE = { done: 'done', ready: 'current', running: 'current', review: 'current', blocked: 'waiting' }
 const STEP_LABEL = { done: 'Terminée', ready: 'Étape courante', running: 'En cours', review: 'En revue', blocked: 'En attente de vous' }
 
-function StepFlow({ phase }) {
+function StepFlow({ phase, project }) {
   const steps = phase.board_exists
-    ? (phase.cards || []).map((c) => ({ key: c.id, title: c.title, status: c.status }))
+    ? (phase.cards || []).map((c) => ({ key: c.id, title: c.title, status: c.status, card: c }))
     : (phase.planned_cards || []).map((t, i) => ({ key: `p${i}`, title: t, status: 'todo' }))
   if (!steps.length) return null
   const items = []
@@ -614,9 +615,29 @@ function StepFlow({ phase }) {
       h(FlowBox, { number: i + 1, name, status: tone, strong: tone === 'current' || tone === 'waiting', tip: s.title }),
       h('div', { className: 'flex flex-col gap-1 pt-2 text-[11px] leading-snug' },
         h('span', { style: { color: FLOW_TONE[tone].stroke, fontWeight: 600 } }, STEP_LABEL[s.status] || 'À venir'),
-        rest.length > 0 && h('span', { className: 'uqac-soft line-clamp-3' }, rest.join(' : ')))))
+        rest.length > 0 && h('span', { className: 'uqac-soft line-clamp-3' }, rest.join(' : ')),
+        s.card && project && h(StepFiles, { phase, project, card: s.card }))))
   })
   return h('div', { style: { display: 'flex', alignItems: 'flex-start', overflowX: 'auto', paddingTop: 8, paddingBottom: 4 } }, items)
+}
+
+function StepFiles({ phase, project, card }) {
+  const inputs = card.inputs || []
+  if (!inputs.length && !card.audio) return null
+  return h('div', { className: 'flex flex-col gap-1 pt-1' },
+    inputs.length > 0 && h('div', { className: 'flex flex-col gap-0.5' },
+      h('span', { className: 'uqac-muted' }, 'Documents'),
+      inputs.map((f) => h('button', {
+        key: f.path,
+        type: 'button',
+        className: 'uqac-link uqac-focus',
+        title: `Ouvrir ${f.path}`,
+        style: { textAlign: 'left', wordBreak: 'break-word' },
+        onClick: () => openInWindows(project, 'file', { path: f.path })
+      }, `${f.folder ? '\u{1F4C1}' : '\u{1F4C4}'} ${f.name}`))),
+    card.audio && h('div', { className: 'flex flex-col gap-0.5' },
+      h('span', { className: 'uqac-muted', title: card.audio_file || '' }, `Audio${card.audio_file ? ` · ${card.audio_file}` : ''}`),
+      h(AudioButton, { project, phase, card })))
 }
 
 // The board as Hermes's Kanban page draws it: one column per status, in Hermes's order, with its colours
