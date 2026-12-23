@@ -109,6 +109,13 @@ The phase status SHALL show every step of the phase in process order, chained li
 - **WHEN** the user looks at step « Questions : besoin » of a finished phase 1
 - **THEN** under it are the document review and the « 2-Personnes » questions file, its own « 3-Besoin » questions-and-answers file, and its audio file 06-besoin.mp3 with « ▶ Écouter »
 
+### Requirement: Markdown documents shown in Hermes
+A Markdown document of the project (.md, .markdown or .txt) opened from the page SHALL be shown in a window of the page, rendered as HTML with Hermes's Markdown renderer (headings, lists, tables), with its name, its path, when it changed, « Ouvrir dans Windows » and « Fermer ». The page SHALL read it through the backend (GET /workspace/{id}/document) and only inside the project; a file over 2 MB SHALL say to open it in Windows. Any other file SHALL keep opening on this computer.
+
+#### Scenario: Questions and answers of a step
+- **WHEN** the user clicks « 20261221_FI_Questions-Reponses_1-Projet.md » under step 1
+- **THEN** a window shows it rendered, its rounds as headings and each answer under its question, without leaving Hermes
+
 ### Requirement: Phases under construction
 Phases 4 to 6 (Planification, Réalisation, Clôture et bilan), which the uqac agent does not run yet, SHALL be marked « 🚧 En construction » wherever the page shows them: a striped badge on their box of « Avancement » with « Pas encore offerte par l'agent uqac. », a 🚧 mark in the phase stepper, and a banner at the top of their phase view saying the agent does not do this phase yet and that phases 1 to 3 are ready. The badge SHALL read in the light and the dark theme.
 

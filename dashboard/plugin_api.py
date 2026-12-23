@@ -1439,6 +1439,36 @@ def get_step_audio(project_id: str, phase: int = Query(0), number: int = Query(0
     return {"mime": mime, "size": size, "file": audio.name, "data": base64.b64encode(audio.read_bytes()).decode("ascii")}
 
 
+DOCUMENT_SUFFIXES = {".md", ".markdown", ".txt"}
+DOCUMENT_MAX_BYTES = 2 * 1024 * 1024
+
+
+@router.get("/workspace/{project_id}/document")
+def get_document(project_id: str, path: str = ""):
+    """The text of a Markdown document of the project (« path » from the project folder, as /phases lists it),
+    for the page to show it rendered in Hermes: name, path, text. Only a .md or .txt file inside the project."""
+    root, error = _uqac_project_root(project_id)
+    if error:
+        return error
+    try:
+        target = (root / path).resolve()
+        target.relative_to(root.resolve())
+    except (ValueError, OSError):
+        target = None
+    if target is None or not path.strip() or not target.is_file():
+        return JSONResponse({"error": {"code": "not_found", "message": "Ce document n'est plus dans le projet."}},
+                            status_code=404)
+    if target.suffix.lower() not in DOCUMENT_SUFFIXES:
+        return JSONResponse({"error": {"code": "not_markdown", "message": "Seuls les documents Markdown s'affichent ici."}},
+                            status_code=400)
+    if target.stat().st_size > DOCUMENT_MAX_BYTES:
+        return JSONResponse({"error": {"code": "too_large", "message": "Document trop gros pour la page : ouvrez-le dans Windows."}},
+                            status_code=413)
+    text = target.read_bytes().decode("utf-8", errors="replace")
+    return {"name": target.name, "path": target.relative_to(root.resolve()).as_posix(), "text": text,
+            "when": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(target.stat().st_mtime))}
+
+
 @router.post("/workspace/{project_id}/open")
 def open_in_windows(project_id: str, body: dict = Body(...)):
     """Open the project's folder (Explorer), or its latest fiche, dossier d'opportunité or dossier d'affaires

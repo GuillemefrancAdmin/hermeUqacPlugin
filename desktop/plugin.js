@@ -271,6 +271,7 @@ const CSS = `
 .uqac-audio{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:11px}
 .uqac-kcard:hover{background:color-mix(in srgb,var(--ui-bg-elevated) 94%,var(--dt-composer-ring,#60a5fa))}
 .uqac-kcard:focus-visible{outline:2px solid var(--dt-composer-ring,#60a5fa);outline-offset:1px}
+.uqac-doc h1{font-size:1.35rem;font-weight:700;margin:4px 0 12px}.uqac-doc h2{font-size:1.1rem;font-weight:650;margin:18px 0 8px;padding-bottom:4px;border-bottom:1px solid var(--ui-stroke-tertiary)}.uqac-doc h3{font-size:.95rem;font-weight:600;margin:14px 0 6px}.uqac-md.uqac-doc p{margin:0 0 8px}.uqac-doc table{border-collapse:collapse;margin:0 0 10px}.uqac-doc th,.uqac-doc td{border:1px solid var(--ui-stroke-tertiary);padding:4px 8px;text-align:left;vertical-align:top}.uqac-doc blockquote{border-left:3px solid var(--ui-stroke-secondary);padding-left:10px;color:var(--ui-text-secondary)}.uqac-doc code{font-size:.85em}
 .uqac-md p{margin:0 0 6px}.uqac-md ul,.uqac-md ol{margin:0 0 6px;padding-left:18px}.uqac-md ul{list-style:disc}.uqac-md ol{list-style:decimal}
 .uqac-audio .uqac-bar{width:70px}
 .uqac-input{height:30px;padding:0 10px;border-radius:var(--portal-radius-control,6px);border:1px solid var(--uqac-line-strong);background:transparent;color:var(--ui-text-primary);font:inherit;font-size:12px;min-width:0}
@@ -622,6 +623,74 @@ function StepFlow({ phase, project }) {
   return h('div', { style: { display: 'flex', alignItems: 'flex-start', overflowX: 'auto', paddingTop: 8, paddingBottom: 4 } }, items)
 }
 
+// A Markdown document of the project is shown in Hermes, rendered (DocumentDialog, GET /workspace/{id}/document);
+// any other file opens on this computer (POST /workspace/{id}/open, what « file »).
+const isMarkdown = (name) => /\.(md|markdown|txt)$/i.test(String(name || ''))
+const docViewer = { doc: null, listeners: new Set() }
+
+function openDocument(project, file) {
+  if (file.folder || !isMarkdown(file.name)) return openInWindows(project, 'file', { path: file.path })
+  docViewer.doc = { project, path: file.path, name: file.name }
+  docViewer.listeners.forEach((l) => l())
+}
+
+function closeDocument() {
+  docViewer.doc = null
+  docViewer.listeners.forEach((l) => l())
+}
+
+function DocumentHost() {
+  const [, tick] = useState(0)
+  useEffect(() => {
+    const listener = () => tick((n) => n + 1)
+    docViewer.listeners.add(listener)
+    return () => { docViewer.listeners.delete(listener) }
+  }, [])
+  return docViewer.doc ? h(DocumentDialog, { key: docViewer.doc.path, ...docViewer.doc }) : null
+}
+
+function DocumentDialog({ project, path, name }) {
+  const { Dialog, DialogContent, DialogTitle, Codicon, Loader } = sdk
+  const { data, error } = useQuery({
+    queryKey: [ID, 'document', project.id, path],
+    queryFn: () => backendFetch(`/workspace/${encodeURIComponent(project.id)}/document?path=${encodeURIComponent(path)}`),
+    refetchInterval: 15000
+  })
+  if (!Dialog) {
+    openInWindows(project, 'file', { path })
+    closeDocument()
+    return null
+  }
+  const S = sdk.Streamdown
+  const body = error
+    ? jsx(ErrorState, { title: backendMessage(error) })
+    : !data
+      ? h('div', { className: 'grid h-32 place-items-center' }, Loader ? jsx(Loader, { type: 'lemniscate-bloom' }) : h(GlyphSpinner, {}))
+      : S
+        ? h('article', { className: 'uqac-md uqac-doc text-sm leading-relaxed' }, jsx(S, { children: data.text }))
+        : h('pre', { className: 'whitespace-pre-wrap text-sm leading-relaxed' }, data.text)
+  return jsx(Dialog, {
+    open: true,
+    onOpenChange: (open) => { if (!open) closeDocument() },
+    children: jsx(DialogContent, {
+      'aria-describedby': undefined,
+      showCloseButton: false,
+      className: 'w-[min(62rem,94vw)] max-w-none',
+      bodyClassName: 'flex max-h-[min(86vh,60rem)] flex-col gap-0 overflow-hidden p-0',
+      children: [
+        h('header', { key: 'h', className: 'flex items-center gap-2 border-b border-(--ui-stroke-tertiary) px-5 pt-4 pb-3' },
+          h('div', { className: 'flex min-w-0 flex-col gap-0.5' },
+            jsx(DialogTitle, { className: 'truncate leading-snug', children: name }),
+            h('span', { className: 'uqac-muted uqac-small truncate' }, `${path}${data?.when ? ` · modifié ${ago(data.when)}` : ''}`)),
+          h('div', { className: 'ml-auto flex shrink-0 items-center gap-1' },
+            h(Button, { size: 'sm', variant: 'ghost', title: 'Ouvrir ce fichier dans son programme, sur cet ordinateur', onClick: () => openInWindows(project, 'file', { path }), children: 'Ouvrir dans Windows' }),
+            h(Button, { size: 'icon-xs', variant: 'ghost', 'aria-label': 'Fermer', onClick: closeDocument, children: Codicon ? jsx(Codicon, { name: 'close' }) : '×' }))),
+        h('div', { key: 'b', className: 'min-h-0 flex-1 overflow-y-auto px-6 py-4' }, body)
+      ]
+    })
+  })
+}
+
 function StepFiles({ phase, project, card }) {
   const inputs = card.inputs || []
   const questions = card.questions || []
@@ -634,7 +703,7 @@ function StepFiles({ phase, project, card }) {
       className: 'uqac-link uqac-focus',
       title: `Ouvrir ${f.path}`,
       style: { textAlign: 'left', wordBreak: 'break-word' },
-      onClick: () => openInWindows(project, 'file', { path: f.path })
+      onClick: () => openDocument(project, f)
     }, `${f.folder ? '\u{1F4C1}' : icon} ${f.name}`)))
   return h('div', { className: 'flex flex-col gap-1 pt-1' },
     files('Documents', inputs, '\u{1F4C4}'),
@@ -1646,6 +1715,7 @@ function ProjectView({ project, tab, setTab, onBack, onDeleted, menuOpen, setMen
                 : h('div', { key: `ph${phase.number}`, className: 'flex flex-col gap-3.5' },
                   PHASE_SECTIONS.map((S, i) => h(S, { key: i, phase, project: data.project, data })))
             ])),
+    h(DocumentHost, {}),
     currentPhase && h(RestartDialog, { phase: currentPhase, project: proj, open: restartOpen, onClose: () => setRestartOpen(false) }),
     h(DeleteDialog, { project: { ...project, name: proj.name || project.name }, open: deleteOpen, onClose: () => setDeleteOpen(false), onDeleted }))
 }
