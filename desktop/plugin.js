@@ -930,8 +930,40 @@ function CardDialog({ project, phase, taskId, numbers, onClose, onOpen }) {
     }))
 }
 
+// Board size in the phase view, in % of Hermes's Kanban page; the user's choice is kept in localStorage for every
+// project and phase.
+const BOARD_SIZE_KEY = 'uqac-board-size'
+const BOARD_SIZE_DEFAULT = 60
+const BOARD_SIZE_MIN = 40
+const BOARD_SIZE_MAX = 100
+
+function BoardSizeSlider({ size, onChange }) {
+  return h('label', { className: 'flex items-center gap-2 uqac-muted uqac-small' },
+    'Taille du tableau',
+    h('input', {
+      type: 'range',
+      min: BOARD_SIZE_MIN,
+      max: BOARD_SIZE_MAX,
+      step: 5,
+      value: size,
+      'aria-label': 'Taille du tableau kanban',
+      style: { width: '10rem' },
+      onChange: (e) => onChange(Number(e.target.value))
+    }),
+    h('span', { style: { minWidth: '3rem' } }, `${size} %`),
+    size !== BOARD_SIZE_DEFAULT && h(Button, {
+      size: 'sm',
+      variant: 'ghost',
+      title: `Revenir à ${BOARD_SIZE_DEFAULT} %`,
+      onClick: () => onChange(BOARD_SIZE_DEFAULT),
+      children: 'Réinitialiser'
+    }))
+}
+
 function CardsSection({ phase, project }) {
   const [openId, setOpenId] = useState(null)
+  const [size, setSizeState] = useState(() => readStore('localStorage', BOARD_SIZE_KEY, BOARD_SIZE_DEFAULT))
+  const setSize = (v) => { setSizeState(v); writeStore('localStorage', BOARD_SIZE_KEY, v) }
   const cards = phase.cards || []
   const done = cards.filter((c) => c.status === 'done').length
   const numbers = new Map(cards.map((c, i) => [c.id, i + 1]))
@@ -948,6 +980,7 @@ function CardsSection({ phase, project }) {
         children: 'Ouvrir dans Kanban'
       }))
   },
+  phase.board_exists && h(BoardSizeSlider, { size, onChange: setSize }),
   h('div', { className: 'uqac-muted uqac-small' }, phase.board, phase.board_exists && ' · cliquez une carte pour l\u2019ouvrir, glissez-la vers une autre colonne pour changer son statut'),
   !phase.board_exists
     ? jsx(EmptyState, {
@@ -956,8 +989,8 @@ function CardsSection({ phase, project }) {
         ? `Il sera créé au début de la phase, avec ${plural((phase.planned_cards || []).length, 'étape')}.`
         : 'Le tableau de cette phase n\u2019a pas été créé.'
     })
-    // Drawn at 75 % of Hermes's size so more columns fit in the phase view
-    : h('div', { className: 'flex gap-2 overflow-x-auto pb-1', style: { zoom: 0.75 } },
+    // Drawn at the size the user chose with the slider (60 % of Hermes's size by default)
+    : h('div', { className: 'flex gap-2 overflow-x-auto pb-1', style: { zoom: size / 100 } },
       columns.map((col) => h(BoardColumn, { key: col.name, column: col, numbers, phase, project, onOpen: setOpenId, cards: cards.filter((c) => c.status === col.name) }))),
   openId && project && h(CardDialog, { project, phase, taskId: openId, numbers, onClose: () => setOpenId(null), onOpen: setOpenId }))
 }

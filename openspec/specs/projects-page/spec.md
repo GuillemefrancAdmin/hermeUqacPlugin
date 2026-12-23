@@ -141,6 +141,13 @@ The « ⋯ » menu's « Supprimer » SHALL first list what will be removed, ask 
 - **WHEN** the user chooses « Supprimer » for « Test DO » and types « Test DO »
 - **THEN** the project is removed, the report lists what was deleted, and the home no longer shows « Test DO »
 
+### Requirement: Board size chosen by the user
+The phase board SHALL be drawn at 60 % of Hermes's Kanban size by default. A « Taille du tableau » slider above it SHALL let the user choose from 40 % to 100 % in steps of 5, showing the value, with « Réinitialiser » to go back to 60 %. The choice SHALL be kept in the browser's localStorage and apply to every project and phase.
+
+#### Scenario: Board made larger
+- **WHEN** the user moves the slider to 85 % in phase 2 of a project, then opens phase 3 of another project
+- **THEN** both boards are drawn at 85 %, and stay so after Hermes Desktop restarts
+
 ### Requirement: Interactive phase board
 The cards of a phase board SHALL work as on Hermes's Kanban page. A click (or Entrée) SHALL open the card's window: a status menu, actions to copy its id or title, archive it or delete it (after a confirmation), its description (editable), its result, its spoken summary, its comments with a box to add one (author « desktop »), its activity, and the steps before and after it (a click opens that step). A card dragged to another column SHALL take that column's status; « En cours », « En revue » and « Planifiée » SHALL refuse a drop, as Hermes does. Every change SHALL go through `GET/POST /workspace/{id}/card`, `/card/comment` and `/card/delete`, which call Hermes's own kanban routes on that phase's board only, so Hermes's rules apply and its refusals are shown. A step marked done from the page SHALL get the result « Étape marquée terminée à la main dans la page UQAC Projets. ».
 
