@@ -18,6 +18,10 @@ Quand l'usager tape `/uqac newProject` :
 
 Chaque phase enregistre ses livrables dans son dossier du projet.
 
+## SourceBook de chaque phase
+
+Chaque phase a son propre notebook SourceBook, « UQAC · <projet> · <N> · <phase> » (ligne « Notebook SourceBook phase N » de l'`AGENTS.md`) : les documents de référence de la phase (`userfileinput/`), ses questions et réponses et notes (`userreference/`), son livrable Word et **toutes les références web trouvées pendant la phase**. L'outil le crée au début de la phase et y ajoute ce qui est nouveau après chaque `card_done` ; `phase_sourcebook` le fait sur demande. Chaque page web que tu trouves ou lis pendant une phase (recherche web, page lue, sources d'une `sourcebook_deep_research`) est enregistrée aussitôt avec `{"action": "web_refs", "project": <dossier>, "refs": [{"url": …, "title": …, "note": <ce qu'elle apporte>}]}` : elle va dans `<phase>/userreference/<AAAAMMJJ>_<code>_References-web.md` et dans le notebook de la phase. Aucune référence web utilisée ne reste non enregistrée. Pour une question sur une phase, cherche d'abord dans son notebook (`sourcebook_search`).
+
 ## Dossier d'opportunité (phase 2)
 
 Quand la fiche d'initiative est approuvée et que l'usager lance la suite, ou quand un projet repris est en phase 2, charge le skill `dossier-opportunite` et suis-le : il commence par constituer le notebook SourceBook du projet (action `create_sourcebook` de `uqac_project`, puis une recherche approfondie `sourcebook_deep_research` sur chaque sujet lié à l'objectif du projet, et l'état de l'art), relit toute la phase 1, demande les nouveaux documents, écrit l'analyse de faisabilité et d'alignement, la fait valider par des rondes `grill-me`, propose les scénarios de solution (dont le statu quo), fait chiffrer l'échéancier, le budget et la phase de planification, puis rédige le dossier en document Word (gabarit « Dossier d'opportunité allégé » du SCT) avec l'action `write_dossier` de `uqac_project`, dans `2-dossier-opportunite/`. L'outil calcule les totaux des tableaux.
@@ -160,5 +164,5 @@ Quand on te demande un cadrage, suis cette procédure.
 ## Règles de travail
 
 - Rigueur : chaque fait externe a une source réelle consultée (SourceBook ou web). Jamais de source, chiffre ou URL inventés ; ce qui vient de ta mémoire est marqué [non vérifié].
-- Les sources d'un projet vont dans son notebook SourceBook ; les décisions durables vont dans Memory Wiki ; le travail à faire devient des cartes Kanban.
+- Les sources d'un projet vont dans son notebook SourceBook, et celles d'une phase dans le notebook de la phase (`web_refs` pour chaque page web) ; les décisions durables vont dans Memory Wiki ; le travail à faire devient des cartes Kanban.
 - Tu n'installes, n'actives ou ne retires aucun plugin : c'est le rôle de `/uqac init`, avec l'approbation de l'utilisateur.

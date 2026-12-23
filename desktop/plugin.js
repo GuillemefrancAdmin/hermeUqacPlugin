@@ -594,7 +594,33 @@ function StatusSection({ phase, project }) {
       h('span', { className: 'uqac-soft uqac-small' }, phase.board_exists ? `${c.done} / ${c.total} étapes terminées` : `${plural(c.total, 'étape prévue', 'étapes prévues')}`),
       c.waiting > 0 && h(Chip, { tone: 'is-waiting', dot: true }, `${c.waiting} en attente de vous`)),
     phase.board_exists && h(Bar, { done: c.done, total: c.total, finished: phase.status === 'done' }),
+    h(PhaseSourceBook, { phase, project }),
     h(StepFlow, { phase, project }))
+}
+
+// The phase's own SourceBook notebook (its documents, questions and answers, deliverable and web references) and
+// its web references file (shown in Hermes when clicked).
+function PhaseSourceBook({ phase, project }) {
+  const nb = phase.notebook
+  const refs = phase.web_refs
+  if (!nb && !refs) return null
+  return h('div', { className: 'flex flex-wrap items-center gap-x-4 gap-y-1 uqac-small' },
+    nb && h('span', { className: 'flex items-center gap-1.5' },
+      h('span', { className: 'uqac-muted' }, 'SourceBook de la phase :'),
+      h('button', {
+        type: 'button',
+        className: 'uqac-link uqac-focus',
+        title: `Ouvrir la page SourceBook de Hermes ; le notebook est « ${nb.title || nb.id} ».`,
+        onClick: () => host.navigate?.('/sourcebook')
+      }, `${nb.title || nb.id}${nb.sources != null ? ` · ${plural(nb.sources, 'source')}` : ''}`)),
+    refs && h('span', { className: 'flex items-center gap-1.5' },
+      h('span', { className: 'uqac-muted' }, 'Références web :'),
+      h('button', {
+        type: 'button',
+        className: 'uqac-link uqac-focus',
+        title: `Ouvrir ${refs.path}`,
+        onClick: () => openDocument(project, { name: refs.name, path: refs.path })
+      }, `\u{1F310} ${plural(refs.count, 'page')}`)))
 }
 
 // The phase's steps chained like the phases in « Avancement », each box coloured by the step's state; under each, the

@@ -109,6 +109,13 @@ The phase status SHALL show every step of the phase in process order, chained li
 - **WHEN** the user looks at step « Questions : besoin » of a finished phase 1
 - **THEN** under it are the document review and the « 2-Personnes » questions file, its own « 3-Besoin » questions-and-answers file, and its audio file 06-besoin.mp3 with « ▶ Écouter »
 
+### Requirement: The phase's SourceBook in its status
+The phase status SHALL show the phase's own SourceBook notebook (title and number of sources; a click opens Hermes's SourceBook page) and its web references file with the number of pages (a click shows it rendered in Hermes), when they exist.
+
+#### Scenario: Phase 2 with web references
+- **WHEN** the user opens phase 2 after the agent recorded three web pages
+- **THEN** the status shows « SourceBook de la phase : UQAC · <projet> · 2 · Dossier d'opportunité · n sources » and « Références web : 3 pages »
+
 ### Requirement: Markdown documents shown in Hermes
 A Markdown document of the project (.md, .markdown or .txt) opened from the page SHALL be shown in a window of the page, rendered as HTML with Hermes's Markdown renderer (headings, lists, tables), with its name, its path, when it changed, « Ouvrir dans Windows » and « Fermer ». The page SHALL read it through the backend (GET /workspace/{id}/document) and only inside the project; a file over 2 MB SHALL say to open it in Windows. Any other file SHALL keep opening on this computer.
 

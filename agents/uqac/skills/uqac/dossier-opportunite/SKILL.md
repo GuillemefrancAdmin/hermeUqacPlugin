@@ -79,7 +79,8 @@ solutions. Il se constitue au tout début de la phase 2, avant toute analyse et 
    cherche : les meilleures solutions actuelles et leurs familles (marché, libre, infonuagique, sur mesure), ce
    qu'ont retenu des universités et des organismes publics (au Québec et ailleurs), les bonnes pratiques, les
    normes et les exigences (sécurité, Loi 25, accréditations), les coûts et les durées publiés. La recherche lit
-   le web, ajoute les sources au notebook et en fait une synthèse citée. Ne pose pas de question sur les sujets :
+   le web, ajoute les sources au notebook et en fait une synthèse citée. Enregistre aussitôt chaque page web
+   qu'elle a lue avec `web_refs` (URL, titre, ce qu'elle apporte) : elle rejoint le notebook de la phase 2. Ne pose pas de question sur les sujets :
    montre la liste à l'usager et lance les recherches. Si une recherche ne rapporte rien d'utile, reformule le
    sujet et relance une fois.
 4. Avec `sourcebook_search` sur le notebook (mode `hybrid`, puis `exhaustive` au besoin), rassemble ce qu'il

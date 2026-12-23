@@ -581,6 +581,10 @@ def get_phases(project_id: str):
     current = _current_phase(root)
     name = ua._project_name(root)
     state = ua.read_state(root)  # the « ## Reprise » note of AGENTS.md: where the user stopped
+    try:
+        agents_md = (root / "AGENTS.md").read_text(encoding="utf-8")
+    except OSError:
+        agents_md = ""
     phases = []
     for number, folder in enumerate(ua.PHASE_FOLDERS, 1):
         slug = ua._board_slug_for(name, number)
@@ -610,6 +614,8 @@ def get_phases(project_id: str):
             "cards": cards or [],
             "planned_cards": [c["title"] for c in ua._phase_cards(number)],
             "resume": state if number == current and state else None,
+            "notebook": _phase_notebook(agents_md, number),
+            "web_refs": _web_refs(root, folder, ua.PHASE_CODES[number - 1]),
         })
     fiche, dossier, affaires = _latest_fiche(root), _latest_dossier(root), _latest_affaires(root)
     return {"project": {"id": proj.get("id"), "name": name, "folder": str(root),
@@ -1090,6 +1096,25 @@ def _notebook(agents_md: str) -> dict[str, Any] | None:
     if not m:
         return None
     return {"id": m.group(1), "title": m.group(2) or "", "sources": _notebook_sources(m.group(1))}
+
+
+def _phase_notebook(agents_md: str, phase: int) -> dict[str, Any] | None:
+    """The phase's own SourceBook notebook (« Notebook SourceBook phase N : nb_… (« titre ») » in AGENTS.md)."""
+    m = re.search(rf"(?m)^Notebook SourceBook phase {phase}\s*:\s*(nb_[\w-]+)\s*(?:\(« (.+?) »\))?", agents_md)
+    return {"id": m.group(1), "title": m.group(2) or "", "sources": _notebook_sources(m.group(1))} if m else None
+
+
+def _web_refs(root: Path, folder: str, code: str) -> dict[str, Any] | None:
+    """The phase's web references file (<phase>/userreference/<date>_<code>_References-web.md): its path and how
+    many pages it lists."""
+    found = sorted((root / folder / "userreference").glob(f"*_{code}_References-web.md"))
+    if not found:
+        return None
+    try:
+        count = len(re.findall(r"(?m)^- \[.+?\]\(https?://", found[0].read_text(encoding="utf-8")))
+    except OSError:
+        count = 0
+    return {"name": found[0].name, "path": found[0].relative_to(root).as_posix(), "count": count}
 
 
 def _summary(root: Path, fiche: Path | None, dossier: Path | None, affaires: Path | None = None) -> dict[str, Any]:

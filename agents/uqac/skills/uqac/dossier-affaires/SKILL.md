@@ -117,7 +117,8 @@ chaque ronde.
 2. Pour chaque solution, cherche dans son notebook (`sourcebook_search`). S'il manque ce qu'il faut pour la
    chiffrer ou la juger (coût d'exécution, coût récurrent, durée, part de ressources externes, hébergement et
    infonuagique, sécurité, services communs, retours d'organismes qui l'utilisent), lance une recherche ciblée
-   (`sourcebook_deep_research` sur **ce** notebook, `depth` « deep »). Les montants viennent d'abord des
+   (`sourcebook_deep_research` sur **ce** notebook, `depth` « deep ») ; enregistre chaque page web lue avec
+   `web_refs` (elle rejoint le notebook de la phase 3). Les montants viennent d'abord des
    documents de l'usager (soumissions, estimations), puis des sources ; sinon « À préciser ».
 3. Choisis des **critères de comparaison** et justifie-les : capacité de répondre aux besoins et à la portée,
    principes de l'architecture d'entreprise gouvernementale, orientations (infonuagique — décret 2026-02,

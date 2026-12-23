@@ -2203,7 +2203,15 @@ def gated_card_done(root: Path, phase: int, key: str, summary: str, audio: str |
     result = complete_card(root, phase, key, summary, audio)
     if result.startswith("✓"):
         result += "\n" + _gate_log(root, phase, key, summary, gate.strip())
+        result += "\n" + _quiet_sync(root, phase)  # the step's documents and web references go in the phase's notebook
     return result
+
+
+def _quiet_sync(root: Path, phase: int) -> str:
+    try:
+        return sync_phase_sourcebook(root, phase)
+    except Exception as exc:  # never in the way of the step
+        return f"⚠ SourceBook of phase {phase} not updated: {exc}"
 
 
 def gate_not_accepted(root: Path, phase: int, key: str, gate: str, note: str = "") -> str:
@@ -2538,6 +2546,217 @@ def create_solution_sourcebook(root: Path, solution: str) -> str:
     return "\n".join(lines)
 
 
+# --- SourceBook: one notebook per phase ------------------------------------------------------------------------
+# Each phase has its own SourceBook notebook, « UQAC · <projet> · <N> · <phase> » (line « Notebook SourceBook phase
+# N : nb_… » in AGENTS.md): the phase's reference documents (userfileinput/), its questions and answers and notes
+# (userreference/), its deliverable, and every web reference found during the phase. The web references are listed
+# in <phase>/userreference/<AAAAMMJJ>_<code>_References-web.md (one line per page: « - [titre](url) — note »); the
+# agent records them with « web_refs ». The notebook is made and kept in step by « phase_sourcebook », at the start
+# of a phase and after each finished step. The project's notebook (« Notebook SourceBook : … », phase 2) and the
+# solutions' notebooks stay as they are.
+WEB_REFS_THEME = "References-web"
+WEB_REFS_RULE = ("Each phase has its own SourceBook notebook (« Notebook SourceBook phase N » in AGENTS.md): its "
+                 "reference documents, questions and answers and deliverable go in it by themselves (at the start of "
+                 "the phase and after each card_done; « phase_sourcebook » does it on demand). EVERY web page you find "
+                 "during a phase (web search, page read, sourcebook_deep_research results) is recorded at once with "
+                 "« web_refs » (« refs »: [{url, title, note}]): it goes in the phase's References-web file and in its "
+                 "notebook. Never leave a web reference you used unrecorded.")
+PHASE_DELIVERABLE = {1: "FI", 2: "DO", 3: "DA"}  # the Word deliverable of a phase: <code>_<date>_<titre>_V<n>.docx
+
+
+def _phase_nb_line(phase: int) -> str:
+    return f"{SOURCEBOOK_LINE} phase {phase}"
+
+
+def phase_notebook(root: Path, phase: int) -> str:
+    """The id of the phase's SourceBook notebook (« Notebook SourceBook phase N : nb_… » in AGENTS.md), or ""."""
+    try:
+        text = (root / "AGENTS.md").read_text(encoding="utf-8")
+    except OSError:
+        return ""
+    m = re.search(rf"(?m)^{re.escape(_phase_nb_line(phase))}\s*:\s*(nb_[\w-]+)", text)
+    return m.group(1) if m else ""
+
+
+def _web_refs_file(root: Path, phase: int, create: bool = False) -> Path | None:
+    """<phase>/userreference/<AAAAMMJJ>_<code>_References-web.md: the existing one, else (create) today's."""
+    folder = root / PHASE_FOLDERS[phase - 1] / USER_REF
+    code = PHASE_CODES[phase - 1]
+    existing = sorted(folder.glob(f"*_{code}_{WEB_REFS_THEME}.md")) if folder.is_dir() else []
+    if existing:
+        return existing[0]
+    if not create:
+        return None
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{datetime.now():%Y%m%d}_{code}_{WEB_REFS_THEME}.md"
+    path.write_text(f"# Références web — Phase {phase} · {_phase_name(phase)}\n\nProjet : {_project_name(root)}\n\n"
+                    "Chaque page web trouvée pendant la phase ; toutes sont dans le notebook SourceBook de la phase.\n\n",
+                    encoding="utf-8")
+    return path
+
+
+def web_refs(root: Path, phase: int) -> list[tuple[str, str, str]]:
+    """(title, url, note) of each web reference recorded for the phase, in order."""
+    path = _web_refs_file(root, phase)
+    if path is None:
+        return []
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return []
+    return [(t.strip(), u.strip(), (n or "").strip())
+            for t, u, n in re.findall(r"(?m)^- \[(.+?)\]\((https?://[^\s)]+)\)(?:\s*—\s*(.*))?$", text)]
+
+
+def add_web_refs(root: Path, phase: int, refs: Any) -> str:
+    """``web_refs``: record the web pages found during the phase (« refs »: [{url, title, note}] or URLs) in its
+    References-web file, then add them to the phase's SourceBook notebook. A URL already recorded is skipped."""
+    if isinstance(refs, str):
+        try:
+            refs = json.loads(refs)
+        except ValueError:
+            refs = [u for u in re.split(r"[\s,]+", refs) if u]
+    items = []
+    for ref in refs if isinstance(refs, list) else [refs]:
+        ref = {"url": ref} if isinstance(ref, str) else ref if isinstance(ref, dict) else {}
+        url = str(ref.get("url") or "").strip()
+        if re.match(r"^https?://\S+$", url):
+            items.append((" ".join(str(ref.get("title") or "").split()) or url, url, " ".join(str(ref.get("note") or "").split())))
+    if not items:
+        return "✗ « refs » must list the web pages found: [{\"url\": \"https://…\", \"title\": \"…\", \"note\": \"…\"}]."
+    known = {u.rstrip("/") for _t, u, _n in web_refs(root, phase)}
+    new = []
+    for title, url, note in items:
+        if url.rstrip("/") not in known:
+            known.add(url.rstrip("/"))
+            new.append((title.replace("]", ")").replace("[", "("), url, note))
+    path = _web_refs_file(root, phase, create=True)
+    if new:
+        with path.open("a", encoding="utf-8") as fh:
+            for title, url, note in new:
+                fh.write(f"- [{title}]({url})" + (f" — {note}" if note else "") + "\n")
+    lines = [f"✓ {len(new)} web reference(s) recorded in {path.relative_to(root).as_posix()}"
+             + (f" ({len(items) - len(new)} already there)" if len(items) > len(new) else "") + "."]
+    lines.append(sync_phase_sourcebook(root, phase))
+    return "\n".join(lines)
+
+
+def _phase_documents(root: Path, phase: int) -> list[Path]:
+    """The files of the phase that go in its notebook: the user's documents, the questions and answers and notes,
+    the latest version of the phase's deliverable. Word lock files, audio and archives are left out."""
+    folder = root / PHASE_FOLDERS[phase - 1]
+    files = []
+    for sub in (USER_FILES, USER_REF):
+        if (folder / sub).is_dir():
+            files += sorted(p for p in (folder / sub).rglob("*") if p.is_file() and not p.name.startswith(("~$", ".")))
+    code = PHASE_DELIVERABLE.get(phase)
+    if code:
+        found = [(int(m.group(1)), f) for f in folder.glob(f"{code}_*_V*.docx")
+                 if not f.name.startswith("~$") and (m := re.search(r"_V(\d+)\.docx$", f.name, re.I))]
+        if found:
+            files.append(max(found)[1])
+    return files
+
+
+def _known_web_source(store: Any, url: str, skip: str) -> tuple[str, str] | None:
+    """(title, text) of a URL already read into another UQAC notebook (project, solution or phase): copied, not
+    fetched again."""
+    try:
+        notebooks = store.list_notebooks()
+    except Exception:
+        return None
+    for nb in notebooks:
+        nb_id = str(nb.get("id") or "")
+        if nb_id == skip or not str(nb.get("title") or "").startswith("UQAC · "):
+            continue
+        try:
+            for src in store.list_sources(nb_id):
+                if str(src.get("origin") or "").rstrip("/") == url.rstrip("/"):
+                    text = store.get_source_text(nb_id, src["id"]).get("text") or ""
+                    if text.strip():
+                        return str(src.get("title") or url), text
+        except Exception:
+            continue
+    return None
+
+
+def sync_phase_sourcebook(root: Path, phase: int) -> str:
+    """``phase_sourcebook``: the phase's own SourceBook notebook, « UQAC · <projet> · <N> · <phase> », made once (its
+    id in AGENTS.md) and brought up to date: every document of the phase (_phase_documents) that is new or changed
+    since it was read, and every web reference of its References-web file not yet in it."""
+    modules = _sourcebook_modules()
+    if modules is None:
+        return ("⚠ SourceBook is not loaded for this agent: the phase's notebook is not made (the user types /uqac init, "
+                "then restarts Hermes). Continue without it.")
+    store, ingest = modules
+    name = _project_name(root)
+    title = f"UQAC · {name} · {phase} · {_phase_name(phase)}"
+    nb_id, created = phase_notebook(root, phase), False
+    if nb_id:
+        try:
+            store.get_notebook(nb_id)
+        except Exception:
+            nb_id = ""  # deleted in SourceBook: make a new one
+    if not nb_id:
+        try:
+            nb_id = store.create_notebook(title[:160], icon="book-open")["id"]
+        except Exception as exc:
+            return f"⚠ SourceBook could not create the phase's notebook: {exc}"
+        created = True
+        path = root / "AGENTS.md"
+        text = path.read_text(encoding="utf-8")
+        line = f"{_phase_nb_line(phase)} : {nb_id} (« {title} »)"
+        pattern = rf"(?m)^{re.escape(_phase_nb_line(phase))}\s*:.*$"
+        if re.search(pattern, text):
+            text = re.sub(pattern, lambda _m: line, text, count=1)
+        else:
+            last = (list(re.finditer(rf"(?m)^{SOURCEBOOK_LINE}.*$", text))
+                    or list(re.finditer(r"(?m)^Tableau kanban : .*$", text)))
+            text = (text[:last[-1].end()] + "\n" + line + text[last[-1].end():]) if last else text.replace("\n\n", f"\n{line}\n\n", 1)
+        path.write_text(text, encoding="utf-8")
+    try:
+        sources = store.list_sources(nb_id)
+    except Exception:
+        sources = []
+    read_at = {str(s.get("origin_path") or s.get("origin") or ""): s.get("mtime") for s in sources}
+    origins = {str(s.get("origin") or "").rstrip("/") for s in sources}
+    added, errors = [], []
+    for file in _phase_documents(root, phase):
+        resolved = str(file.resolve())
+        try:
+            if resolved in read_at and read_at[resolved] == file.stat().st_mtime:
+                continue  # read, and not changed since
+            res = ingest.ingest_local_path(nb_id, resolved)
+            added += [file.name for _s in res.get("added", [])]
+            errors += [str(x) for x in res.get("errors", [])]
+        except Exception as exc:  # a type SourceBook does not read, an empty file…
+            if "empty" not in str(exc).lower() and "unsupported" not in str(exc).lower():
+                errors.append(f"{file.name}: {exc}")
+    web_added = []
+    for ref_title, url, _note in web_refs(root, phase):
+        if url.rstrip("/") in origins:
+            continue
+        try:
+            copy = _known_web_source(store, url, nb_id)
+            if copy:
+                store.add_source(nb_id, title=ref_title or copy[0], text=copy[1], kind="url", origin=url)
+            else:
+                ingest.ingest_url(nb_id, url, title=ref_title or None)
+            origins.add(url.rstrip("/"))
+            web_added.append(ref_title or url)
+        except Exception as exc:
+            errors.append(f"{url}: {exc}")
+    try:
+        count = len(store.list_sources(nb_id))
+    except Exception:
+        count = len(sources) + len(added) + len(web_added)
+    out = (f"✓ SourceBook of phase {phase} {'created' if created else 'up to date'}: {nb_id} (« {title} »), "
+           f"{count} source(s); added now: {len(added)} document(s), {len(web_added)} web page(s).")
+    if errors:
+        out += f"\n- Not read: {len(errors)} — " + "; ".join(errors[:5])
+    return out
+
+
 def _project_objective(fiche: Path | None, limit: int = 1500) -> str:
     """The fiche's title, desired situation, difficulties and benefits: what the SourceBook research is about."""
     if fiche is None:
@@ -2753,6 +2972,10 @@ def project_state(root: Path) -> str:
               if notebook else
               "Notebook SourceBook du projet : aucun encore (créé à la première étape de la phase 2, create_sourcebook)"]
     lines += [f"Notebook SourceBook de la solution « {sol} » : {nb}" for sol, nb in solution_notebooks(root)]
+    nb_phase = phase_notebook(root, phase)
+    lines.append(f"Notebook SourceBook de la phase {phase} : {nb_phase} (ses documents, ses questions et réponses et ses "
+                 "références web : sourcebook_search avec ce notebook)" if nb_phase else
+                 f"Notebook SourceBook de la phase {phase} : pas encore (« phase_sourcebook » le crée)")
     lines.append("")
     lines.append("## Note de reprise (AGENTS.md)")
     if state:
@@ -2962,7 +3185,7 @@ def start_phase(root: Path, phase: int) -> str:
     text = (re.sub(r"(?m)^Tableau kanban : .*$", board, text, count=1) if re.search(r"(?m)^Tableau kanban : ", text)
             else text.replace(current, f"{current}\n{board}", 1))
     path.write_text(text, encoding="utf-8")
-    return f"✓ AGENTS.md: {current}.\n" + create_phase_board(root, phase)
+    return f"✓ AGENTS.md: {current}.\n" + create_phase_board(root, phase) + "\n" + _quiet_sync(root, phase)
 
 
 def restart_phase(root: Path, phase: int) -> str:
@@ -3046,13 +3269,14 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
     if action not in ("pick_folder", "pick_file", "save_file", "start_phase", "card_done", "write_fiche",
                       "write_dossier", "read_dossier", "write_affaires", "read_affaires", "open_file", "read_fiche",
                       "list_references", "save_state", "resume", "list_projects", "card_wait", "card_start", "card_note", "card_reopen",
-                      "card_add", "create_sourcebook", "restart_phase", "card_audio", "card_gate"):
+                      "card_add", "create_sourcebook", "restart_phase", "card_audio", "card_gate", "phase_sourcebook",
+                      "web_refs"):
         return ("Unknown action. Use « create », « create_sourcebook », « pick_folder », « pick_file », « save_file », « start_phase », "
                 "« card_done », « write_fiche », « write_dossier », « write_affaires », « open_file », « read_fiche », "
                 "« read_dossier », « read_affaires », "
                 "« list_references », « save_state », "
                 "« resume », « list_projects », « card_wait », « card_start », « card_note », « card_reopen », « card_add », "
-                "« card_audio » or « card_gate ».")
+                "« card_audio », « card_gate », « phase_sourcebook » or « web_refs ».")
     root = _uqac_root(str(args.get("project") or ""))
     if root is None:
         return "✗ « project » must be the full path of a UQAC project folder (its AGENTS.md has « Type : UQAC »)."
@@ -3062,7 +3286,7 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
                                 2 if action in ("write_dossier", "read_dossier", "create_sourcebook") else
                                 3 if action in ("write_affaires", "read_affaires") else 0))
         if action in ("save_state", "resume", "card_wait", "card_start", "card_note", "card_reopen", "card_add",
-                      "card_done", "card_audio", "card_gate") and not args.get("phase"):
+                      "card_done", "card_audio", "card_gate", "phase_sourcebook", "web_refs") and not args.get("phase"):
             phase = _current_phase_of(root)
     except (TypeError, ValueError):
         phase = 0
@@ -3108,6 +3332,10 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
         return restart_phase(root, phase)
     if action == "card_audio":
         return record_step_audio(root, phase, str(args.get("card") or "").strip(), str(args.get("audio") or ""))
+    if action == "phase_sourcebook":
+        return sync_phase_sourcebook(root, phase)
+    if action == "web_refs":
+        return add_web_refs(root, phase, args.get("refs"))
     if action == "card_gate":
         return gate_not_accepted(root, phase, str(args.get("card") or "").strip(), str(args.get("gate") or ""),
                                  str(args.get("summary") or "").strip())
@@ -3166,12 +3394,15 @@ PROJECT_TOOL_SCHEMA = {
                     "comment, « card_reopen » restarts at an earlier step (later steps go back to todo), « card_add » "
                     "adds a step at the end (« card », « title »), e.g. a revision. Every card_done carries « audio »: "
                     "the step told aloud in French, recorded in <phase>/audio/<NN>-<card>.mp3 (with its .txt); "
-                    "« card_audio » (« card », « audio ») records or redoes it for a step already done. " + GATE_RULE),
+                    "« card_audio » (« card », « audio ») records or redoes it for a step already done. " + GATE_RULE + " "
+                    + WEB_REFS_RULE),
     "parameters": {
         "type": "object",
         "properties": {
             "action": {"type": "string", "enum": ["create", "create_sourcebook", "restart_phase", "pick_folder", "pick_file", "save_file", "start_phase", "card_done", "card_audio", "write_fiche", "write_dossier", "write_affaires", "open_file", "read_fiche", "read_dossier", "read_affaires", "list_references", "save_state", "resume", "list_projects",
-                                                   "card_wait", "card_start", "card_note", "card_reopen", "card_add", "card_gate"]},
+                                                   "card_wait", "card_start", "card_note", "card_reopen", "card_add", "card_gate", "phase_sourcebook", "web_refs"]},
+            "refs": {"type": "array", "items": {"type": "object", "properties": {"url": {"type": "string"}, "title": {"type": "string"}, "note": {"type": "string"}}, "required": ["url"]},
+                     "description": "web_refs: every web page found during the phase (web search, page read, deep research), each with its URL, its title and what it brought."},
             "gate": {"type": "string", "description": f"card_done, card_gate: the user's answer to the step gate, as chosen: « {GATE_ACCEPT} » (card_done), « {GATE_BACK} » or « {GATE_PAUSE} » (card_gate)."},
             "path": {"type": "string", "description": "save_file: full path of the file or folder the user attached. open_file: full path of the project's document to open. read_fiche: the .docx to read (default: the latest version)."},
             "title": {"type": "string", "description": "pick_folder, pick_file: the question shown in the dialog's title bar. card_add: the new step's title."},
