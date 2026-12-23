@@ -856,6 +856,53 @@ def _install_skills(agent: Agent) -> list[str]:
     return lines
 
 
+SOURCEBOOK_ENV = "SOURCEBOOK_DATA_DIR"  # SourceBook reads it on every call (core/store.py data_root)
+
+
+def _share_sourcebook(agent: Agent) -> str:
+    """The agent's SourceBook notebooks go in the default agent's SourceBook (<root>/plugin-data/sourcebook), so
+    Hermes Desktop's SourceBook page shows the UQAC projects' notebooks: SourceBook keeps one store per profile.
+    Sets SOURCEBOOK_DATA_DIR in the agent's .env and moves the notebooks it already made there (once; a notebook
+    the default agent already has is left where it is). Hermes reads .env when the agent starts: restart it."""
+    root = _root_home()
+    shared = root / "plugin-data" / "sourcebook"
+    if _norm(agent.home) == _norm(root):
+        return ""
+    lines = []
+    try:
+        if _read_env_value(agent.home / ".env", SOURCEBOOK_ENV) != shared.as_posix():
+            _set_env_value(agent.home / ".env", SOURCEBOOK_ENV, shared.as_posix())  # / : no escapes in .env
+            lines.append(f"✓ {agent.label} : ses notebooks SourceBook sont maintenant ceux de l'agent « default » "
+                         "(la page SourceBook de Hermes Desktop les montre).")
+    except OSError as exc:
+        return f"⚠ {agent.label} : SourceBook partagé non réglé ({exc}) ; ses notebooks restent dans son profil."
+    own = agent.home / "plugin-data" / "sourcebook" / "notebooks"
+    if own.is_dir():
+        (shared / "notebooks").mkdir(parents=True, exist_ok=True)
+        moved, kept = [], []
+        for nb in sorted(p for p in own.iterdir() if p.is_dir()):
+            target = shared / "notebooks" / nb.name
+            if target.exists():
+                kept.append(nb.name)
+                continue
+            try:
+                shutil.move(str(nb), str(target))
+                moved.append(nb.name)
+            except OSError:  # open by the running agent (Windows): a copy, the agent uses it once restarted
+                try:
+                    shutil.copytree(nb, target)
+                    moved.append(nb.name)
+                except OSError as exc:
+                    shutil.rmtree(target, ignore_errors=True)
+                    kept.append(f"{nb.name} ({exc})")
+        if moved:
+            lines.append(f"✓ {agent.label} : {len(moved)} notebook(s) SourceBook déplacé(s) dans celui de « default » : "
+                         + ", ".join(moved) + ".")
+        if kept:
+            lines.append(f"⚠ {agent.label} : notebook(s) laissé(s) dans son profil : " + ", ".join(kept) + ".")
+    return "\n".join(lines)
+
+
 def _install_agent(agent: Agent) -> str:
     """Install or update one bundled agent. Runs only when the user approves it in /uqac init."""
     if agent.installed:
@@ -886,6 +933,9 @@ def _install_agent(agent: Agent) -> str:
                      else f"✗ {agent.label} : {PLUGIN_NAME} — échec (code {code}) :\n{_tail(out, 6)}")
     note = _allow_replies(agent.name, agent.home)
     timeout_note = _set_clarify_timeout(agent.name, agent.home)
+    shared_note = _share_sourcebook(agent)
+    if shared_note:
+        lines.append(shared_note)
     lines.extend(_install_skills(agent))
     # Its morning reminder comes with the agent, so a fresh setup stays one form of at most 5 questions.
     if agent.name in [a.name for a in _reminder_agents()] and _reminder_todo(agent):

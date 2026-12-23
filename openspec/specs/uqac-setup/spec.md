@@ -160,3 +160,10 @@ On Yes, the plugin SHALL start a helper outside the app's process tree (a WMI-cr
 #### Scenario: Pane turned off by the user earlier
 - **WHEN** the user had turned `sourcebook`'s pane off and approves the restart
 - **THEN** the helper sets it on again and keeps every other saved choice
+
+### Requirement: One SourceBook for every UQAC agent
+Installing or updating a bundled agent SHALL set `SOURCEBOOK_DATA_DIR` in its `.env` to the default agent's SourceBook (`<Hermes root>/plugin-data/sourcebook`), so the notebooks it makes show on Hermes Desktop's SourceBook page. It SHALL move the notebooks already in its own profile there once; a notebook the default agent already has SHALL stay where it is and be reported. The default agent SHALL be left unchanged.
+
+#### Scenario: Update of the uqac agent with a project notebook
+- **WHEN** the uqac agent is updated and `profiles/uqac/plugin-data/sourcebook/notebooks/nb_201cc6e197` exists
+- **THEN** the notebook is in `<Hermes root>/plugin-data/sourcebook/notebooks/`, the agent's `.env` has `SOURCEBOOK_DATA_DIR`, and after a restart SourceBook shows « UQAC · lims »
