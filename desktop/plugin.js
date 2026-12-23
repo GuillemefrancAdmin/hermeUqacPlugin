@@ -269,6 +269,9 @@ const CSS = `
 @keyframes uqac-pulse{50%{opacity:.45}}
 @media (prefers-reduced-motion:reduce){.uqac-skel{animation:none}.uqac-pcard{transition:none}}
 .uqac-audio{display:flex;flex-wrap:wrap;align-items:center;gap:6px;font-size:11px}
+.uqac-kcard:hover{background:color-mix(in srgb,var(--ui-bg-elevated) 94%,var(--dt-composer-ring,#60a5fa))}
+.uqac-kcard:focus-visible{outline:2px solid var(--dt-composer-ring,#60a5fa);outline-offset:1px}
+.uqac-md p{margin:0 0 6px}.uqac-md ul,.uqac-md ol{margin:0 0 6px;padding-left:18px}.uqac-md ul{list-style:disc}.uqac-md ol{list-style:decimal}
 .uqac-audio .uqac-bar{width:70px}
 .uqac-input{height:30px;padding:0 10px;border-radius:var(--portal-radius-control,6px);border:1px solid var(--uqac-line-strong);background:transparent;color:var(--ui-text-primary);font:inherit;font-size:12px;min-width:0}
 .uqac-kbd{display:inline-block;min-width:18px;padding:1px 5px;border:1px solid var(--uqac-line-strong);border-radius:4px;font-size:10px;text-align:center;font-family:ui-monospace,monospace}
@@ -599,12 +602,61 @@ const COLUMNS = [
   { name: 'done', label: 'Terminée', tone: 'var(--ui-text-tertiary)', always: true }
 ]
 
-function BoardCard({ card, number, tone, phase, project }) {
+// The cards work as on Hermes's Kanban page: a click opens the card (CardDialog), a card is dragged to another
+// column to change its status, a locked column (running, review, scheduled: Hermes's own) refuses the drop.
+// Every change goes through this plugin's routes to Hermes's own kanban routes (dashboard/plugin_api.py), so
+// Hermes applies its rules (a step whose previous step is not done cannot become ready, for example).
+const LOCKED = new Set(['running', 'review', 'scheduled'])
+const LOCKED_WHY = {
+  running: '« En cours » : seul un agent qui travaille sur la carte la met là.',
+  review: '« En revue » : la carte y va quand un agent demande une revue.',
+  scheduled: '« Planifiée » : la carte y va par une planification.'
+}
+const columnOf = (name) => COLUMNS.find((c) => c.name === name) || { name, label: name, tone: 'var(--ui-text-tertiary)' }
+
+function refreshProject(project) {
+  queryClient.invalidateQueries({ queryKey: [ID, 'phases', project.id] })
+  queryClient.invalidateQueries({ queryKey: [ID, 'card', project.id] })
+}
+
+async function cardRequest(project, path, body) {
+  try {
+    const res = await backendFetch(`/workspace/${encodeURIComponent(project.id)}/card${path}`, { method: 'POST', body })
+    refreshProject(project)
+    return res
+  } catch (e) {
+    host.notify?.({ kind: 'error', message: backendMessage(e) })
+    refreshProject(project)
+    return null
+  }
+}
+
+function moveCard(project, phase, task, status) {
+  if (LOCKED.has(status)) {
+    host.notify?.({ kind: 'info', message: LOCKED_WHY[status] })
+    return Promise.resolve(null)
+  }
+  return cardRequest(project, '', { phase: phase.number, task, status })
+}
+
+function BoardCard({ card, number, tone, phase, project, onOpen }) {
+  const [dragging, setDragging] = useState(false)
   const note = card.current ? (card.comments || []).slice(-1)[0] : card.status === 'done' ? card.result : ''
   return h('div', {
-    className: `flex flex-col gap-1.5 rounded-md border border-l-2 bg-(--ui-bg-elevated) p-2.5 text-xs ${card.current ? 'border-(--dt-composer-ring)' : 'border-(--ui-stroke-tertiary)'}`,
+    role: 'button',
+    tabIndex: 0,
+    draggable: true,
+    className: `uqac-kcard flex cursor-grab flex-col gap-1.5 rounded-md border border-l-2 bg-(--ui-bg-elevated) p-2.5 text-xs transition-colors active:cursor-grabbing ${card.current ? 'border-(--dt-composer-ring)' : 'border-(--ui-stroke-tertiary)'} ${dragging ? 'opacity-40' : ''}`,
     style: { borderLeftColor: tone },
-    title: card.title
+    title: `${card.title} — cliquer pour ouvrir, glisser vers une autre colonne pour changer son statut`,
+    onClick: () => onOpen(card.id),
+    onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(card.id) } },
+    onDragStart: (e) => {
+      e.dataTransfer.setData('text/plain', card.id)
+      e.dataTransfer.effectAllowed = 'move'
+      setDragging(true)
+    },
+    onDragEnd: () => setDragging(false)
   },
   h('div', { className: 'flex items-start gap-1.5' },
     h('span', { className: 'shrink-0 tabular-nums text-(--ui-text-tertiary)' }, `${number}.`),
@@ -613,17 +665,273 @@ function BoardCard({ card, number, tone, phase, project }) {
   card.status === 'done' && card.completed_at && h('div', { className: 'text-[10px] text-(--ui-text-quaternary)' }, `Terminée ${ago(card.completed_at)}`))
 }
 
-function BoardColumn({ column, cards, numbers, phase, project }) {
-  return h('div', { className: 'flex w-56 shrink-0 flex-col gap-2 rounded-lg bg-[color-mix(in_srgb,var(--ui-bg-quinary)_50%,transparent)] p-2' },
-    h('header', { className: 'flex h-5 items-center gap-1.5 px-1' },
-      h('span', { className: 'size-1.5 rounded-full', style: { backgroundColor: column.tone } }),
-      h('span', { className: 'truncate text-[0.6875rem] font-medium uppercase tracking-wide text-(--ui-text-tertiary)' }, column.label),
-      h('span', { className: 'text-[0.625rem] tabular-nums text-(--ui-text-quaternary)' }, String(cards.length))),
-    cards.map((c) => h(BoardCard, { key: c.id, card: c, number: numbers.get(c.id), tone: column.tone, phase, project })),
-    cards.length === 0 && h('div', { className: 'px-1 py-2 text-center text-[11px] text-(--ui-text-quaternary)' }, '—'))
+function BoardColumn({ column, cards, numbers, phase, project, onOpen }) {
+  const [over, setOver] = useState(false)
+  const locked = LOCKED.has(column.name)
+  return h('div', {
+    className: `flex w-56 shrink-0 flex-col gap-2 rounded-lg p-2 transition-colors ${over ? 'bg-(--ui-bg-quinary)' : 'bg-[color-mix(in_srgb,var(--ui-bg-quinary)_50%,transparent)]'}`,
+    onDragOver: (e) => {
+      if (locked) { e.dataTransfer.dropEffect = 'none'; return }  // no preventDefault: the drop never fires
+      e.preventDefault()
+      e.dataTransfer.dropEffect = 'move'
+      setOver(true)
+    },
+    onDragLeave: () => setOver(false),
+    onDrop: (e) => {
+      e.preventDefault()
+      setOver(false)
+      const id = e.dataTransfer.getData('text/plain')
+      if (id) moveCard(project, phase, id, column.name)
+    }
+  },
+  h('header', { className: 'flex h-5 items-center gap-1.5 px-1', title: locked ? LOCKED_WHY[column.name] : undefined },
+    h('span', { className: 'size-1.5 rounded-full', style: { backgroundColor: column.tone } }),
+    h('span', { className: 'truncate text-[0.6875rem] font-medium uppercase tracking-wide text-(--ui-text-tertiary)' }, column.label),
+    h('span', { className: 'text-[0.625rem] tabular-nums text-(--ui-text-quaternary)' }, String(cards.length))),
+  cards.map((c) => h(BoardCard, { key: c.id, card: c, number: numbers.get(c.id), tone: column.tone, phase, project, onOpen })),
+  cards.length === 0 && h('div', { className: 'px-1 py-2 text-center text-[11px] text-(--ui-text-quaternary)' }, '—'))
+}
+
+// --- The card window, as Hermes's Kanban drawer: status menu, ⋯ actions, description, result, comments, activity --
+
+const EVENT_LABEL = {
+  created: 'Carte créée', status: 'Statut changé', completed: 'Terminée', commented: 'Commentaire', edited: 'Modifiée',
+  blocked: 'En attente', unblocked: 'Reprise', archived: 'Archivée', unarchived: 'Désarchivée', reopened: 'Rouverte',
+  promoted: 'Devenue l\u2019étape courante', claimed: 'Prise par un agent', assigned: 'Assignée', linked: 'Liée',
+  unlinked: 'Lien retiré', invalidated: 'Remise à faire'
+}
+
+function Markdown({ text }) {
+  if (!text) return null
+  const S = sdk.Streamdown
+  return S ? h('div', { className: 'uqac-md text-xs leading-relaxed' }, jsx(S, { children: String(text) }))
+    : h('div', { className: 'whitespace-pre-line text-xs leading-relaxed' }, text)
+}
+
+function DialogSection({ label, aside, children }) {
+  return h('section', { className: 'flex flex-col gap-1.5' },
+    h('div', { className: 'flex items-center justify-between gap-2' },
+      h('span', { className: 'text-[0.6875rem] font-medium uppercase tracking-wide text-(--ui-text-tertiary)' }, label), aside),
+    children)
+}
+
+function Meta({ label, children }) {
+  if (children === null || children === undefined || children === '' || children === false) return null
+  return h('div', { className: 'flex flex-col gap-0.5' },
+    h('span', { className: 'text-[0.625rem] uppercase tracking-wide text-(--ui-text-quaternary)' }, label),
+    h('div', { className: 'text-xs' }, children))
+}
+
+function StatusMenu({ status, onMove }) {
+  const { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, Codicon } = sdk
+  const meta = columnOf(status)
+  const chip = h('button', {
+    type: 'button',
+    className: 'inline-flex items-center gap-1.5 rounded px-2 py-1 text-[0.6875rem] font-semibold uppercase tracking-wide',
+    style: { backgroundColor: `color-mix(in srgb, ${meta.tone} 15%, transparent)`, color: meta.tone }
+  }, h('span', { className: 'size-1.5 rounded-full', style: { backgroundColor: meta.tone } }), meta.label, Codicon && jsx(Codicon, { name: 'chevron-down', size: '0.7rem' }))
+  if (!DropdownMenu) return chip
+  return jsx(DropdownMenu, {
+    children: [
+      jsx(DropdownMenuTrigger, { asChild: true, children: chip }, 't'),
+      jsx(DropdownMenuContent, {
+        align: 'start',
+        children: COLUMNS.filter((c) => c.name === status || !LOCKED.has(c.name)).map((c) => jsx(DropdownMenuItem, {
+          onSelect: () => c.name !== status && onMove(c.name),
+          children: [
+            h('span', { key: 'd', className: 'size-2 rounded-full', style: { backgroundColor: c.tone } }),
+            c.label,
+            c.name === status && Codicon ? jsx(Codicon, { className: 'ml-auto', name: 'check', size: '0.8rem' }, 'c') : null
+          ]
+        }, c.name))
+      }, 'c')
+    ]
+  })
+}
+
+function CardActions({ task, onArchive, onDelete }) {
+  const { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, Codicon } = sdk
+  if (!DropdownMenu) return null
+  const copy = (text, message) => {
+    navigator.clipboard?.writeText(text).then(() => host.notify?.({ kind: 'info', message }), () => {})
+  }
+  const item = (key, icon, label, onSelect, danger) => jsx(DropdownMenuItem, {
+    className: danger ? 'text-destructive' : undefined,
+    onSelect,
+    children: [Codicon ? jsx(Codicon, { name: icon, size: '0.85rem' }, 'i') : null, label]
+  }, key)
+  return jsx(DropdownMenu, {
+    children: [
+      jsx(DropdownMenuTrigger, { asChild: true, children: jsx(Button, { size: 'icon-xs', variant: 'ghost', 'aria-label': 'Actions de la carte', children: Codicon ? jsx(Codicon, { name: 'ellipsis' }) : '⋯' }) }, 't'),
+      jsx(DropdownMenuContent, {
+        align: 'end',
+        children: [
+          item('id', 'copy', 'Copier l\u2019identifiant', () => copy(task.id, `Identifiant copié : ${task.id}`)),
+          item('title', 'copy', 'Copier le titre', () => copy(task.title || task.id, 'Titre copié.')),
+          DropdownMenuSeparator ? jsx(DropdownMenuSeparator, {}, 's') : null,
+          item('archive', 'archive', 'Archiver', onArchive),
+          item('delete', 'trash', 'Supprimer…', onDelete, true)
+        ]
+      }, 'c')
+    ]
+  })
+}
+
+function DescriptionEditor({ body, onSave }) {
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState(body || '')
+  useEffect(() => { if (!editing) setDraft(body || '') }, [body, editing])
+  const T = sdk.Textarea || 'textarea'
+  return h(DialogSection, {
+    label: 'Description',
+    aside: !editing && h('button', { type: 'button', className: 'uqac-link uqac-small', onClick: () => setEditing(true) }, 'Modifier')
+  },
+  editing
+    ? h('div', { className: 'flex flex-col gap-2' },
+      jsx(T, { className: 'min-h-32 w-full text-xs', value: draft, autoFocus: true, onChange: (e) => setDraft(e.target.value) }),
+      h('div', { className: 'flex justify-end gap-2' },
+        h(Button, { size: 'sm', variant: 'ghost', onClick: () => setEditing(false), children: 'Annuler' }),
+        h(Button, { size: 'sm', onClick: () => { setEditing(false); if (draft !== (body || '')) onSave(draft) }, children: 'Enregistrer' })))
+    : body ? h(Markdown, { text: body }) : h('span', { className: 'uqac-muted uqac-small' }, 'Pas de description.'))
+}
+
+function CommentBox({ onSend }) {
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const T = sdk.Textarea || 'textarea'
+  const send = async () => {
+    if (!text.trim() || busy) return
+    setBusy(true)
+    const ok = await onSend(text.trim())
+    setBusy(false)
+    if (ok) setText('')
+  }
+  return h('div', { className: 'flex flex-col gap-2' },
+    jsx(T, {
+      className: 'min-h-16 w-full text-xs',
+      placeholder: 'Ajouter un commentaire (l\u2019agent uqac le lit quand il reprend le projet)…',
+      value: text,
+      onChange: (e) => setText(e.target.value),
+      onKeyDown: (e) => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send() } }
+    }),
+    h('div', { className: 'flex items-center justify-between' },
+      h('span', { className: 'uqac-muted uqac-small' }, 'Ctrl+Entrée pour envoyer'),
+      h(Button, { size: 'sm', disabled: !text.trim() || busy, onClick: send, children: busy ? 'Envoi…' : 'Commenter' })))
+}
+
+function Feed({ detail, onComment }) {
+  const [tab, setTab] = useState('comments')
+  const comments = detail.comments || []
+  const events = [...(detail.events || [])].reverse()
+  const tabButton = (key, label) => h('button', {
+    type: 'button',
+    className: `rounded px-2 py-1 text-[0.6875rem] font-medium ${tab === key ? 'bg-(--ui-bg-quinary) text-(--ui-text-primary)' : 'text-(--ui-text-tertiary)'}`,
+    onClick: () => setTab(key)
+  }, label)
+  return h('section', { className: 'flex flex-col gap-2' },
+    h('div', { className: 'flex gap-1' }, tabButton('comments', `Commentaires (${comments.length})`), tabButton('events', `Activité (${events.length})`)),
+    tab === 'comments'
+      ? h('div', { className: 'flex flex-col gap-2' },
+        comments.length === 0 && h('span', { className: 'uqac-muted uqac-small' }, 'Aucun commentaire.'),
+        comments.map((c) => h('div', { key: c.id, className: 'flex flex-col gap-1 rounded-md border border-(--ui-stroke-tertiary) p-2' },
+          h('div', { className: 'flex items-center gap-2 text-[0.625rem] text-(--ui-text-quaternary)' }, h('b', {}, c.author || '—'), ago(c.created_at)),
+          h(Markdown, { text: c.body }))),
+        h(CommentBox, { onSend: onComment }))
+      : h('div', { className: 'flex flex-col gap-1' },
+        events.length === 0 && h('span', { className: 'uqac-muted uqac-small' }, 'Aucune activité.'),
+        events.map((e) => {
+          const payload = e.payload && typeof e.payload === 'object' ? e.payload : {}
+          const detailText = payload.status ? columnOf(payload.status).label : payload.reason || payload.summary || ''
+          return h('div', { key: e.id, className: 'flex items-baseline gap-2 text-[11px]' },
+            h('span', { className: 'w-24 shrink-0 text-(--ui-text-quaternary)' }, ago(e.created_at)),
+            h('span', { className: 'font-medium' }, EVENT_LABEL[e.kind] || e.kind),
+            detailText && h('span', { className: 'min-w-0 truncate text-(--ui-text-tertiary)', title: String(detailText) }, String(detailText)))
+        })))
+}
+
+function CardDialog({ project, phase, taskId, numbers, onClose, onOpen }) {
+  const { Dialog, DialogContent, DialogTitle, Codicon, Loader } = sdk
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const { data: detail, error } = useQuery({
+    queryKey: [ID, 'card', project.id, phase.number, taskId],
+    queryFn: () => backendFetch(`/workspace/${encodeURIComponent(project.id)}/card?phase=${phase.number}&task=${encodeURIComponent(taskId)}`),
+    enabled: !!taskId,
+    refetchInterval: 15000
+  })
+  if (!taskId || !Dialog) return null
+  const task = detail?.task
+  const call = (path, body) => cardRequest(project, path, { phase: phase.number, task: taskId, ...body })
+  const titles = new Map((detail?.link_tasks || []).map((t) => [t.id, t.title]))
+  const chips = (ids) => h('div', { className: 'flex flex-wrap gap-1' }, ids.map((id) => h('button', {
+    key: id, type: 'button', className: 'uqac-chip uqac-focus', style: { cursor: 'pointer' }, title: titles.get(id) || id, onClick: () => onOpen(id)
+  }, `${numbers.get(id) ? `${numbers.get(id)}. ` : ''}${titles.get(id) || id}`)))
+  const card = (phase.cards || []).find((c) => c.id === taskId)
+  const body = error
+    ? jsx(ErrorState, { title: backendMessage(error) })
+    : !task
+      ? h('div', { className: 'grid h-32 place-items-center' }, Loader ? jsx(Loader, { type: 'lemniscate-bloom' }) : h(GlyphSpinner, {}))
+      : h('div', { className: 'flex min-h-0 flex-1' },
+        h('div', { className: 'flex min-w-0 flex-1 flex-col gap-5 overflow-y-auto px-5 pb-5' },
+          h(DescriptionEditor, { body: task.body, onSave: (text) => call('', { body: text }) }),
+          task.result && h(DialogSection, { label: 'Résultat' }, h(Markdown, { text: task.result })),
+          task.latest_summary && task.latest_summary !== task.result && h(DialogSection, { label: 'Dernier résumé' }, h(Markdown, { text: task.latest_summary })),
+          card?.audio && h(DialogSection, { label: 'Résumé audio' }, h(AudioButton, { project, phase, card })),
+          h(Feed, { detail, onComment: async (text) => !!(await call('/comment', { body: text })) })),
+        h('aside', { className: 'flex w-60 shrink-0 flex-col gap-4 overflow-y-auto border-l border-(--ui-stroke-tertiary) px-4 pb-5' },
+          h(Meta, { label: 'Étape' }, numbers.get(taskId) ? `${numbers.get(taskId)} sur ${numbers.size} · phase ${phase.number}` : `phase ${phase.number}`),
+          h(Meta, { label: 'Tableau' }, phase.board),
+          task.status === 'blocked' && h(Meta, { label: 'En attente' }, task.block_kind || 'de vous'),
+          h(Meta, { label: 'Assignée à' }, task.assignee || 'personne (l\u2019agent uqac la mène dans la conversation)'),
+          detail.links?.parents?.length > 0 && h(Meta, { label: 'Après' }, chips(detail.links.parents)),
+          detail.links?.children?.length > 0 && h(Meta, { label: 'Avant' }, chips(detail.links.children)),
+          h(Meta, { label: 'Créée' }, ago(task.created_at)),
+          h(Meta, { label: 'Commencée' }, ago(task.started_at)),
+          h(Meta, { label: 'Terminée' }, ago(task.completed_at)),
+          h(Meta, { label: 'Identifiant' }, h('span', { className: 'font-mono text-[0.65rem]' }, task.id))))
+
+  return h('div', {},
+    jsx(Dialog, {
+      open: true,
+      onOpenChange: (open) => { if (!open) onClose() },
+      children: jsx(DialogContent, {
+        'aria-describedby': undefined,
+        showCloseButton: false,
+        className: 'w-[min(62rem,94vw)] max-w-none',
+        bodyClassName: 'flex max-h-[min(84vh,54rem)] flex-col gap-0 overflow-hidden p-0',
+        children: [
+          h('header', { key: 'h', className: 'flex flex-col gap-2 px-5 pt-4 pb-3' },
+            h('div', { className: 'flex items-center gap-2' },
+              task ? h(StatusMenu, { status: task.status, onMove: (s) => moveCard(project, phase, taskId, s) }) : null,
+              h('div', { className: 'ml-auto flex items-center gap-0.5' },
+                task && h(CardActions, {
+                  task,
+                  onArchive: async () => { if (await call('', { status: 'archived' })) onClose() },
+                  onDelete: () => setConfirmDelete(true)
+                }),
+                h(Button, { size: 'icon-xs', variant: 'ghost', 'aria-label': 'Fermer', onClick: onClose, children: Codicon ? jsx(Codicon, { name: 'close' }) : '×' }))),
+            jsx(DialogTitle, { className: 'leading-snug', children: task ? `${numbers.get(taskId) ? `${numbers.get(taskId)}. ` : ''}${task.title || task.id}` : 'Carte' })),
+          h('div', { key: 'b', className: 'flex min-h-0 flex-1 flex-col' }, body)
+        ]
+      })
+    }),
+    jsx(ConfirmDialog, {
+      open: confirmDelete,
+      onClose: () => setConfirmDelete(false),
+      onConfirm: async () => {
+        setConfirmDelete(false)
+        if (await call('/delete', {})) onClose()
+      },
+      destructive: true,
+      title: `Supprimer la carte « ${task?.title || taskId} » ?`,
+      description: 'Elle disparaît du tableau de la phase, avec ses commentaires. L\u2019étape n\u2019est plus suivie ; pour la refaire plus tard, il faudra la recréer (l\u2019agent uqac le fait à la reprise du projet).',
+      confirmLabel: 'Supprimer',
+      busyLabel: 'Suppression…',
+      cancelLabel: 'Annuler'
+    }))
 }
 
 function CardsSection({ phase, project }) {
+  const [openId, setOpenId] = useState(null)
   const cards = phase.cards || []
   const done = cards.filter((c) => c.status === 'done').length
   const numbers = new Map(cards.map((c, i) => [c.id, i + 1]))
@@ -640,7 +948,7 @@ function CardsSection({ phase, project }) {
         children: 'Ouvrir dans Kanban'
       }))
   },
-  h('div', { className: 'uqac-muted uqac-small' }, phase.board),
+  h('div', { className: 'uqac-muted uqac-small' }, phase.board, phase.board_exists && ' · cliquez une carte pour l\u2019ouvrir, glissez-la vers une autre colonne pour changer son statut'),
   !phase.board_exists
     ? jsx(EmptyState, {
       title: 'Pas encore de tableau',
@@ -650,7 +958,8 @@ function CardsSection({ phase, project }) {
     })
     // Drawn at 75 % of Hermes's size so more columns fit in the phase view
     : h('div', { className: 'flex gap-2 overflow-x-auto pb-1', style: { zoom: 0.75 } },
-      columns.map((col) => h(BoardColumn, { key: col.name, column: col, numbers, phase, project, cards: cards.filter((c) => c.status === col.name) }))))
+      columns.map((col) => h(BoardColumn, { key: col.name, column: col, numbers, phase, project, onOpen: setOpenId, cards: cards.filter((c) => c.status === col.name) }))),
+  openId && project && h(CardDialog, { project, phase, taskId: openId, numbers, onClose: () => setOpenId(null), onOpen: setOpenId }))
 }
 
 // Where the user stopped (« ## Reprise » of AGENTS.md, written by the agent): current phase only.

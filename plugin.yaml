@@ -1,6 +1,6 @@
 name: uqac-project-management
 label: Gestion UQAC
-version: 0.0.50
+version: 0.0.51
 requires_hermes: ">=0.23.0"
 description: "UQAC projects under the LGGRI process: /uqac init installs the uqac agent and its plugins and skills, /uqac newProject creates the project folder and writes the fiche d'initiative with grill-me questions (every question and answer saved), /uqac update updates this plugin from GitHub."
 author: hermeUqacPlugin

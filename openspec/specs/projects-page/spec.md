@@ -140,3 +140,18 @@ The « ⋯ » menu's « Supprimer » SHALL first list what will be removed, ask 
 #### Scenario: Confirmed deletion
 - **WHEN** the user chooses « Supprimer » for « Test DO » and types « Test DO »
 - **THEN** the project is removed, the report lists what was deleted, and the home no longer shows « Test DO »
+
+### Requirement: Interactive phase board
+The cards of a phase board SHALL work as on Hermes's Kanban page. A click (or Entrée) SHALL open the card's window: a status menu, actions to copy its id or title, archive it or delete it (after a confirmation), its description (editable), its result, its spoken summary, its comments with a box to add one (author « desktop »), its activity, and the steps before and after it (a click opens that step). A card dragged to another column SHALL take that column's status; « En cours », « En revue » and « Planifiée » SHALL refuse a drop, as Hermes does. Every change SHALL go through `GET/POST /workspace/{id}/card`, `/card/comment` and `/card/delete`, which call Hermes's own kanban routes on that phase's board only, so Hermes's rules apply and its refusals are shown. A step marked done from the page SHALL get the result « Étape marquée terminée à la main dans la page UQAC Projets. ».
+
+#### Scenario: A later step made current too early
+- **WHEN** the user drags step 9 « À venir » of phase 2 to « Étape courante » while step 8 is not done
+- **THEN** Hermes refuses, the page says « Refusé par Hermes : une étape précédente n'est pas terminée. » and the card stays where it was
+
+#### Scenario: Closing a step by hand
+- **WHEN** the user drags the current step to « Terminée »
+- **THEN** it is done with the hand-closed result, and the next step becomes « Étape courante »
+
+#### Scenario: Commenting a step
+- **WHEN** the user opens a card, types a comment and presses Ctrl+Entrée
+- **THEN** the comment shows in the card's window, author « desktop », and the agent reads it when the project is resumed

@@ -609,6 +609,110 @@ def get_phases(project_id: str):
                         "audio": _audio_list(root, phases)}}
 
 
+# --- A card of a phase board, as Hermes's Kanban page works it (detail, status, description, comments) ------------
+# The page may only call this plugin's own routes, so these hand each request to Hermes's own kanban routes
+# (plugins/kanban/dashboard/plugin_api.py), called in this process: same rules, same events, same refusals.
+
+_KANBAN_API: Any = None
+
+
+def _hermes_kanban():
+    """Hermes's kanban routes module, loaded once from Hermes's install (it imports only Hermes modules)."""
+    global _KANBAN_API
+    if _KANBAN_API is None:
+        import importlib.util
+        import sys
+        import hermes_cli
+        path = Path(hermes_cli.__file__).resolve().parent.parent / "plugins" / "kanban" / "dashboard" / "plugin_api.py"
+        loaded = next((m for m in list(sys.modules.values())
+                       if getattr(m, "__file__", None) and Path(m.__file__).resolve() == path), None)
+        if loaded is None:
+            spec = importlib.util.spec_from_file_location("uqac_project_management_hermes_kanban", path)
+            loaded = importlib.util.module_from_spec(spec)
+            sys.modules[spec.name] = loaded
+            spec.loader.exec_module(loaded)
+        _KANBAN_API = loaded
+    return _KANBAN_API
+
+
+def _card_board(project_id: str, phase: Any) -> tuple[str | None, JSONResponse | None]:
+    """The kanban board of a phase of this UQAC project (never another board)."""
+    root, refusal = _uqac_project_root(project_id)
+    if refusal:
+        return None, refusal
+    try:
+        number = int(phase)
+    except (TypeError, ValueError):
+        number = 0
+    ua = _uqac_agent()
+    if not 1 <= number <= len(ua.PHASE_FOLDERS):
+        return None, JSONResponse({"error": {"code": "bad_phase", "message": "Phase inconnue."}}, status_code=400)
+    return ua._board_slug_for(ua._project_name(root), number), None
+
+
+def _kanban_call(fn):
+    """Run one of Hermes's kanban routes; its HTTPException becomes this page's error shape, in French when known."""
+    try:
+        return fn(_hermes_kanban())
+    except Exception as exc:  # noqa: BLE001 — every refusal goes back to the page
+        status = getattr(exc, "status_code", 500)
+        detail = getattr(exc, "detail", None) or str(exc)
+        if not isinstance(detail, str):
+            detail = json.dumps(detail, ensure_ascii=False)
+        if status == 409 and "parent" in detail:
+            detail = f"Refusé par Hermes : une étape précédente n'est pas terminée. ({detail})"
+        elif status == 404:
+            detail = "Cette carte n'existe plus sur le tableau."
+        if status >= 500:
+            log.warning("uqac card: Hermes kanban call failed", exc_info=True)
+        return JSONResponse({"error": {"code": "kanban", "message": detail}}, status_code=status)
+
+
+@router.get("/workspace/{project_id}/card")
+def get_card(project_id: str, phase: int = Query(0), task: str = Query("")):
+    """One card in full, as Hermes's Kanban drawer shows it: task, comments, events, links (with titles)."""
+    slug, refusal = _card_board(project_id, phase)
+    if refusal:
+        return refusal
+    return _kanban_call(lambda k: k.get_task(task, board=slug, run_state_type=None, run_state_name=None))
+
+
+@router.post("/workspace/{project_id}/card")
+def update_card(project_id: str, body: dict = Body(...)):
+    """Change a card as Hermes's Kanban page does: its status (drag and drop, status menu), title or description."""
+    slug, refusal = _card_board(project_id, body.get("phase"))
+    if refusal:
+        return refusal
+    fields = {f: body[f] for f in ("status", "title", "body", "result") if isinstance(body.get(f), str)}
+    if fields.get("status") == "done" and not (fields.get("result") or "").strip():
+        # Hermes refuses a done card without a result (« no result or summary evidence »): say who closed it
+        fields["result"] = "Étape marquée terminée à la main dans la page UQAC Projets."
+    if not fields:
+        return JSONResponse({"error": {"code": "empty", "message": "Rien à changer."}}, status_code=400)
+    task = str(body.get("task") or "")
+    return _kanban_call(lambda k: k.update_task(task, k.UpdateTaskBody(**fields), board=slug))
+
+
+@router.post("/workspace/{project_id}/card/comment")
+def comment_card(project_id: str, body: dict = Body(...)):
+    """A comment on a card (author « desktop », as on Hermes's Kanban page); the agent reads it on resume."""
+    slug, refusal = _card_board(project_id, body.get("phase"))
+    if refusal:
+        return refusal
+    text, task = str(body.get("body") or ""), str(body.get("task") or "")
+    return _kanban_call(lambda k: k.add_comment(task, k.CommentBody(body=text, author="desktop"), board=slug))
+
+
+@router.post("/workspace/{project_id}/card/delete")
+def delete_card(project_id: str, body: dict = Body(...)):
+    """Delete a card, as Hermes's Kanban page does (the page asks first)."""
+    slug, refusal = _card_board(project_id, body.get("phase"))
+    if refusal:
+        return refusal
+    task = str(body.get("task") or "")
+    return _kanban_call(lambda k: k.delete_task(task, board=slug))
+
+
 # --- « Tableau de bord » : the project at a glance, from its Word documents and its folders ----------------
 
 _DOC_CACHE: dict[tuple[str, float], dict[str, Any]] = {}
