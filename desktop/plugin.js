@@ -11,7 +11,7 @@
  *    maintenant », then the dashboard (key-figure tiles, Avancement, Activité récente, deliverables, figures,
  *    SourceBook, history). Data: GET /workspace/{id}/phases (its « summary », with « timeline »).
  *  - Phase (from the stepper): status, the agent's resume note, the kanban board drawn like Hermes's Kanban page,
- *    the phase's « Résumés audio », « Recommencer cette phase à zéro ». To show more in every phase view, add a
+ *    « Recommencer cette phase à zéro » (each step's audio is in its box of the status). To show more in every phase view, add a
  *    component to PHASE_SECTIONS: it receives { phase, project, data }.
  * Phases after BUILT_PHASES (4 to 6) are marked « En construction »: badge in Avancement, mark in the stepper,
  * banner at the top of their phase view (ConstructionSection).
@@ -1190,18 +1190,7 @@ function RestartSection({ phase, project }) {
     h(RestartDialog, { phase, project, open, onClose: () => setOpen(false) }))
 }
 
-// « Résumés audio » of this phase: each done step told aloud (<phase>/audio/<NN>-<key>.mp3, written by the agent
-// when the step is done), in step order, same rows as the dashboard's card.
-function PhaseAudioSection({ phase, data }) {
-  if (phase.status === 'upcoming') return null
-  const items = (data?.summary?.audio || []).filter((it) => String(it.phase) === String(phase.number))
-  return h(Section, { title: 'Résumés audio', aside: items.length ? plural(items.length, 'enregistrement') : '' },
-    !items.length
-      ? h('div', { className: 'uqac-muted uqac-small' }, 'Aucun résumé audio dans cette phase pour l\u2019instant : chaque étape terminée en aura un, à écouter ici.')
-      : items.map((it) => h(AudioRow, { key: `${it.number}-${it.key}`, item: it, project: data.project })))
-}
-
-const PHASE_SECTIONS = [ConstructionSection, StatusSection, ResumeSection, CardsSection, PhaseAudioSection, RestartSection]
+const PHASE_SECTIONS = [ConstructionSection, StatusSection, ResumeSection, CardsSection, RestartSection]
 
 // ---------------------------------------------------------------------------
 // Dashboard: the project at a glance

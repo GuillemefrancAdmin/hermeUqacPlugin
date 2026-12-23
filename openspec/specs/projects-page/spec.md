@@ -142,14 +142,14 @@ The dashboard SHALL have a « Résumés audio » card listing every spoken summa
 - **THEN** the card says that each finished step will have one
 
 ### Requirement: Audio summaries in the phase view
-A started phase's view SHALL have its own « Résumés audio » section, below the kanban board, with the same rows as the dashboard's card for the steps of that phase only. The kanban cards SHALL NOT carry the player.
+A phase's view SHALL NOT have a « Résumés audio » section: each step's recording is under its box in the phase status. The kanban cards SHALL NOT carry the player.
 
 #### Scenario: Phase with recordings
 - **WHEN** the user opens phase 3 and steps 1 and 2 have a recording
-- **THEN** « Résumés audio » below the board shows two rows, each with « ▶ Écouter », and the board's cards show no player
+- **THEN** there is no « Résumés audio » section; the boxes of steps 1 and 2 in the status each show their audio file with « ▶ Écouter »
 
 ### Requirement: Spoken summary played in the page
-A done step that has a spoken summary SHALL show « ▶ Écouter » in « Résumés audio » (dashboard and phase view). It SHALL play the recording inside the page with play, pause and its progress; only one recording SHALL play at a time. The player SHALL offer to open the file in Windows. A recording larger than 20 MB SHALL open in Windows instead.
+A done step that has a spoken summary SHALL show « ▶ Écouter » in « Résumés audio » on the dashboard and under its box in the phase status. It SHALL play the recording inside the page with play, pause and its progress; only one recording SHALL play at a time. The player SHALL offer to open the file in Windows. A recording larger than 20 MB SHALL open in Windows instead.
 
 #### Scenario: Listening to a step
 - **WHEN** the user clicks « ▶ Écouter » on the done step 2 of phase 3
