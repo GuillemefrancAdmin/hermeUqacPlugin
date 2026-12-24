@@ -19,7 +19,7 @@
  * Phases after BUILT_PHASES (4 to 6) are marked « En construction », grey with a lock: in Avancement, in the tab
  * bar and as a banner at the top of their phase view (ConstructionSection).
  * Icons: one inline line-icon set (ICONS, Icon), no emoji. Colours: the states take the theme's (--uqac-done, -current,
- * -attention); each phase has its own colour and icon (PHASE_LOOK, PhaseBadge), each project a badge of its initials
+ * -attention); each phase has its own emblem: shape, colour and icon (PHASE_LOOK, PhaseBadge, PhaseHeader), each project a badge of its initials
  * (Avatar), each file a type badge (FileType), each section and tile a tinted icon badge.
  * A done step with a spoken summary plays it in the page (« Écouter »: GET /workspace/{id}/audio, one at a time;
  * over 20 MB or on request it opens in Windows: POST /workspace/{id}/open, what « audio »).
@@ -373,9 +373,14 @@ const CSS = `
 .uqac-avatar{--hue:#6366f1;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;border-radius:10px;color:#fff;font-weight:700;letter-spacing:.02em;background:linear-gradient(135deg,var(--hue),color-mix(in srgb,var(--hue) 62%,#000));box-shadow:inset 0 0 0 1px rgba(255,255,255,.14),0 1px 2px rgba(0,0,0,.2);user-select:none}
 .uqac-ftype{--hue:#64748b;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;min-width:28px;height:15px;padding:0 4px;border-radius:3px;font-size:8.5px;font-weight:700;letter-spacing:.04em;line-height:1;color:#fff;background:var(--hue)}
 .uqac-tile{position:relative}
-.uqac-tile>.uqac-badge{position:absolute;top:10px;right:10px}
+.uqac-tile>.uqac-badge,.uqac-tile>.uqac-emblem{position:absolute;top:10px;right:10px}
 .uqac-tile::before{content:'';position:absolute;left:0;top:10px;bottom:10px;width:3px;border-radius:0 3px 3px 0;background:var(--hue,transparent)}
 .uqac-flow-row{display:flex;align-items:flex-start;gap:8px;width:100%}
+.uqac-emblem{flex-shrink:0;display:inline-block;overflow:visible;filter:drop-shadow(0 1px 1.5px rgba(0,0,0,.25))}
+.uqac-emblem.is-current{filter:drop-shadow(0 0 3px color-mix(in srgb,var(--uqac-current) 60%,transparent)) drop-shadow(0 1px 1.5px rgba(0,0,0,.25))}
+.uqac-emblem.is-dim{filter:grayscale(.7) drop-shadow(0 1px 1.5px rgba(0,0,0,.2));opacity:.7}
+.uqac-phase-head{display:flex;align-items:center;gap:16px;padding:16px 18px;border-top:3px solid var(--hue);background:linear-gradient(180deg,color-mix(in srgb,var(--hue) 7%,transparent),transparent 80%)}
+.uqac-phase-title{font-size:18px;font-weight:650;letter-spacing:-.01em;line-height:1.25;margin:0}
 .uqac-flow-text{display:flex;flex-direction:column;gap:3px;min-width:0}
 /* Motion: tabs fade in, controls ease */
 .uqac-fade{animation:uqac-fade .18s ease-out}
@@ -631,27 +636,90 @@ function Icon({ name, size = 14, className = '', strokeWidth = 2 }) {
       : h('rect', { key: i, x: p[1], y: p[2], width: p[3], height: p[4], rx: p[5] || 0 })))
 }
 
-// Each phase's own colour and icon (its identity; the state keeps the theme's colours), phase 0 being the installation.
+// Each phase's own emblem (its identity; the state keeps the theme's colours), phase 0 being the installation: a
+// shape no other phase has, a gradient of its colour, a white icon and its number.
 const PHASE_LOOK = {
-  0: { hue: '#64748b', icon: 'package' },
-  1: { hue: '#6366f1', icon: 'bulb' },
-  2: { hue: '#0d9488', icon: 'compass' },
-  3: { hue: '#9333ea', icon: 'briefcase' },
-  4: { hue: '#d97706', icon: 'calendar' },
-  5: { hue: '#0284c7', icon: 'rocket' },
-  6: { hue: '#e11d48', icon: 'award' }
+  0: { hue: '#64748b', icon: 'package', shape: 'circle', purpose: 'Installer le plugin et l\u2019agent uqac dans Hermes.' },
+  1: { hue: '#6366f1', icon: 'bulb', shape: 'square', purpose: 'Décrire l\u2019idée et le besoin du projet. Livrable : la fiche d\u2019initiative.' },
+  2: { hue: '#0d9488', icon: 'compass', shape: 'hexagon', purpose: 'Explorer les solutions possibles et leur faisabilité. Livrable : le dossier d\u2019opportunité.' },
+  3: { hue: '#9333ea', icon: 'briefcase', shape: 'shield', purpose: 'Comparer les solutions et recommander la meilleure. Livrable : le dossier d\u2019affaires.' },
+  4: { hue: '#d97706', icon: 'calendar', shape: 'octagon', purpose: 'Planifier le projet : charte, plans de gestion, architecture et backlog.' },
+  5: { hue: '#0284c7', icon: 'rocket', shape: 'diamond', purpose: 'Réaliser le projet, jalon par jalon.' },
+  6: { hue: '#e11d48', icon: 'award', shape: 'seal', purpose: 'Clore le projet et en tirer le bilan.' }
 }
 const phaseHue = (n) => (PHASE_LOOK[Number(n)] || PHASE_LOOK[1]).hue
 
-/** A phase's badge: its icon on its colour (solid for the current phase); dimmed while it is in construction. */
+/** A seal (a 24-point rosette), for the closing phase. */
+function sealPath() {
+  const pts = []
+  for (let i = 0; i < 24; i++) {
+    const a = (Math.PI * 2 * i) / 24 - Math.PI / 2
+    const r = i % 2 ? 9.9 : 11.4
+    pts.push(`${(12 + r * Math.cos(a)).toFixed(2)} ${(12 + r * Math.sin(a)).toFixed(2)}`)
+  }
+  return `M${pts.join('L')}Z`
+}
+const EMBLEM_SHAPES = {
+  circle: 'M12 1a11 11 0 1 1 0 22a11 11 0 1 1 0-22z',
+  square: 'M6.2 1h11.6A5.2 5.2 0 0 1 23 6.2v11.6a5.2 5.2 0 0 1-5.2 5.2H6.2A5.2 5.2 0 0 1 1 17.8V6.2A5.2 5.2 0 0 1 6.2 1z',
+  hexagon: 'M12 .6 21.9 6.3v11.4L12 23.4 2.1 17.7V6.3z',
+  shield: 'M12 .7 21.6 4.5v7c0 5.5-4.1 9.9-9.6 11.8C6.5 21.4 2.4 17 2.4 11.5v-7z',
+  octagon: 'M7.4.8h9.2l6.6 6.6v9.2l-6.6 6.6H7.4L.8 16.6V7.4z',
+  diamond: 'M12 .4 23.6 12 12 23.6.4 12z',
+  seal: sealPath()
+}
+// Where the icon sits in each shape, and how big (in the emblem's 24 units)
+const EMBLEM_ICON = { circle: [12, 12, 0.5], square: [12, 12, 0.52], hexagon: [12, 12, 0.48], shield: [12, 11.4, 0.46], octagon: [12, 12, 0.5], diamond: [12, 12, 0.4], seal: [12, 12, 0.44] }
+
+const shade = (hex, f) => {
+  const n = parseInt(hex.slice(1), 16)
+  const c = [n >> 16, (n >> 8) & 255, n & 255].map((v) => Math.round(f < 0 ? v * (1 + f) : v + (255 - v) * f))
+  return `#${c.map((v) => v.toString(16).padStart(2, '0')).join('')}`
+}
+
+/**
+ * A phase's emblem: its shape, filled with a gradient of its colour, its white icon and, from 40 px, its number in a
+ * pip; ringed for the current phase (« solid »), greyed while the phase is in construction (« dim »).
+ */
 function PhaseBadge({ number, size = 26, solid, dim, title }) {
-  const look = PHASE_LOOK[Number(number)] || PHASE_LOOK[1]
-  return h('span', {
-    className: `uqac-badge ${solid ? 'is-solid' : ''} ${dim ? 'is-dim' : ''}`,
-    style: { '--hue': look.hue, width: size, height: size, borderRadius: Math.round(size / 3.6) },
-    title,
-    'aria-hidden': title ? undefined : true
-  }, h(Icon, { name: look.icon, size: Math.round(size * 0.55) }))
+  const n = Number(number)
+  const look = PHASE_LOOK[n] || PHASE_LOOK[1]
+  const d = EMBLEM_SHAPES[look.shape]
+  const [cx, cy, k] = EMBLEM_ICON[look.shape]
+  const id = `uqac-em-${n}`
+  const pip = size >= 40
+  return h('svg', {
+    className: `uqac-emblem ${solid ? 'is-current' : ''} ${dim ? 'is-dim' : ''}`,
+    width: size, height: size, viewBox: '0 0 24 24', role: title ? 'img' : undefined, 'aria-label': title, 'aria-hidden': title ? undefined : true, focusable: 'false'
+  },
+  h('defs', {},
+    h('linearGradient', { id, x1: 0, y1: 0, x2: 1, y2: 1 },
+      h('stop', { offset: '0', stopColor: shade(look.hue, 0.18) }), h('stop', { offset: '1', stopColor: shade(look.hue, -0.28) })),
+    h('linearGradient', { id: `${id}-gloss`, x1: 0, y1: 0, x2: 0, y2: 1 },
+      h('stop', { offset: '0', stopColor: '#fff', stopOpacity: 0.28 }), h('stop', { offset: '0.55', stopColor: '#fff', stopOpacity: 0 }))),
+  h('path', { d, fill: `url(#${id})` }),
+  h('path', { d, fill: `url(#${id}-gloss)`, stroke: 'rgba(255,255,255,.35)', strokeWidth: 0.6 }),
+  h('g', { transform: `translate(${cx} ${cy}) scale(${k}) translate(-12 -12)`, fill: 'none', stroke: '#fff', strokeWidth: 2.3, strokeLinecap: 'round', strokeLinejoin: 'round' },
+    (ICONS[look.icon] || []).map((q, i) => typeof q === 'string'
+      ? h('path', { key: i, d: q })
+      : q[0] === 'c' ? h('circle', { key: i, cx: q[1], cy: q[2], r: q[3] }) : h('rect', { key: i, x: q[1], y: q[2], width: q[3], height: q[4], rx: q[5] || 0 }))),
+  pip && h('g', {},
+    h('circle', { cx: 19.6, cy: 19.6, r: 4.1, fill: '#fff', stroke: shade(look.hue, -0.28), strokeWidth: 0.8 }),
+    h('text', { x: 19.6, y: 21.7, textAnchor: 'middle', fontSize: 5.6, fontWeight: 800, fill: shade(look.hue, -0.28), fontFamily: 'system-ui, sans-serif' }, String(n))))
+}
+
+/** The top of a phase view: the phase's emblem, its number and name, its state, what it is for, its folder. */
+function PhaseHeader({ phase }) {
+  const look = PHASE_LOOK[Number(phase.number)] || PHASE_LOOK[1]
+  return h('section', { className: 'uqac-card uqac-phase-head', style: { '--hue': look.hue } },
+    h(PhaseBadge, { number: phase.number, size: 52, solid: phase.status === 'current', dim: underConstruction(phase.number) }),
+    h('div', { className: 'flex min-w-0 flex-1 flex-col gap-1' },
+      h('div', { className: 'flex flex-wrap items-center gap-2' },
+        h('span', { className: 'uqac-eyebrow', style: { color: look.hue } }, `Phase ${phase.number} sur 6`),
+        h(Chip, { tone: STATUS_CHIP[phase.status], dot: true }, STATUS_LABEL[phase.status] || phase.status),
+        underConstruction(phase.number) && h(WipBadge, {})),
+      h('h2', { className: 'uqac-phase-title' }, phase.name),
+      h('span', { className: 'uqac-soft uqac-small' }, look.purpose)))
 }
 
 // A project's badge: its initials on a colour chosen from its name, the same everywhere.
@@ -1528,7 +1596,7 @@ function Tiles({ data, scope }) {
   const cost = scope ? '' : totalCost(data.summary)
   const tile = (label, value, note, extra = {}) => h('div', { key: label, className: 'uqac-card uqac-tile', style: { '--hue': extra.hue || TILE_HUE[label] } },
     label === 'Phase'
-      ? h(PhaseBadge, { number: phase.number, size: 28, solid: phase.status === 'current' })
+      ? h(PhaseBadge, { number: phase.number, size: 30, solid: phase.status === 'current' })
       : h('span', { className: 'uqac-badge', style: { '--hue': extra.hue || TILE_HUE[label], width: 28, height: 28 } }, h(Icon, { name: TILE_ICON[label] || 'dot', size: 15 })),
     h('span', { className: 'uqac-tile-label' }, label),
     h('span', { className: `uqac-tile-value ${extra.waiting ? 'is-waiting' : ''}` }, value),
@@ -1570,7 +1638,7 @@ function FlowBox({ number, name, sub, status, onClick, strong, wip, tip }) {
     title: tip || (onClick ? `Ouvrir la phase ${number}` : undefined)
   },
   h('span', { className: 'uqac-flow-row' },
-    h(PhaseBadge, { number, size: 26, solid: strong, dim: wip }),
+    h(PhaseBadge, { number, size: 32, solid: strong, dim: wip }),
     h('span', { className: 'uqac-flow-text' },
       h('span', { className: 'uqac-flow-head' }, h(Icon, { name: t.icon, size: 12, strokeWidth: status === 'done' ? 3 : 2 }), `Phase ${number}`,
         wip && h('span', { className: 'uqac-muted', title: 'En construction' }, h(Icon, { name: 'lock', size: 11 }))),
@@ -1801,6 +1869,7 @@ function Dashboard({ data, scope, onOpenPhase }) {
   const lists = DASHBOARD[scope ? 'phase' : 'project']
   const render = (list) => list.map((S, i) => h(S, { key: i, ...props }))
   return h('div', { className: 'flex flex-col gap-3.5 uqac-fade' },
+    scope && h(PhaseHeader, { phase: scope }),
     scope && h(ConstructionSection, { phase: scope }),
     h(Tiles, { data, scope }),
     render(lists.top),
