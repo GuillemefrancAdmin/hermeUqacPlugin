@@ -18,7 +18,9 @@
  *    component to DASHBOARD.phase.
  * Phases after BUILT_PHASES (4 to 6) are marked « En construction », grey with a lock: in Avancement, in the tab
  * bar and as a banner at the top of their phase view (ConstructionSection).
- * Icons: one inline line-icon set (ICONS, Icon), no emoji. Colours: the theme's (--uqac-done, -current, -attention).
+ * Icons: one inline line-icon set (ICONS, Icon), no emoji. Colours: the states take the theme's (--uqac-done, -current,
+ * -attention); each phase has its own colour and icon (PHASE_LOOK, PhaseBadge), each project a badge of its initials
+ * (Avatar), each file a type badge (FileType), each section and tile a tinted icon badge.
  * A done step with a spoken summary plays it in the page (« Écouter »: GET /workspace/{id}/audio, one at a time;
  * over 20 MB or on request it opens in Windows: POST /workspace/{id}/open, what « audio »).
  * « Nouveau projet » / « Reprendre »: open a chat with the uqac agent (host.newChat) and send /uqac newProject or
@@ -192,6 +194,7 @@ const CSS = `
 .uqac-grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))}
 .uqac-pcard{display:flex;flex-direction:column;gap:10px;padding:14px;cursor:pointer;text-align:left;transition:border-color .12s ease-out}
 .uqac-pcard:hover{border-color:var(--uqac-line-strong)}
+.uqac-pcard{border-top:3px solid var(--hue,var(--uqac-line))}
 .uqac-pcard.is-waiting{border-left:3px solid var(--uqac-attention)}
 .uqac-focus:focus-visible,.uqac-pcard:focus-visible,.uqac-step:focus-visible,.uqac-link:focus-visible{outline:2px solid var(--uqac-current);outline-offset:2px}
 .uqac-pname{font-size:15px;font-weight:600;line-height:1.25;margin:0;word-break:break-word;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
@@ -228,9 +231,9 @@ const CSS = `
 .uqac-small{font-size:11px}
 .uqac-strong{font-weight:600}
 .uqac-chip{display:inline-flex;align-items:center;gap:5px;font-size:11px;line-height:1;padding:3px 7px;border-radius:var(--portal-radius-chip,999px);border:1px solid var(--uqac-line);white-space:nowrap;color:var(--ui-text-secondary)}
-.uqac-chip.is-waiting{color:var(--uqac-attention);border-color:color-mix(in srgb,var(--uqac-attention) 45%,transparent)}
-.uqac-chip.is-done{color:var(--uqac-done);border-color:color-mix(in srgb,var(--uqac-done) 45%,transparent)}
-.uqac-chip.is-current{color:var(--uqac-current);border-color:color-mix(in srgb,var(--uqac-current) 45%,transparent)}
+.uqac-chip.is-waiting{color:var(--uqac-attention);border-color:color-mix(in srgb,var(--uqac-attention) 45%,transparent);background:color-mix(in srgb,var(--uqac-attention) 10%,transparent)}
+.uqac-chip.is-done{color:var(--uqac-done);border-color:color-mix(in srgb,var(--uqac-done) 45%,transparent);background:color-mix(in srgb,var(--uqac-done) 10%,transparent)}
+.uqac-chip.is-current{color:var(--uqac-current);border-color:color-mix(in srgb,var(--uqac-current) 45%,transparent);background:color-mix(in srgb,var(--uqac-current) 10%,transparent)}
 .uqac-dot{width:7px;height:7px;border-radius:50%;display:inline-block;background:currentColor;flex-shrink:0}
 .uqac-bar{height:5px;border-radius:999px;background:var(--uqac-line);overflow:hidden;width:100%}
 .uqac-bar>span{display:block;height:100%;border-radius:999px;background:var(--uqac-current)}
@@ -298,7 +301,8 @@ const CSS = `
 /* Project navigation: dashboard, installation, the six phases, as one tab bar */
 .uqac-nav{display:flex;align-items:center;gap:2px;overflow-x:auto;margin:0 24px 14px;border-bottom:1px solid var(--uqac-line)}
 .uqac-nav .uqac-step{border-radius:6px 6px 0 0;padding:8px 10px;border-bottom:2px solid transparent;margin-bottom:-1px}
-.uqac-nav .uqac-step.is-selected{background:none;border-bottom-color:var(--uqac-current);color:var(--ui-text-primary)}
+.uqac-nav .uqac-step.is-selected{background:none;border-bottom-color:var(--tab,var(--uqac-current));color:var(--ui-text-primary)}
+.uqac-nav .uqac-step .uqac-badge{margin-right:-2px}
 .uqac-nav-sep{width:1px;height:18px;background:var(--uqac-line);margin:0 6px;flex-shrink:0}
 /* « À faire maintenant »: the first thing on the page */
 .uqac-hero{--hero:var(--uqac-current);display:flex;flex-wrap:wrap;align-items:center;gap:14px;padding:14px 16px;border-left:3px solid var(--hero);background:linear-gradient(90deg,color-mix(in srgb,var(--hero) 8%,transparent),transparent 70%)}
@@ -362,6 +366,17 @@ const CSS = `
 .uqac-ptable tbody tr:focus-visible{outline:2px solid var(--uqac-current);outline-offset:-2px}
 .uqac-ptable tbody tr.is-waiting td:first-child{box-shadow:inset 3px 0 0 var(--uqac-attention)}
 .uqac-cell-name{font-weight:600;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* Colour badges: each phase its hue and icon, each project its initials, each file its type */
+.uqac-badge{--hue:var(--uqac-current);display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;border-radius:7px;color:var(--hue);background:color-mix(in srgb,var(--hue) 15%,transparent);border:1px solid color-mix(in srgb,var(--hue) 30%,transparent)}
+.uqac-badge.is-solid{color:#fff;background:linear-gradient(135deg,var(--hue),color-mix(in srgb,var(--hue) 68%,#000));border-color:transparent;box-shadow:0 1px 2px rgba(0,0,0,.18)}
+.uqac-badge.is-dim{filter:saturate(.35);opacity:.75}
+.uqac-avatar{--hue:#6366f1;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;border-radius:10px;color:#fff;font-weight:700;letter-spacing:.02em;background:linear-gradient(135deg,var(--hue),color-mix(in srgb,var(--hue) 62%,#000));box-shadow:inset 0 0 0 1px rgba(255,255,255,.14),0 1px 2px rgba(0,0,0,.2);user-select:none}
+.uqac-ftype{--hue:#64748b;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;min-width:28px;height:15px;padding:0 4px;border-radius:3px;font-size:8.5px;font-weight:700;letter-spacing:.04em;line-height:1;color:#fff;background:var(--hue)}
+.uqac-tile{position:relative}
+.uqac-tile>.uqac-badge{position:absolute;top:10px;right:10px}
+.uqac-tile::before{content:'';position:absolute;left:0;top:10px;bottom:10px;width:3px;border-radius:0 3px 3px 0;background:var(--hue,transparent)}
+.uqac-flow-row{display:flex;align-items:flex-start;gap:8px;width:100%}
+.uqac-flow-text{display:flex;flex-direction:column;gap:3px;min-width:0}
 /* Motion: tabs fade in, controls ease */
 .uqac-fade{animation:uqac-fade .18s ease-out}
 @keyframes uqac-fade{from{opacity:0;transform:translateY(3px)}}
@@ -595,6 +610,11 @@ const ICONS = {
   download: ['M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4', 'M7 10l5 5 5-5', 'M12 15V3'],
   flag: ['M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z', 'M4 22v-7'],
   package: ['M16.5 9.4 7.55 4.24', 'M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z', 'M3.27 6.96 12 12.01l8.73-5.05', 'M12 22.08V12'],
+  bulb: ['M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5', 'M9 18h6', 'M10 22h4'],
+  compass: [['c', 12, 12, 10], 'm16.24 7.76-2.12 6.36-6.36 2.12 2.12-6.36 6.36-2.12z'],
+  briefcase: [['r', 2, 7, 20, 14, 2], 'M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16'],
+  rocket: ['M4.5 16.5c-1.5 1.26-2 5-2 5s3.74-.5 5-2c.71-.84.7-2.13-.09-2.91a2.18 2.18 0 0 0-2.91-.09z', 'm12 15-3-3a22 22 0 0 1 2-3.95A12.88 12.88 0 0 1 22 2c0 2.72-.78 7.5-6 11a22.35 22.35 0 0 1-4 2z', 'M9 12H4s.55-3.03 2-4c1.62-1.08 5 0 5 0', 'M12 15v5s3.03-.55 4-2c1.08-1.62 0-5 0-5'],
+  award: [['c', 12, 8, 6], 'M15.477 12.89 17 22l-5-3-5 3 1.523-9.11'],
   inbox: ['M22 12h-6l-2 3h-4l-2-3H2', 'M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z']
 }
 
@@ -609,6 +629,61 @@ function Icon({ name, size = 14, className = '', strokeWidth = 2 }) {
     : p[0] === 'c'
       ? h('circle', { key: i, cx: p[1], cy: p[2], r: p[3] })
       : h('rect', { key: i, x: p[1], y: p[2], width: p[3], height: p[4], rx: p[5] || 0 })))
+}
+
+// Each phase's own colour and icon (its identity; the state keeps the theme's colours), phase 0 being the installation.
+const PHASE_LOOK = {
+  0: { hue: '#64748b', icon: 'package' },
+  1: { hue: '#6366f1', icon: 'bulb' },
+  2: { hue: '#0d9488', icon: 'compass' },
+  3: { hue: '#9333ea', icon: 'briefcase' },
+  4: { hue: '#d97706', icon: 'calendar' },
+  5: { hue: '#0284c7', icon: 'rocket' },
+  6: { hue: '#e11d48', icon: 'award' }
+}
+const phaseHue = (n) => (PHASE_LOOK[Number(n)] || PHASE_LOOK[1]).hue
+
+/** A phase's badge: its icon on its colour (solid for the current phase); dimmed while it is in construction. */
+function PhaseBadge({ number, size = 26, solid, dim, title }) {
+  const look = PHASE_LOOK[Number(number)] || PHASE_LOOK[1]
+  return h('span', {
+    className: `uqac-badge ${solid ? 'is-solid' : ''} ${dim ? 'is-dim' : ''}`,
+    style: { '--hue': look.hue, width: size, height: size, borderRadius: Math.round(size / 3.6) },
+    title,
+    'aria-hidden': title ? undefined : true
+  }, h(Icon, { name: look.icon, size: Math.round(size * 0.55) }))
+}
+
+// A project's badge: its initials on a colour chosen from its name, the same everywhere.
+const AVATAR_HUES = ['#4f46e5', '#0d9488', '#9333ea', '#0284c7', '#db2777', '#ca8a04', '#059669', '#dc2626', '#7c3aed', '#2563eb']
+function Avatar({ name, size = 32 }) {
+  const text = String(name || '?')
+  let hash = 0
+  for (const ch of text) hash = (hash * 31 + ch.codePointAt(0)) >>> 0
+  const words = text.replace(/[_\-.]+/g, ' ').trim().split(/\s+/).filter(Boolean)
+  const initials = (words.length > 1 ? words[0][0] + words[1][0] : text.slice(0, 2)).toUpperCase()
+  return h('span', {
+    className: 'uqac-avatar',
+    'aria-hidden': true,
+    style: { '--hue': AVATAR_HUES[hash % AVATAR_HUES.length], width: size, height: size, fontSize: Math.round(size * 0.38), borderRadius: Math.round(size / 3.2) }
+  }, initials)
+}
+
+// A file's type, as file managers show it: DOCX blue, PDF red, XLSX green…
+const FILE_TYPES = {
+  docx: '#2563eb', doc: '#2563eb', pdf: '#dc2626', xlsx: '#16a34a', xls: '#16a34a', csv: '#16a34a', pptx: '#ea580c', ppt: '#ea580c',
+  md: '#475569', txt: '#64748b', mp3: '#9333ea', wav: '#9333ea', png: '#0891b2', jpg: '#0891b2', jpeg: '#0891b2', zip: '#a16207', json: '#4d7c0f'
+}
+function FileType({ name }) {
+  const ext = (String(name || '').match(/\.([a-z0-9]{1,5})$/i) || [])[1]?.toLowerCase() || ''
+  if (!ext) return null
+  return h('span', { className: 'uqac-ftype', style: { '--hue': FILE_TYPES[ext] || '#64748b' }, 'aria-hidden': true }, ext.toUpperCase())
+}
+
+// Each section's colour, from its icon
+const SECTION_HUE = {
+  activity: '#3b82f6', book: '#0d9488', alert: '#d97706', 'file-text': '#4f46e5', clock: '#0284c7', headphones: '#9333ea',
+  chart: '#059669', user: '#64748b', history: '#64748b', rotate: '#e11d48', flag: '#7c3aed'
 }
 
 /** An icon and its text side by side. */
@@ -626,7 +701,7 @@ function Empty({ icon = 'inbox', children, action }) {
 function Section({ title, icon, aside, className = '', children, fold }) {
   const [open, setOpenState] = useState(() => (fold ? readStore('localStorage', `uqac-fold-${fold}`, false) : true))
   const setOpen = (v) => { setOpenState(v); writeStore('localStorage', `uqac-fold-${fold}`, v) }
-  const heading = [icon && h(Icon, { key: 'i', name: icon }), title]
+  const heading = [icon && h('span', { key: 'i', className: 'uqac-badge', style: { '--hue': SECTION_HUE[icon] || 'var(--uqac-current)', width: 22, height: 22, borderRadius: 6 } }, h(Icon, { name: icon, size: 12 })), title]
   return h('section', { className: `uqac-card uqac-section ${className}` },
     h('div', { className: 'uqac-section-head' },
       h('h3', { className: 'uqac-section-title' },
@@ -678,6 +753,7 @@ function ProjectNav({ phases, selected, onSelect }) {
   const tab = (key, value, className, title, children) => h('button', {
     key,
     type: 'button',
+    style: /^\d$/.test(value) ? { '--tab': phaseHue(value) } : undefined,
     className: `uqac-step uqac-focus ${className} ${selected === value ? 'is-selected' : ''}`,
     'aria-current': selected === value ? 'page' : undefined,
     title,
@@ -974,7 +1050,7 @@ function StepFiles({ phase, project, card }) {
     className: 'uqac-file uqac-focus',
     title: `${kind} · ${f.path}`,
     onClick: () => openDocument(project, f)
-  }, h(Icon, { name: f.folder ? 'folder' : icon, size: 12 }), h('span', {}, f.name)))
+  }, f.folder ? h(Icon, { name: 'folder', size: 12 }) : h(FileType, { name: f.name }) || h(Icon, { name: icon, size: 12 }), h('span', {}, f.name)))
   return h('div', { className: 'uqac-files' },
     chips('Document', inputs, 'file'),
     chips('Questions et réponses', questions, 'message'),
@@ -1440,6 +1516,7 @@ function totalCost(summary) {
   return found ? found[1] : ''
 }
 
+const TILE_HUE = { 'Étapes': '#3b82f6', 'En attente de vous': '#d97706', Livrable: '#4f46e5', 'Dernier livrable': '#4f46e5', SourceBook: '#0d9488', 'Coût total': '#059669' }
 const TILE_ICON = { Phase: 'flag', 'Étapes': 'list', 'En attente de vous': 'alert', Livrable: 'file-text', 'Dernier livrable': 'file-text', SourceBook: 'book', 'Coût total': 'chart' }
 
 function Tiles({ data, scope }) {
@@ -1449,21 +1526,24 @@ function Tiles({ data, scope }) {
   for (const p of scope ? [scope] : data.phases) for (const card of p.cards || []) if (card.status === 'blocked') waiting.push(card)
   const doc = scope ? (data.summary?.deliverables || []).find((d) => d.phase === scope.number) : latestDeliverable(data.summary)
   const cost = scope ? '' : totalCost(data.summary)
-  const tile = (label, value, note, extra = {}) => h('div', { key: label, className: 'uqac-card uqac-tile' },
-    h('span', { className: 'uqac-tile-label' }, h(Icon, { name: TILE_ICON[label] || 'dot', size: 12 }), label),
+  const tile = (label, value, note, extra = {}) => h('div', { key: label, className: 'uqac-card uqac-tile', style: { '--hue': extra.hue || TILE_HUE[label] } },
+    label === 'Phase'
+      ? h(PhaseBadge, { number: phase.number, size: 28, solid: phase.status === 'current' })
+      : h('span', { className: 'uqac-badge', style: { '--hue': extra.hue || TILE_HUE[label], width: 28, height: 28 } }, h(Icon, { name: TILE_ICON[label] || 'dot', size: 15 })),
+    h('span', { className: 'uqac-tile-label' }, label),
     h('span', { className: `uqac-tile-value ${extra.waiting ? 'is-waiting' : ''}` }, value),
     extra.bar, note && h('span', { className: 'uqac-tile-note', title: note }, note))
   if (scope) {
     const nb = scope.notebook
     return h('div', { className: 'uqac-tiles' },
-      tile('Phase', `${scope.number} / ${data.phases.length}`, `${scope.name} · ${STATUS_LABEL[scope.status] || scope.status}`),
+      tile('Phase', `${scope.number} / ${data.phases.length}`, `${scope.name} · ${STATUS_LABEL[scope.status] || scope.status}`, { hue: phaseHue(scope.number) }),
       tile('Étapes', `${c.done} / ${c.total}`, 'de cette phase', { bar: h(Bar, { done: c.done, total: c.total, finished: scope.status === 'done' }) }),
       tile('En attente de vous', String(waiting.length), waiting.length ? waiting.map((w) => w.title).join(' · ') : 'Rien ne vous attend', { waiting: waiting.length > 0 }),
       tile('Livrable', doc ? `${doc.version}` : '—', doc ? `${doc.label}${doc.statut ? ` · ${doc.statut}` : ''}` : 'Aucun livrable rédigé'),
       tile('SourceBook', nb?.sources != null ? String(nb.sources) : '—', nb ? 'sources dans le notebook de la phase' : 'Pas encore de notebook'))
   }
   return h('div', { className: 'uqac-tiles' },
-    tile('Phase', `${data.current} / ${data.phases.length}`, phase.name),
+    tile('Phase', `${data.current} / ${data.phases.length}`, phase.name, { hue: phaseHue(phase.number) }),
     tile('Étapes', `${c.done} / ${c.total}`, `de la phase ${phase.number}`, { bar: h(Bar, { done: c.done, total: c.total }) }),
     tile('En attente de vous', String(waiting.length), waiting.length ? waiting.map((w) => w.title).join(' · ') : 'Rien ne vous attend', { waiting: waiting.length > 0 }),
     tile('Dernier livrable', doc ? `${doc.version}` : '—', doc ? `${doc.label}${doc.statut ? ` · ${doc.statut}` : ''}` : 'Aucun livrable rédigé'),
@@ -1489,10 +1569,13 @@ function FlowBox({ number, name, sub, status, onClick, strong, wip, tip }) {
     onClick,
     title: tip || (onClick ? `Ouvrir la phase ${number}` : undefined)
   },
-  h('span', { className: 'uqac-flow-head' }, h(Icon, { name: t.icon, size: 12, strokeWidth: status === 'done' ? 3 : 2 }), `Phase ${number}`,
-    wip && h('span', { className: 'uqac-muted', title: 'En construction' }, h(Icon, { name: 'lock', size: 11 }))),
-  h('span', {}, name),
-  sub && h('span', { className: 'uqac-flow-sub' }, sub))
+  h('span', { className: 'uqac-flow-row' },
+    h(PhaseBadge, { number, size: 26, solid: strong, dim: wip }),
+    h('span', { className: 'uqac-flow-text' },
+      h('span', { className: 'uqac-flow-head' }, h(Icon, { name: t.icon, size: 12, strokeWidth: status === 'done' ? 3 : 2 }), `Phase ${number}`,
+        wip && h('span', { className: 'uqac-muted', title: 'En construction' }, h(Icon, { name: 'lock', size: 11 }))),
+      h('span', {}, name),
+      sub && h('span', { className: 'uqac-flow-sub' }, sub))))
 }
 
 function PhasesPanel({ data, onOpenPhase }) {
@@ -1603,6 +1686,7 @@ function DeliverablesSection({ data, scope }) {
       list.map((d) => h('div', { key: d.kind, className: 'uqac-row', style: { alignItems: 'center' } },
         h('div', { className: 'uqac-grow flex flex-col gap-1' },
           h('div', { className: 'flex flex-wrap items-center gap-1.5' },
+            h(FileType, { name: d.file || 'x.docx' }),
             h('span', { className: 'uqac-strong' }, d.label),
             h(Chip, {}, d.version),
             d.statut && h(Chip, {}, d.statut),
@@ -2012,6 +2096,7 @@ function ProjectView({ project, tab, setTab, onBack, onDeleted, menuOpen, setMen
         h('button', { type: 'button', className: 'uqac-link uqac-focus uqac-back', style: { textAlign: 'left' }, onClick: onBack, title: 'Revenir aux projets (Échap)' },
           h(Icon, { name: 'arrow-left', size: 13 }), 'Projets'),
         h('div', { className: 'flex flex-wrap items-center gap-2' },
+          h(Avatar, { name: proj.name || project.slug, size: 34 }),
           h('h1', { className: 'uqac-h1', title: proj.name || project.slug }, proj.name || project.slug),
           status,
           h(Chip, { tone: '' }, `Phase ${current} · ${PHASE_NAMES[current - 1] || ''}`)),
@@ -2060,6 +2145,7 @@ function ProjectCard({ project: p, onOpen }) {
   const steps = p.steps_total ? `${p.steps_done || 0} / ${p.steps_total} étapes` : ''
   return h('div', {
     className: `uqac-card uqac-pcard ${p.waiting ? 'is-waiting' : ''}`,
+    style: { '--hue': phaseHue(p.phase || 1) },
     role: 'button',
     tabIndex: 0,
     'aria-label': `Ouvrir le projet ${p.name || p.slug}`,
@@ -2067,10 +2153,10 @@ function ProjectCard({ project: p, onOpen }) {
     onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen() } }
   },
   h('div', { className: 'uqac-row-between', style: { alignItems: 'flex-start' } },
-    h('h2', { className: 'uqac-pname' }, p.name || p.slug),
+    h('div', { className: 'flex min-w-0 items-center gap-2.5' }, h(Avatar, { name: p.name || p.slug, size: 34 }), h('h2', { className: 'uqac-pname' }, p.name || p.slug)),
     p.waiting && h(Chip, { tone: 'is-waiting', dot: true, title: p.waiting_step || '' }, 'En attente de vous')),
   h('div', { className: 'flex flex-col gap-1.5' },
-    h('span', { className: 'uqac-soft uqac-small' }, p.done ? 'Projet terminé' : `Phase ${p.phase || 1} · ${p.phase_name || PHASE_NAMES[(p.phase || 1) - 1]}`),
+    h('span', { className: 'uqac-soft uqac-small uqac-inl' }, h(PhaseBadge, { number: p.phase || 1, size: 18 }), p.done ? 'Projet terminé' : `Phase ${p.phase || 1} · ${p.phase_name || PHASE_NAMES[(p.phase || 1) - 1]}`),
     h(MiniStepper, { current: p.phase || 1, done: p.done })),
   steps && h('div', { className: 'flex flex-col gap-1' },
     h('div', { className: 'uqac-row-between uqac-small' }, h('span', { className: 'uqac-soft' }, steps),
@@ -2112,10 +2198,10 @@ function ProjectTable({ projects, onOpen, sort, setSort }) {
         onClick: () => onOpen(p),
         onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(p) } }
       },
-      h('td', {}, h('div', { className: 'uqac-cell-name', title: p.name || p.slug }, p.name || p.slug)),
+      h('td', {}, h('div', { className: 'uqac-inl', style: { gap: 10 } }, h(Avatar, { name: p.name || p.slug, size: 28 }), h('div', { className: 'uqac-cell-name', title: p.name || p.slug }, p.name || p.slug))),
       h('td', { style: { minWidth: 150 } },
         h('div', { className: 'flex flex-col gap-1' },
-          h('span', { className: 'uqac-soft', style: { whiteSpace: 'nowrap' } }, p.done ? 'Projet terminé' : `${p.phase || 1} · ${p.phase_name || PHASE_NAMES[(p.phase || 1) - 1]}`),
+          h('span', { className: 'uqac-soft uqac-inl', style: { whiteSpace: 'nowrap' } }, h(PhaseBadge, { number: p.phase || 1, size: 18 }), p.done ? 'Projet terminé' : `${p.phase || 1} · ${p.phase_name || PHASE_NAMES[(p.phase || 1) - 1]}`),
           h(MiniStepper, { current: p.phase || 1, done: p.done }))),
       h('td', { style: { minWidth: 120 } },
         p.steps_total
