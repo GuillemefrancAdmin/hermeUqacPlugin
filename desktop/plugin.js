@@ -598,21 +598,40 @@ function StatusSection({ phase, project }) {
     h(StepFlow, { phase, project }))
 }
 
-// The phase's own SourceBook notebook (its documents, questions and answers, deliverable and web references) and
-// its web references file (shown in Hermes when clicked).
+// Open Hermes's SourceBook page on one notebook. SourceBook opens the notebook it last saved in its plugin storage
+// (« activeNotebook::<connection>::<profile> », desktop-src/SourceBookWorkspace.jsx), so the page saves the id there
+// first; a notebook SourceBook does not list in this profile falls back to its own choice.
+function openNotebook(nbId) {
+  if (nbId) {
+    const profile = host.state?.profile?.get?.() || 'default'
+    const connection = host.state?.connectionId?.get?.() || 'local'
+    try {
+      window.localStorage.setItem(`hermes.plugin.sourcebook.activeNotebook::${connection}::${profile}`, JSON.stringify(nbId))
+    } catch { /* storage unavailable: SourceBook opens on its own choice */ }
+  }
+  host.navigate?.('/sourcebook')
+}
+
+function NotebookLink({ nb, children }) {
+  return h('button', {
+    type: 'button',
+    className: 'uqac-link uqac-focus',
+    title: `Ouvrir le notebook « ${nb.title || nb.id} » dans SourceBook`,
+    style: { textAlign: 'left' },
+    onClick: () => openNotebook(nb.id)
+  }, children || `\u{1F4DA} ${nb.title || nb.id}${nb.sources != null ? ` · ${plural(nb.sources, 'source')}` : ''}`)
+}
+
+// The phase's own SourceBook notebook (its documents, questions and answers, deliverable and web references): a click
+// opens it in SourceBook; and its web references file (shown in Hermes when clicked).
 function PhaseSourceBook({ phase, project }) {
   const nb = phase.notebook
   const refs = phase.web_refs
-  if (!nb && !refs) return null
+  const later = Number(phase.number) === 1 ? 'créé quand la première étape est acceptée' : 'créé au départ de la phase'
   return h('div', { className: 'flex flex-wrap items-center gap-x-4 gap-y-1 uqac-small' },
-    nb && h('span', { className: 'flex items-center gap-1.5' },
+    h('span', { className: 'flex items-center gap-1.5' },
       h('span', { className: 'uqac-muted' }, 'SourceBook de la phase :'),
-      h('button', {
-        type: 'button',
-        className: 'uqac-link uqac-focus',
-        title: `Ouvrir la page SourceBook de Hermes ; le notebook est « ${nb.title || nb.id} ».`,
-        onClick: () => host.navigate?.('/sourcebook')
-      }, `${nb.title || nb.id}${nb.sources != null ? ` · ${plural(nb.sources, 'source')}` : ''}`)),
+      nb ? h(NotebookLink, { nb }) : h('span', { className: 'uqac-soft' }, `pas encore de notebook (${later})`)),
     refs && h('span', { className: 'flex items-center gap-1.5' },
       h('span', { className: 'uqac-muted' }, 'Références web :'),
       h('button', {
@@ -1386,10 +1405,13 @@ function SourceBookSection({ data }) {
       h(Field, {
         label: 'Projet',
         value: s.notebook
-          ? `${s.notebook.title || s.notebook.id}${s.notebook.sources != null ? ` · ${plural(s.notebook.sources, 'source')}` : ''}`
+          ? h(NotebookLink, { nb: s.notebook })
           : data.current >= 2 ? 'pas encore constitué (première étape de la phase 2)' : 'constitué au début de la phase 2'
       }),
-      list.map((n) => h(Field, { key: n.id, label: n.solution, value: `${n.id}${n.sources != null ? ` · ${plural(n.sources, 'source')}` : ''}` }))))
+      list.map((n) => h(Field, { key: n.id, label: n.solution, value: h(NotebookLink, { nb: { id: n.id, title: n.solution, sources: n.sources } }) })),
+      (data.phases || []).filter((p) => p.notebook).map((p) => h(Field, {
+        key: `phase-${p.number}`, label: `Phase ${p.number}`, value: h(NotebookLink, { nb: p.notebook })
+      }))))
 }
 
 function HistorySection({ data }) {
