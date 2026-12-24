@@ -51,7 +51,7 @@ Le nom du tableau courant est la ligne « Tableau kanban » de l'`AGENTS.md` du 
      qui a été décidé et pourquoi, les fichiers écrits ou modifiés, la suite ; quelques paragraphes courts ou une
      liste) et `audio` (le même résumé **à voix haute**, voir plus bas). L'outil écrit
      `<phase>/audio/<NN>-<clé>-resume.md` et enregistre `<phase>/audio/<NN>-<clé>.mp3` (avec sa transcription `.txt`).
-     Montre le résumé écrit en entier dans la conversation et dis que l'audio s'écoute sous l'étape, dans « Statut
+     Montre le résumé écrit en entier dans la conversation et dis que l'audio s'écoute sous l'étape, dans « Avancement
      de la phase » de la page UQAC Projets.
   2. `clarify` « Étape <n> : le résumé écrit et le résumé audio sont-ils justes ? », choix exactement
      [« Le résumé écrit et le résumé audio sont justes », « Corriger le résumé », « Revenir sur cette étape »,
@@ -78,7 +78,7 @@ Le nom du tableau courant est la ligne « Tableau kanban » de l'`AGENTS.md` du 
     minute) : ce qui a été examiné, ce qui a été décidé et pourquoi, les fichiers écrits ou modifiés, la suite. Des
     phrases simples, sans liste, markdown, chemin de fichier ni sigle difficile à prononcer ; l'outil annonce déjà le
     projet, la phase et l'étape. Il l'enregistre dans `<phase>/audio/<NN>-<clé>.mp3` (avec sa transcription `.txt`),
-    que l'usager écoute sous l'étape, dans « Statut de la phase » de la page UQAC Projets.
+    que l'usager écoute sous l'étape, dans « Avancement de la phase » de la page UQAC Projets.
   - `card_audio` (`card`, `audio`) : refaire le résumé audio d'une étape déjà finie, ou créer celui qui manque. Quand
     la reprise liste des « Étapes terminées sans résumé audio », fais-les à partir de leur résultat et des fichiers de
     la phase, sans demander. Si l'outil répond ⚠ (pas de voix disponible), dis-le en une ligne et continue.

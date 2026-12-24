@@ -99,7 +99,7 @@ Each phase of the stepper SHALL open a view with the phase's status (done, curre
 - **THEN** the view shows « En cours » and the cards of its board; phases 2 to 6 show as to come in the stepper, each saying how many steps it will get
 
 ### Requirement: Steps of the phase in its status
-The phase status SHALL show every step of the phase in process order, chained like the phases in « Avancement », each box with its number, its name and its state (Terminée, Étape courante, En cours, En revue, En attente de vous or À venir) in the dashboard's colours. A phase without a board SHALL show its planned steps as to come. A board not yet moved to agents/phases.yaml's steps SHALL show its old cards merged into the step that replaces them (uqac_kanban.MERGED_CARDS), done when all of them are done. Under each step the page SHALL list the documents the step works from that exist in the project (« inputs » of its card in agents/phases.yaml, globs from the phase folder), its questions-and-answers files (« questions » of its card, and the step-transition log once it holds the step's answer), and the step's written summary (`audio/<NN>-<key>-resume.md`), each opening when clicked, and, from the moment the agent records it (`step_summary`, before the user approves the step), its audio file with « ▶ Écouter ». A document SHALL open only from inside the project, and a program SHALL never be started: it is shown selected in Explorer.
+The phase view's « Avancement de la phase » card SHALL show every step of the phase in process order, chained like the phases in « Avancement », each box with its number, its name and its state (Terminée, Étape courante, En cours, En revue, En attente de vous or À venir) in the dashboard's colours. A phase without a board SHALL show its planned steps as to come. A board not yet moved to agents/phases.yaml's steps SHALL show its old cards merged into the step that replaces them (uqac_kanban.MERGED_CARDS), done when all of them are done. Under each step the page SHALL list the documents the step works from that exist in the project (« inputs » of its card in agents/phases.yaml, globs from the phase folder), its questions-and-answers files (« questions » of its card, and the step-transition log once it holds the step's answer), and the step's written summary (`audio/<NN>-<key>-resume.md`), each opening when clicked, and, from the moment the agent records it (`step_summary`, before the user approves the step), its audio file with « ▶ Écouter ». A document SHALL open only from inside the project, and a program SHALL never be started: it is shown selected in Explorer.
 
 #### Scenario: Finished phase 1
 - **WHEN** the user opens phase 1 after all its steps are done
@@ -114,7 +114,7 @@ The phase status SHALL show every step of the phase in process order, chained li
 - **THEN** the first step shows as « 1 · Initialisation du projet », done, with the documents, questions file and audio of the merged step, and the steps after it numbered from 2
 
 ### Requirement: The phase's SourceBook in its own card
-Each phase view SHALL have its own « SourceBook de la phase » card, right after the phase status, showing the phase's own SourceBook notebook (title, with the number of sources beside the card's title) as a link and an « Ouvrir dans SourceBook » button: a click SHALL open Hermes's SourceBook page on that notebook (the page saves its id as SourceBook's active notebook, then navigates to /sourcebook). A phase without a notebook yet SHALL say when it will be created (phase 1: when its first step is accepted; the others: when the phase starts). The web references file SHALL show with its number of pages, a click showing it rendered in Hermes. The dashboard's « SourceBook » card SHALL list the project's notebook, each solution's and each phase's, each opening its notebook in SourceBook when clicked.
+Each phase view SHALL have its own « SourceBook de la phase » card, right after « Avancement de la phase », showing the phase's own SourceBook notebook (title, with the number of sources beside the card's title) as a link and an « Ouvrir dans SourceBook » button: a click SHALL open Hermes's SourceBook page on that notebook (the page saves its id as SourceBook's active notebook, then navigates to /sourcebook). A phase without a notebook yet SHALL say when it will be created (phase 1: when its first step is accepted; the others: when the phase starts). The web references file SHALL show with its number of pages, a click showing it rendered in Hermes. The project dashboard SHALL have its own « SourceBook du projet » card, right after « Avancement »: the project's notebook (with its number of sources), what it holds, each solution's and each phase's notebook, each opening its notebook in SourceBook when clicked, and an « Ouvrir dans SourceBook » button for the project's notebook; before phase 2 it SHALL say when the project's notebook is made.
 
 #### Scenario: Phase 2 with web references
 - **WHEN** the user opens phase 2 after the agent recorded three web pages
@@ -128,6 +128,10 @@ Each phase view SHALL have its own « SourceBook de la phase » card, right afte
 - **WHEN** the user opens phase 1 of a project whose first step is not accepted yet
 - **THEN** the « SourceBook de la phase » card says « pas encore de notebook (créé quand la première étape est acceptée) »
 
+
+#### Scenario: The project's SourceBook card
+- **WHEN** the user opens the dashboard of a project in phase 3
+- **THEN** « SourceBook du projet » follows « Avancement », with the project's notebook and its sources, each solution's and phases 1 to 3's notebooks, and « Ouvrir dans SourceBook »
 ### Requirement: Markdown documents shown in Hermes
 A Markdown document of the project (.md, .markdown or .txt) opened from the page SHALL be shown in a window of the page, rendered as HTML with Hermes's Markdown renderer (headings, lists, tables), with its name, its path, when it changed, « Ouvrir dans Windows » and « Fermer ». The page SHALL read it through the backend (GET /workspace/{id}/document) and only inside the project; a file over 2 MB SHALL say to open it in Windows. Any other file SHALL keep opening on this computer.
 
@@ -210,3 +214,15 @@ The cards of a phase board SHALL work as on Hermes's Kanban page. A click (or En
 #### Scenario: Commenting a step
 - **WHEN** the user opens a card, types a comment and presses Ctrl+Entrée
 - **THEN** the comment shows in the card's window, author « desktop », and the agent reads it when the project is resumed
+
+### Requirement: One dashboard for the project and its phases
+The project's dashboard and each phase's view SHALL be built from the same sections, in the same grid, the phase view showing them scoped to its phase:
+- the tiles: the phase, its steps, what waits for the user, its deliverable, and the phase notebook's sources (the project: the current phase, its steps, everything waiting, the latest deliverable, the total cost);
+- « Avancement »: the six phases for the project, « Avancement de la phase » (its steps) for a phase;
+- the SourceBook card: « SourceBook du projet » or « SourceBook de la phase »;
+- « En attente de vous », « Activité récente », the deliverables (« Livrable de la phase »), the key figures (shown in the phase whose dossier they come from) and « Historique », each filtered to the phase.
+The phase view SHALL leave out « Résumés audio » (each step plays its own) and « Le projet », and SHALL add below the grid its own cards: the resume note, the kanban board and « Recommencer cette phase à zéro ». A phase still in construction SHALL show its banner first.
+
+#### Scenario: Phase 2 of a project in phase 3
+- **WHEN** the user opens phase 2
+- **THEN** its tiles, « Avancement de la phase », « SourceBook de la phase », activity, « Livrable de la phase » (the dossier d'opportunité) and history are those of phase 2 only, laid out like the dashboard, followed by its kanban board

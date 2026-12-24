@@ -1078,14 +1078,14 @@ def _row_in(rows: list[tuple[str, list[str]]], heading: str, label: str, index: 
     return _row_value([(h, c) for h, c in rows if h.startswith(heading)], label, index)
 
 
-def _history(rows: list[tuple[str, list[str]]], document: str, columns: tuple[int, int, int, int]) -> list[dict]:
-    """The rows of the document's history table (version, actor, action, date), header left out."""
+def _history(rows: list[tuple[str, list[str]]], document: str, columns: tuple[int, int, int, int], phase: int) -> list[dict]:
+    """The rows of the document's history table (version, actor, action, date), header left out, with its phase."""
     out = []
     table = [cells for heading, cells in rows if heading.startswith("Historique")]
     for cells in table[1:]:
         if len(cells) >= 4:
             v, a, t, d = (cells[i] for i in columns)
-            out.append({"document": document, "version": v, "actor": a, "action": t, "date": d})
+            out.append({"document": document, "version": v, "actor": a, "action": t, "date": d, "phase": phase})
     return out
 
 
@@ -1170,7 +1170,7 @@ def _summary(root: Path, fiche: Path | None, dossier: Path | None, affaires: Pat
                     "mandataire": _row_value(rows, "Personne mandataire"), "initiateur": _row_value(rows, "Personne initiatrice")}
         deliverables.append(_deliverable(fiche, 1, "Fiche d'initiative", "fiche", doc.get("comments", 0),
                                          _row_value(rows, "Statut")))
-        history += _history(rows, "Fiche d'initiative", (0, 1, 2, 3))
+        history += _history(rows, "Fiche d'initiative", (0, 1, 2, 3), 1)
     if dossier:
         doc = _doc_tables(dossier)
         rows = doc.get("rows", [])
@@ -1178,7 +1178,7 @@ def _summary(root: Path, fiche: Path | None, dossier: Path | None, affaires: Pat
             identity["titre"] = _row_value(rows, "Projet")
         deliverables.append(_deliverable(dossier, 2, "Dossier d'opportunité", "dossier", doc.get("comments", 0),
                                          _row_value(rows, "Statut")))
-        history += _history(rows, "Dossier d'opportunité", (0, 3, 1, 2))
+        history += _history(rows, "Dossier d'opportunité", (0, 3, 1, 2), 2)
         do_figures = (("Durée globale du projet", "Durée globale"), ("Coût total prévu", "Coût total prévu"),
                       ("Phase de planification (voir 4.3)", "Budget de la planification"),
                       ("Code du projet", "Code du projet"))
@@ -1193,7 +1193,7 @@ def _summary(root: Path, fiche: Path | None, dossier: Path | None, affaires: Pat
             identity["titre"] = _row_value(rows, "Projet")
         deliverables.append(_deliverable(affaires, 3, "Dossier d'affaires", "affaires", doc.get("comments", 0),
                                          _row_value(rows, "Statut")))
-        history += _history(rows, "Dossier d'affaires", (0, 3, 1, 2))
+        history += _history(rows, "Dossier d'affaires", (0, 3, 1, 2), 3)
         chosen = next((cells[0] for heading, cells in rows if heading.startswith("Solutions envisagées")
                        and cells and "(recommandée)" in cells[0]), "")
         for name, value in (

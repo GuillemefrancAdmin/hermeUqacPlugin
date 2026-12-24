@@ -586,9 +586,11 @@ function ShortcutsHint() {
 // Phase view: add a section here to show more in every phase
 // ---------------------------------------------------------------------------
 
-function StatusSection({ phase, project }) {
+// « Avancement de la phase »: the phase view's counterpart of the dashboard's « Avancement » (its steps chained,
+// each with its documents, questions and answers, summaries and audio).
+function PhaseProgressSection({ phase, project }) {
   const c = phaseCounts(phase)
-  return h(Section, { title: 'Statut de la phase', aside: `Dossier : ${phase.folder}/` },
+  return h(Section, { title: 'Avancement de la phase', aside: `Dossier : ${phase.folder}/ · ${c.done} / ${c.total} étapes terminées`, className: 'uqac-span' },
     h('div', { className: 'flex flex-wrap items-center gap-2' },
       h(Chip, { tone: STATUS_CHIP[phase.status], dot: true }, STATUS_LABEL[phase.status] || phase.status),
       h('span', { className: 'uqac-soft uqac-small' }, phase.board_exists ? `${c.done} / ${c.total} étapes terminées` : `${plural(c.total, 'étape prévue', 'étapes prévues')}`),
@@ -1215,7 +1217,9 @@ function RestartSection({ phase, project }) {
     h(RestartDialog, { phase, project, open, onClose: () => setOpen(false) }))
 }
 
-const PHASE_SECTIONS = [ConstructionSection, StatusSection, PhaseSourceBookSection, ResumeSection, CardsSection, RestartSection]
+// The phase view's own cards, under the dashboard's sections scoped to the phase (see Dashboard). To show more in
+// every phase view, add a component here: it receives { phase, project, data }.
+const PHASE_SECTIONS = [ResumeSection, CardsSection, RestartSection]
 
 // ---------------------------------------------------------------------------
 // Dashboard: the project at a glance
@@ -1232,17 +1236,26 @@ function totalCost(summary) {
   return found ? found[1] : ''
 }
 
-function Tiles({ data }) {
-  const phase = data.phases.find((p) => p.number === data.current) || data.phases[0]
+function Tiles({ data, scope }) {
+  const phase = scope || data.phases.find((p) => p.number === data.current) || data.phases[0]
   const c = phaseCounts(phase)
   const waiting = []
-  for (const p of data.phases) for (const card of p.cards || []) if (card.status === 'blocked') waiting.push(card)
-  const doc = latestDeliverable(data.summary)
-  const cost = totalCost(data.summary)
+  for (const p of scope ? [scope] : data.phases) for (const card of p.cards || []) if (card.status === 'blocked') waiting.push(card)
+  const doc = scope ? (data.summary?.deliverables || []).find((d) => d.phase === scope.number) : latestDeliverable(data.summary)
+  const cost = scope ? '' : totalCost(data.summary)
   const tile = (label, value, note, extra = {}) => h('div', { key: label, className: 'uqac-card uqac-tile' },
     h('span', { className: 'uqac-tile-label' }, label),
     h('span', { className: `uqac-tile-value ${extra.waiting ? 'is-waiting' : ''}` }, value),
     extra.bar, note && h('span', { className: 'uqac-tile-note', title: note }, note))
+  if (scope) {
+    const nb = scope.notebook
+    return h('div', { className: 'uqac-tiles' },
+      tile('Phase', `${scope.number} / ${data.phases.length}`, `${scope.name} · ${STATUS_LABEL[scope.status] || scope.status}`),
+      tile('Étapes', `${c.done} / ${c.total}`, 'de cette phase', { bar: h(Bar, { done: c.done, total: c.total, finished: scope.status === 'done' }) }),
+      tile('En attente de vous', String(waiting.length), waiting.length ? waiting.map((w) => w.title).join(' · ') : 'Rien ne vous attend', { waiting: waiting.length > 0 }),
+      tile('Livrable', doc ? `${doc.version}` : '—', doc ? `${doc.label}${doc.statut ? ` · ${doc.statut}` : ''}` : 'Aucun livrable rédigé'),
+      tile('SourceBook', nb?.sources != null ? String(nb.sources) : '—', nb ? 'sources dans le notebook de la phase' : 'Pas encore de notebook'))
+  }
   return h('div', { className: 'uqac-tiles' },
     tile('Phase', `${data.current} / ${data.phases.length}`, phase.name),
     tile('Étapes', `${c.done} / ${c.total}`, `de la phase ${phase.number}`, { bar: h(Bar, { done: c.done, total: c.total }) }),
@@ -1319,12 +1332,12 @@ function PhasesPanel({ data, onOpenPhase }) {
 const TIMELINE_ICON = { step: '✓', version: '▤', round: '?', file: '⤓' }
 const TIMELINE_KIND = { step: 'Étape terminée', version: 'Livrable', round: 'Questions', file: 'Fichier fourni' }
 
-function TimelineSection({ data }) {
-  const events = data.summary?.timeline || []
+function TimelineSection({ data, scope }) {
+  const events = (data.summary?.timeline || []).filter((e) => !scope || String(e.phase) === String(scope.number))
   const [shown, setShown] = useState(15)
   return h(Section, { title: 'Activité récente', aside: events.length ? plural(events.length, 'événement') : '' },
     !events.length
-      ? h('div', { className: 'uqac-muted uqac-small' }, 'Rien encore : l\u2019activité du projet apparaîtra ici.')
+      ? h('div', { className: 'uqac-muted uqac-small' }, `Rien encore : l\u2019activité ${scope ? 'de la phase' : 'du projet'} apparaîtra ici.`)
       : h('div', { className: 'uqac-rows' },
         events.slice(0, shown).map((e, i) => h('div', { key: `${e.ts}-${i}`, className: 'uqac-row' },
           h('span', { className: `uqac-tl-icon is-${e.kind}`, 'aria-hidden': true }, TIMELINE_ICON[e.kind] || '•'),
@@ -1336,14 +1349,14 @@ function TimelineSection({ data }) {
     events.length > shown && h('button', { type: 'button', className: 'uqac-link', onClick: () => setShown(shown + 15) }, `Afficher plus (${events.length - shown})`))
 }
 
-function WaitingSection({ data }) {
+function WaitingSection({ data, scope }) {
   const items = []
-  for (const p of data.phases) {
+  for (const p of scope ? [scope] : data.phases) {
     for (const c of p.cards || []) {
       if (c.status === 'blocked') items.push({ key: c.id, title: c.title, phase: p, note: (c.comments || []).slice(-1)[0] || '' })
     }
   }
-  const pending = data.phases.find((p) => p.number === data.current)?.resume?.pending || ''
+  const pending = (!scope || scope.number === data.current) ? data.phases.find((p) => p.number === data.current)?.resume?.pending || '' : ''
   if (!items.length && !pending) return null
   return h(Section, { title: 'En attente de vous' },
     h('div', { className: 'uqac-rows' },
@@ -1371,12 +1384,14 @@ function IdentitySection({ data }) {
     !id.titre && h('div', { className: 'uqac-muted uqac-small' }, 'Ces renseignements viendront de la fiche d\u2019initiative, une fois rédigée.'))
 }
 
-function DeliverablesSection({ data }) {
-  const list = data.summary?.deliverables || []
-  // The current phase's deliverable, when it is not written yet (phases 2 and 3 have one in Word)
-  const missing = { 2: ['dossier', 'Dossier d\u2019opportunité'], 3: ['affaires', 'Dossier d\u2019affaires'] }[data.current]
+function DeliverablesSection({ data, scope }) {
+  const list = (data.summary?.deliverables || []).filter((d) => !scope || d.phase === scope.number)
+  // The (current) phase's deliverable, when it is not written yet (phases 1 to 3 have one in Word)
+  const number = scope ? scope.number : data.current
+  const missing = scope?.status === 'upcoming' ? null
+    : { 1: ['fiche', 'Fiche d\u2019initiative'], 2: ['dossier', 'Dossier d\u2019opportunité'], 3: ['affaires', 'Dossier d\u2019affaires'] }[number]
   const notYet = missing && !list.some((d) => d.kind === missing[0]) ? missing[1] : null
-  return h(Section, { title: 'Livrables' },
+  return h(Section, { title: scope ? 'Livrable de la phase' : 'Livrables' },
     !list.length && h('div', { className: 'uqac-muted uqac-small' }, 'Aucun livrable rédigé pour l\u2019instant.'),
     list.length > 0 && h('div', { className: 'uqac-rows' },
       list.map((d) => h('div', { key: d.kind, className: 'uqac-row', style: { alignItems: 'center' } },
@@ -1393,33 +1408,39 @@ function DeliverablesSection({ data }) {
     notYet && h('div', { className: 'uqac-muted uqac-small' }, `${notYet} : pas encore rédigé.`))
 }
 
-function FiguresSection({ data }) {
+function FiguresSection({ data, scope }) {
   const figures = data.summary?.figures || []
-  if (!figures.length) return null
+  const affaires = (data.summary?.deliverables || []).some((d) => d.kind === 'affaires')
+  if (!figures.length || (scope && scope.number !== (affaires ? 3 : 2))) return null
   // The dossier d'affaires' figures replace the dossier d'opportunité's once it is written
   return h(Section, { title: 'Chiffres clés', aside: (data.summary?.deliverables || []).some((d) => d.kind === 'affaires') ? 'Dossier d\u2019affaires' : 'Dossier d\u2019opportunité' },
     h('div', { className: 'uqac-rows' }, figures.map(([label, value]) => h(Field, { key: label, label, value }))))
 }
 
+// « SourceBook du projet »: the project's notebook (the reference of the whole project, from phase 2 on), each
+// solution's and each phase's, every one opened in SourceBook on a click, like the phase view's own card.
 function SourceBookSection({ data }) {
   const s = data.summary || {}
-  const list = s.solution_notebooks || []
-  return h(Section, { title: 'SourceBook', aside: 'La référence du projet' },
+  const nb = s.notebook
+  const solutions = s.solution_notebooks || []
+  const phases = (data.phases || []).filter((p) => p.notebook)
+  return h(Section, { title: 'SourceBook du projet', aside: nb?.sources != null ? plural(nb.sources, 'source') : 'La référence du projet' },
     h('div', { className: 'uqac-rows' },
       h(Field, {
-        label: 'Projet',
-        value: s.notebook
-          ? h(NotebookLink, { nb: s.notebook })
+        label: 'Notebook du projet',
+        value: nb
+          ? h(NotebookLink, { nb, children: `\u{1F4DA} ${nb.title || nb.id}` })
           : data.current >= 2 ? 'pas encore constitué (première étape de la phase 2)' : 'constitué au début de la phase 2'
       }),
-      list.map((n) => h(Field, { key: n.id, label: n.solution, value: h(NotebookLink, { nb: { id: n.id, title: n.solution, sources: n.sources } }) })),
-      (data.phases || []).filter((p) => p.notebook).map((p) => h(Field, {
-        key: `phase-${p.number}`, label: `Phase ${p.number}`, value: h(NotebookLink, { nb: p.notebook })
-      }))))
+      h(Field, { label: 'Contenu', value: 'Les documents du projet, les recherches approfondies sur les meilleures solutions et la note « État de l\u2019art » : la référence du projet jusqu\u2019à la clôture.' }),
+      solutions.map((n) => h(Field, { key: n.id, label: `Solution · ${n.solution}`, value: h(NotebookLink, { nb: { id: n.id, title: n.solution, sources: n.sources } }) })),
+      phases.map((p) => h(Field, { key: `phase-${p.number}`, label: `Phase ${p.number}`, value: h(NotebookLink, { nb: p.notebook }) }))),
+    nb && h('div', {},
+      h(Button, { size: 'sm', variant: 'outline', onClick: () => openNotebook(nb.id), children: 'Ouvrir dans SourceBook' })))
 }
 
-function HistorySection({ data }) {
-  const rows = data.summary?.history || []
+function HistorySection({ data, scope }) {
+  const rows = (data.summary?.history || []).filter((r) => !scope || r.phase === scope.number)
   if (!rows.length) return null
   return h(Section, { title: 'Historique', aside: 'Tiré des tableaux d\u2019historique des livrables', className: 'uqac-span' },
     h('div', { style: { overflowX: 'auto' } },
@@ -1464,18 +1485,25 @@ function AudioSection({ data }) {
         g.items.map((it) => h(AudioRow, { key: `${it.phase}-${it.number}-${it.key}`, item: it, project: data.project })))))
 }
 
-function ProjectDashboard({ data, onOpenPhase }) {
+// The project's dashboard and each phase's are one layout: the same sections in the same grid, for the whole project
+// or scoped to one phase (« scope »). A phase has its own « Avancement de la phase » (its steps) and « SourceBook de la
+// phase »; it leaves out « Résumés audio » (each step plays its own) and « Le projet », and adds its own cards below
+// (PHASE_SECTIONS: reprise, kanban board, recommencer).
+function Dashboard({ data, scope, onOpenPhase }) {
+  const project = data.project
   return h('div', { className: 'flex flex-col gap-3.5' },
-    h(Tiles, { data }),
+    scope && h(ConstructionSection, { phase: scope }),
+    h(Tiles, { data, scope }),
     h('div', { className: 'uqac-cols' },
-      h(PhasesPanel, { data, onOpenPhase }),
-      h(WaitingSection, { data }),
-      h(TimelineSection, { data }),
-      h(AudioSection, { data }),
-      h('div', { className: 'flex flex-col gap-3.5' }, h(DeliverablesSection, { data }), h(FiguresSection, { data })),
-      h(IdentitySection, { data }),
-      h(SourceBookSection, { data }),
-      h(HistorySection, { data })))
+      scope ? h(PhaseProgressSection, { phase: scope, project }) : h(PhasesPanel, { data, onOpenPhase }),
+      scope ? h(PhaseSourceBookSection, { phase: scope, project }) : h(SourceBookSection, { data }),
+      h(WaitingSection, { data, scope }),
+      h(TimelineSection, { data, scope }),
+      !scope && h(AudioSection, { data }),
+      h('div', { className: 'flex flex-col gap-3.5' }, h(DeliverablesSection, { data, scope }), h(FiguresSection, { data, scope })),
+      !scope && h(IdentitySection, { data }),
+      h(HistorySection, { data, scope })),
+    scope && PHASE_SECTIONS.map((S, i) => h(S, { key: i, phase: scope, project, data })))
 }
 
 function DashboardSkeleton() {
@@ -1754,9 +1782,8 @@ function ProjectView({ project, tab, setTab, onBack, onDeleted, menuOpen, setMen
               tab === 'install'
                 ? h(InstallationView, { key: 'install' })
                 : onDashboard || !phase
-                ? h(ProjectDashboard, { key: 'dash', data, onOpenPhase: setTab })
-                : h('div', { key: `ph${phase.number}`, className: 'flex flex-col gap-3.5' },
-                  PHASE_SECTIONS.map((S, i) => h(S, { key: i, phase, project: data.project, data })))
+                ? h(Dashboard, { key: 'dash', data, onOpenPhase: setTab })
+                : h(Dashboard, { key: `ph${phase.number}`, data, scope: phase })
             ])),
     h(DocumentHost, {}),
     currentPhase && h(RestartDialog, { phase: currentPhase, project: proj, open: restartOpen, onClose: () => setRestartOpen(false) }),
