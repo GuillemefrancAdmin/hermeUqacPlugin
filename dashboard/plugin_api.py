@@ -567,6 +567,32 @@ def _board_cards(slug: str) -> list[dict[str, Any]] | None:
              "comments": c.get("comments") or [], "completed_at": c.get("completed_at")} for c in cards]
 
 
+def _merge_old_cards(cards: list[dict[str, Any]] | None, steps: list[dict[str, Any]]) -> list[dict[str, Any]] | None:
+    """Show a board not yet moved to agents/phases.yaml's steps as it will be: old cards merged into one step
+    (uqac_kanban.MERGED_CARDS, e.g. « nom-dossier » and « documents » → « initialisation ») become that step, with
+    its title, done when all of them are done. The agent merges the board itself when it resumes the project."""
+    if not cards:
+        return cards
+    import sys
+    merged = getattr(sys.modules.get("uqac_project_management_kanban"), "MERGED_CARDS", {}) or {}
+    titles = {s["key"]: s.get("title") or s["key"] for s in steps}
+    keys = {c.get("key") for c in cards}
+    for new, olds in merged.items():
+        present = [c for c in cards if c.get("key") in olds]
+        if new not in titles or new in keys or not present:
+            continue
+        undone = [c for c in present if c.get("status") != "done"]
+        step = {**(undone[0] if undone else present[-1]), "key": new, "title": titles[new],
+                "status": undone[0]["status"] if undone else "done",
+                "current": any(c.get("current") for c in present),
+                "result": " ".join(c.get("result") or "" for c in present).strip(),
+                "comments": [m for c in present for m in (c.get("comments") or [])]}
+        at = cards.index(present[0])
+        cards = [c for c in cards if c not in present]
+        cards.insert(at, step)
+    return cards
+
+
 @router.get("/workspace/{project_id}/phases")
 def get_phases(project_id: str):
     """The six LGGRI phases of a UQAC project: name, status (done, current, upcoming) and kanban cards.
@@ -591,6 +617,7 @@ def get_phases(project_id: str):
         cards = _board_cards(slug)
         if cards == [] and number > current:  # emptied by « Recommencer » on an earlier phase: not started
             cards = None
+        cards = _merge_old_cards(cards, ua._phase_cards(number))
         inputs = {c["key"]: c.get("inputs") or [] for c in ua._phase_cards(number)}
         questions = {c["key"]: c.get("questions") or [] for c in ua._phase_cards(number)}
         for old_key, new_keys in _old_card_keys().items():  # a board not yet moved to agents/phases.yaml's steps
