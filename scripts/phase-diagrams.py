@@ -80,15 +80,21 @@ def E(id, lane, text, outline="standard", symbol="general", row="mid"):
 
 
 def GATE(n, pause="Pause (page 3)"):
-    """The step gate at the end of a band: the user accepts the move to the next step, or comes back, or pauses."""
-    return [{"id": f"gate{n}", "lane": "user", "kind": "gate", "text": "Passer à l'étape suivante ?", "row": "top",
-             "below": True},
-            {**E(f"pz{n}", "user", pause, "throwing", "link", row="bottom"), "dx": 55}]
+    """The step gate at the end of a band, three columns: the agent writes and records the step's summaries
+    (step_summary, id gate<n>); the user says whether they are right (rev<n>); then gives the go (go<n>)."""
+    return [[T(f"gate{n}", "sys", "Résumé écrit et résumé audio de l'étape (step_summary), montrés à l'usager", "service")],
+            [{"id": f"rev{n}", "lane": "user", "kind": "gate", "text": "Résumés écrit et audio justes ?", "row": "top",
+              "below": True}],
+            [{"id": f"go{n}", "lane": "user", "kind": "gate", "text": "Passer à l'étape suivante ?", "row": "top",
+              "below": True},
+             {**E(f"pz{n}", "user", pause, "throwing", "link", row="bottom"), "dx": 55}]]
 
 
 def GATE_FLOWS(n, back, nxt, above=12):
-    return [(f"gate{n}", nxt, "Accepter"), (f"gate{n}", back, "Revenir sur cette étape", {"above": above, "drop": 16}),
-            (f"gate{n}", f"pz{n}", "Pause")]
+    return [(f"gate{n}", f"rev{n}", ""), (f"rev{n}", f"go{n}", "Justes"),
+            (f"rev{n}", f"gate{n}", "Corriger le résumé", {"below": 16, "lane": "sys"}),
+            (f"rev{n}", back, "Revenir sur cette étape", {"above": above, "drop": 16}),
+            (f"go{n}", nxt, "Accepter"), (f"go{n}", f"pz{n}", "Pause")]
 
 
 def NOTE(id, lane, text):
@@ -99,10 +105,12 @@ BOARD = (f"Le couloir « Tableau kanban » est le tableau {LT}projet{GT}-1-fiche
          "Une étape finie : sa carte passe à Terminée et la suivante devient l'étape courante ; une question en attente : "
          "« En attente de vous » ; à la reprise, une carte peut être rouverte. Chaque bande verticale est une étape : ses "
          f"tâches, sa carte et, dans le couloir audio, son résumé vocal en français {LT}NN{GT}-{LT}étape{GT}.mp3 et son texte .txt, "
-         "écrits quand l'agent termine la carte, et écoutés sous chaque étape du « Statut de la phase » de la page UQAC Projets "
-         "(voir System · 6. Spoken summary of each step). À la fin de chaque étape, l'usager accepte le passage à la "
-         "suivante (porte « Passer à l'étape suivante ? » : Accepter · Revenir sur cette étape · Pause) ; chaque passage "
-         "est enregistré dans userreference/…_Questions-Reponses_Passages-etapes.md. Une étape d'approbation n'a pas "
+         "écrits avant la porte de l'étape, et écoutés sous chaque étape du « Statut de la phase » de la page UQAC Projets "
+         "(voir System · 6. Spoken summary of each step). " f"À la fin de chaque étape, trois colonnes : l'agent écrit le résumé écrit de l'étape et l'enregistre à voix haute "
+         "(step_summary : audio/&lt;NN&gt;-&lt;étape&gt;-resume.md, .mp3 et .txt) et montre le résumé écrit ; l'usager dit si "
+         "les deux résumés sont justes (sinon : Corriger le résumé, Revenir sur cette étape ou Pause) ; puis il donne son "
+         "accord pour passer à l'étape suivante (Accepter · Pause). Les deux réponses sont enregistrées dans "
+         "userreference/…_Questions-Reponses_Passages-etapes.md. " "Une étape d'approbation n'a pas "
          "d'autre porte : la décision de l'usager en tient lieu. Les couloirs gris sont les dossiers du projet "
          "(pointillés : la tâche qui écrit le fichier). Le couloir vert est le notebook SourceBook de la phase, « UQAC · "
          f"{LT}projet{GT} · 1 · Fiche d'initiative » : créé quand la première étape est acceptée, il reçoit après chaque étape "
@@ -127,19 +135,19 @@ PHASE1_PAGES = [
                 [T("a_docs", "sys", "Demander les documents de référence : Parcourir… (fichier), Parcourir… (dossier), "
                    "Coller du texte, Aucun document", "send")],
                 [T("u_docs", "user", "Choisir un fichier, un dossier ou coller du texte ; « C'est tout » quand il n'y en a plus", "user")],
-                GATE(1)]},
+                *GATE(1)]},
             {"step": "k3", "head": "Étape 2 · Revue des documents", "card": "2. Revue des documents",
              "audio": "02-revue", "cols": [
                 [T("a_review", "sys", "Revoir chaque document en entier (list_references), avant toute question. "
                    "Aucun document : pas de revue", "script")],
-                GATE(2)]},
+                *GATE(2)]},
             {"step": "k4", "head": "Étape 3 · Idée ou fiche de départ", "card": "3. Idée ou fiche de départ",
              "audio": "03-depart", "cols": [
                 [G("g_in", "sys", "Les documents ?")],
                 [T("u_in", "user", "Décrire son idée en texte libre (ses mots sont gardés)", "user")],
                 [T("a_in", "sys", "Reporter la fiche dans le gabarit (numéro et historique gardés), lister ce qui manque. "
                    "Plusieurs fiches : demander laquelle ; fiche approuvée : d'abord l'objet de la nouvelle version")],
-                GATE(3),
+                *GATE(3),
                 [E("l1_out", "sys", "Suite : page 2, rondes", "throwing", "link")]]},
         ],
         "data": [
@@ -147,7 +155,7 @@ PHASE1_PAGES = [
             ("a_create", "ref", "q1", "AAAAMMJJ_FI_Questions-Reponses_1-Projet.md : nom, dossier, documents, idée ou fiche"),
             ("u_docs", "inp", "d_inputs", f"Documents de référence (copies), {LT}date{GT}_FI_Texte-colle-{LT}n{GT}.md"),
             ("a_review", "ref", "d_revue", "AAAAMMJJ_FI_Revue-documents.md : « Documents revus : n sur n »"),
-            ("gate1", "ref", "d_gates", "AAAAMMJJ_FI_Questions-Reponses_Passages-etapes.md : chaque passage d'étape, accepté ou non"),
+            ("go1", "ref", "d_gates", "AAAAMMJJ_FI_Questions-Reponses_Passages-etapes.md : chaque passage d'étape, accepté ou non"),
         ],
         "flows": [
             ("start", "a_name", ""), ("a_name", "u_name", ""), ("u_name", "a_create", ""),
@@ -177,19 +185,19 @@ PHASE1_PAGES = [
                 [T("r5", "sys", "Ronde du thème 2-Personnes : promotrice, mandataire, initiatrice", "send")],
                 [T("u5", "user", "Répondre aux questions de la ronde", "user")],
                 [G("c5", "sys", "Personnes établies ?")],
-                GATE(4)]},
+                *GATE(4)]},
             {"step": "k6", "head": "Étape 5 · Besoin", "card": "5. Besoin", "audio": "05-besoin", "cols": [
                 [T("r6", "sys", "Ronde du thème 3-Besoin : situations, difficultés, bénéfices, parties prenantes, ampleur "
                    "(au moins 2 rondes)", "send")],
                 [T("u6", "user", "Répondre aux questions de la ronde", "user")],
                 [G("c6", "sys", "Besoin bien compris ?")],
-                GATE(5)]},
+                *GATE(5)]},
             {"step": "k7", "head": "Étape 6 · Qualification", "card": "6. Qualification", "audio": "06-qualification", "cols": [
                 [G("g7", "sys", "Déjà dans la fiche ?")],
                 [T("r7", "sys", "Ronde du thème 4-Qualification : cartographie, actif informationnel, obligation légale", "send")],
                 [T("u7", "user", "Répondre aux questions de la ronde", "user")],
                 [G("c7", "sys", "Qualification établie ?")],
-                GATE(6),
+                *GATE(6),
                 [E("l2_out", "sys", "Suite : page 3, rédaction", "throwing", "link")]]},
         ],
         "data": [
@@ -220,7 +228,7 @@ PHASE1_PAGES = [
                 [E("l3_in", "sys", "Depuis la page 2", "catching", "link")],
                 [T("s3", "sys", f"Rédiger la fiche en Word (write_fiche) : gabarit FO-STI-001, nouvelle version V{LT}n{GT}, "
                    "historique avec sa colonne Version", "script")],
-                GATE(7),
+                *GATE(7),
                 [E("l3_out", "sys", "Suite : page 4, relecture", "throwing", "link")]]},
             {"step": None, "head": "À tout moment : pause et reprise", "cols": [
                 [E("p_ev", "user", "Pause"),
@@ -268,7 +276,7 @@ PHASE1_PAGES = [
              "audio": f"{LT}NN{GT}-revision-v{LT}n+1{GT}", "cols": [
                 [T("a_rev", "sys", f"Ajouter les cartes « Révision V{LT}n+1{GT} » et « Relecture V{LT}n+1{GT} », écrire la "
                    f"version V{LT}n+1{GT}", "script")],
-                GATE(9)]},
+                *GATE(9)]},
             {"step": "k11", "head": f"Relecture V{LT}n+1{GT} (carte ajoutée)", "card": f"Relecture V{LT}n+1{GT} (ajoutée)",
              "audio": f"{LT}NN{GT}-approbation-v{LT}n+1{GT}", "cols": [
                 [T("a_rel", "sys", f"Montrer la version V{LT}n+1{GT} et redemander la décision, comme à l'étape 8", "send")]]},
@@ -458,11 +466,13 @@ def board(n, name, folder, code, approval):
     return (f"Le couloir « Tableau kanban » est le tableau {LT}projet{GT}-{folder} : une carte par étape, dans l'ordre. "
             "Une étape finie : sa carte passe à Terminée et la suivante devient l'étape courante ; une question en attente : "
             "« En attente de vous ». Chaque bande verticale est une étape : ses tâches, sa carte et, dans le couloir audio, son "
-            f"résumé vocal en français {LT}NN{GT}-{LT}étape{GT}.mp3 et son texte .txt, écrits quand l'usager accepte l'étape, et "
+            f"résumé vocal en français {LT}NN{GT}-{LT}étape{GT}.mp3 et son texte .txt, écrits avant la porte de l'étape, et "
             "écoutés sous chaque étape du « Statut de la phase » de la page UQAC Projets (voir System · 6. Spoken summary of "
-            "each step). À la fin de chaque étape, l'usager accepte le passage à la suivante (porte « Passer à l'étape "
-            "suivante ? » : Accepter · Revenir sur cette étape · Pause, reprise avec /uqac resume) ; chaque passage est "
-            "enregistré dans userreference/…_Questions-Reponses_Passages-etapes.md. " + approval + " Les couloirs gris sont "
+            "each step). " f"À la fin de chaque étape, trois colonnes : l'agent écrit le résumé écrit de l'étape et l'enregistre à voix haute "
+         "(step_summary : audio/&lt;NN&gt;-&lt;étape&gt;-resume.md, .mp3 et .txt) et montre le résumé écrit ; l'usager dit si "
+         "les deux résumés sont justes (sinon : Corriger le résumé, Revenir sur cette étape ou Pause) ; puis il donne son "
+         "accord pour passer à l'étape suivante (Accepter · Pause). Les deux réponses sont enregistrées dans "
+         "userreference/…_Questions-Reponses_Passages-etapes.md. " "La pause se reprend avec /uqac resume. " + approval + " Les couloirs gris sont "
             "les dossiers du projet (pointillés : la tâche qui écrit le fichier). Le couloir vert « notebook de la phase » est "
             f"le notebook SourceBook « UQAC · {LT}projet{GT} · {n} · {name} » : créé au départ de la phase (start_phase), il "
             "reçoit après chaque étape acceptée les documents de la phase (userfileinput/, userreference/ et la dernière "
@@ -487,7 +497,7 @@ def START_DATA(n, phase_name):
 def ROUNDS(n, k, theme, check, code, files):
     """A step of question rounds: the agent asks, the user answers, again until the theme is settled, then the gate."""
     cols = [[T(f"r{k}", "sys", f"Ronde : {theme}", "send")], [T(f"u{k}", "user", "Répondre aux questions de la ronde", "user")],
-            [G(f"c{k}", "sys", check)], GATE(n, P2)]
+            [G(f"c{k}", "sys", check)], *GATE(n, P2)]
     flows = [(f"r{k}", f"u{k}", ""), (f"u{k}", f"c{k}", ""), (f"c{k}", f"r{k}", "Non : ronde suivante", {"below": 40}),
              (f"c{k}", f"gate{n}", "Oui")]
     data = [(f"u{k}", "ref", f"q{k}", f"…_{code}_Questions-Reponses_{files}.md")]
@@ -573,21 +583,21 @@ PHASE2_PAGES = [
              [T("srch", "sys", "Tirer l'objectif de la fiche, en déduire 4 à 8 sujets ; recherche approfondie de chacun "
                 "(sourcebook_deep_research) ; chaque page web inscrite (web_refs)", "script")],
              [T("sart", "sys", "Écrire l'état de l'art avec ses sources ; l'ajouter au notebook du projet", "script")],
-             GATE(1, P2)], SB_WEB),
+             *GATE(1, P2)], SB_WEB),
          zone("k2", "Étape 2 · Faisabilité et alignement", "2. Faisabilité et alignement", "02-faisabilite", [
              [T("s1a", "sys", "Relire toute la phase 1 (fiche, revue, questions et réponses) ; demander les nouveaux "
                 "documents", "send")],
              [T("u1", "user", "Fournir les nouveaux documents (soumissions, devis, études) ou « Aucun »", "user")],
              [T("s1", "sys", "Analyser la faisabilité et l'alignement : ce qui est établi, critères d'autorisation, "
                 "ce qui manque ; les nouveaux documents rejoignent le notebook du projet", "script")],
-             GATE(2, P2)]),
+             *GATE(2, P2)]),
          zone("k3", "Étape 3 · Valider l'analyse", "3. Valider l'analyse", "03-valider-analyse", _r3[0]),
          zone("k4", "Étape 4 · Options de solution", "4. Options de solution", "04-options", [
              [T("s3", "sys", "Initiatives comparables (avec source, ou « [non vérifié] ») et tous les scénarios, dont "
                 "le statu quo", "script")],
              [T("s3nb", "sys", "Pour chaque solution proposée : son notebook (create_sourcebook « solution ») et sa "
                 "recherche approfondie ; chaque page web inscrite (web_refs)", "service")],
-             GATE(4, P2),
+             *GATE(4, P2),
              [E("l1_out", "sys", "Suite : page 2, évaluation", "throwing", "link")]], SB_WEB),
      ],
      "data": [
@@ -626,7 +636,7 @@ PHASE2_PAGES = [
                 "l'outil calcule les totaux", "script")],
              [NOTE("n0", "sys", "write_dossier signale ce qui ne suit pas le guide du SCT (« ⚠ À revoir ») : à corriger, "
                    "ou à dire à l'usager. Renseignements personnels touchés (1.1) : une EFVP sera à prévoir.")],
-             GATE(6, P2)]),
+             *GATE(6, P2)]),
          zone("k7", "Étape 7 · Recommandation de poursuite", "7. Recommandation de poursuite", "07-approbation", _a2[0]),
          {"step": None, "head": "Fin de la phase", "cols": _a2[1]},
      ],
@@ -660,7 +670,7 @@ PHASE3_PAGES = [
                 "« Aucun »", "user")],
              [T("s1b", "sys", "Lire chaque document en entier, l'ajouter au notebook du projet ; écrire le point de "
                 "départ", "script")],
-             GATE(1, P2)]),
+             *GATE(1, P2)]),
          zone("k2", "Étape 2 · Besoins, portée, parties prenantes", "2. Besoins, portée, parties prenantes",
               "02-besoins-portee", _r32[0]),
          zone("k3", "Étape 3 · Comparer les solutions", "3. Comparer les solutions", "03-comparer", [
@@ -668,11 +678,11 @@ PHASE3_PAGES = [
                 "hébergement, sécurité) ; chaque page web inscrite (web_refs)", "service")],
              [T("s3b", "sys", "Comparer le statu quo et les scénarios selon des critères justifiés ; services communs, "
                 "SODNG ; recommandation", "script")],
-             GATE(3, P2)], SB_WEB),
+             *GATE(3, P2)], SB_WEB),
          zone("k4", "Étape 4 · Choisir la solution", "4. Choisir la solution", "04-choisir", [
              [T("r4", "sys", "Ronde du thème 4-Solution : la recommandation de l'agent en premier choix", "send")],
              [T("u4", "user", "Choisir la solution recommandée (une seule)", "user")],
-             GATE(4, P2),
+             *GATE(4, P2),
              [E("l1_out", "sys", "Suite : page 2, bénéfices et coûts", "throwing", "link")]]),
      ],
      "data": [
@@ -708,7 +718,7 @@ PHASE3_PAGES = [
              [NOTE("n0", "sys", "write_affaires calcule les totaux, les pourcentages et la gravité des risques, et signale "
                    "ce qui ne suit pas le guide du SCT : 4 à 8 jalons, une seule solution recommandée, réserves de 15 % à "
                    "20 %…")],
-             GATE(7, P2)]),
+             *GATE(7, P2)]),
          zone("k8", "Étape 8 · Faire approuver le DA", "8. Faire approuver le DA", "08-approbation", _a3[0]),
          {"step": None, "head": "Fin de la phase", "cols": _a3[1]},
      ],
@@ -722,11 +732,11 @@ WIP = "<b>Phase en construction</b> : les étapes viennent de agents/phases.yaml
 
 
 def agent_step(n, k, text, marker="script"):
-    return [[T(f"s{k}", "sys", text, marker)], GATE(n, P2)]
+    return [[T(f"s{k}", "sys", text, marker)], *GATE(n, P2)]
 
 
 def user_step(n, k, text):
-    return [[T(f"u{k}", "user", text, "user")], GATE(n, P2)]
+    return [[T(f"u{k}", "user", text, "user")], *GATE(n, P2)]
 
 
 _a4 = SIMPLE_APPROVAL("Donner l'accord pour démarrer : Approuver · Modifier · Rejeter", "s5",
@@ -781,7 +791,7 @@ PHASE5_PAGES = [
          zone("k4", "Étape 4 · Enjeux, risques, changements", "4. Enjeux, risques, changements", "04-decisions", [
              [G("g1", "user", "Enjeu, risque ou changement ?", row="top")],
              [T("u4", "user", "Décider : enjeu, risque, demande de changement", "user")],
-             GATE(4, P2)]),
+             *GATE(4, P2)]),
          zone("k5", "Étape 5 · Livrables du jalon", "5. Livrables du jalon", "05-approbation", [
              [T("u5", "user", "Approuver les livrables du jalon", "user", row="top")],
              [G("g2", "user", "Dernier jalon ?", row="top")]]),

@@ -36,10 +36,8 @@ propose de terminer la phase 1.
 
 ## Le tableau kanban de la phase : une carte par étape
 
-`start_phase` (phase 2) a créé le tableau ; les cartes suivent les étapes de ce skill. Termine chaque carte avec
-`uqac_project` `{"action": "card_done", "project": <dossier>, "phase": 2, "card": <clé>, "summary": <une ligne>,
-""audio": <l'étape racontée, 4 à 8 phrases>, "gate": <la réponse de l'usager>}` (voir `audio` dans tes instructions)
-(« Passage d'une étape à la suivante » dans tes instructions : l'usager accepte d'abord le passage).
+`start_phase` (phase 2) a créé le tableau ; les cartes suivent les étapes de ce skill. 
+Termine chaque carte selon « Passage d'une étape à la suivante » dans tes instructions : `step_summary` (le résumé écrit et le résumé audio de l'étape), les deux questions à l'usager, puis `uqac_project` `{"action": "card_done", "project": <dossier>, "phase": 2, "card": <clé>, "summary": <une ligne>, "review": <réponse : résumés justes>, "gate": <réponse : accord pour passer>}`.
 
 | Ordre | Clé | Étape | Terminée quand |
 |---|---|---|---|
@@ -114,8 +112,8 @@ solutions. Il se constitue au tout début de la phase 2, avant toute analyse et 
 5. Enregistre ce résumé dans le notebook (`sourcebook_save_note`, titre « État de l'art — <JJ/MM/AAAA> ») pour
    qu'il serve aux phases suivantes.
 6. Montre à l'usager en quelques lignes : le notebook (nom, nombre de sources), les sujets cherchés, les
-   familles de solutions et les solutions les plus citées, et le chemin de l'état de l'art. Puis demande le passage à l'étape suivante, `card_done` (`sourcebook`)
-   une fois accepté, et passe à l'étape 2.
+   familles de solutions et les solutions les plus citées, et le chemin de l'état de l'art. Puis le passage à l'étape suivante (résumé écrit et audio,
+   les deux questions), `card_done` (`sourcebook`) une fois accepté, et passe à l'étape 2.
 
 **Pour tout le reste du projet**, le notebook est la première référence : cherche-y (`sourcebook_search`) avant
 d'affirmer un fait externe ; chaque nouveau document de l'usager y est ajouté en rappelant `create_sourcebook` ;

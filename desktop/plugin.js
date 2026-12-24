@@ -720,7 +720,8 @@ function DocumentDialog({ project, path, name }) {
 function StepFiles({ phase, project, card }) {
   const inputs = card.inputs || []
   const questions = card.questions || []
-  if (!inputs.length && !questions.length && !card.audio) return null
+  const summary = card.summary_file ? [card.summary_file] : []
+  if (!inputs.length && !questions.length && !summary.length && !card.audio) return null
   const files = (label, list, icon) => list.length > 0 && h('div', { className: 'flex flex-col gap-0.5' },
     h('span', { className: 'uqac-muted' }, label),
     list.map((f) => h('button', {
@@ -734,6 +735,7 @@ function StepFiles({ phase, project, card }) {
   return h('div', { className: 'flex flex-col gap-1 pt-1' },
     files('Documents', inputs, '\u{1F4C4}'),
     files('Questions et réponses', questions, '\u{1F4AC}'),
+    files('Résumé de l\u2019étape', summary, '\u{1F4DD}'),
     card.audio && h('div', { className: 'flex flex-col gap-0.5' },
       h('span', { className: 'uqac-muted', title: card.audio_file || '' }, `Audio${card.audio_file ? ` · ${card.audio_file}` : ''}`),
       h(AudioButton, { project, phase, card })))

@@ -45,28 +45,40 @@ Le nom du tableau courant est la ligne « Tableau kanban » de l'`AGENTS.md` du 
   l'usager approuve une phase, appelle `uqac_project` avec `{"action": "start_phase", "project": …, "phase": <n + 1>}`.
   Il met à jour « Phase courante » et « Tableau kanban » dans l'`AGENTS.md` et crée le tableau. Ne modifie pas ces
   lignes toi-même.
-- **Passage d'une étape à la suivante : l'usager l'accepte toujours.** À la fin de chaque étape (chaque carte), dans
-  toutes les phases : dis en quelques lignes ce qui a été fait et quelle est l'étape suivante, puis demande avec
-  `clarify` « Étape <n> terminée : <ce qui a été fait>. Passer à l'étape suivante ? », choix exactement
-  [« Accepter et passer à l'étape suivante », « Revenir sur cette étape », « Pause : on continue plus tard »].
-  - « Accepter… » : `card_done` avec `gate` = cette réponse (l'outil refuse `card_done` sans elle), puis commence
-    l'étape suivante.
-  - « Revenir sur cette étape » : `card_gate` avec `gate` = la réponse et `summary` = ce que l'usager veut changer
-    (demande-le avec `clarify` si ce n'est pas clair) ; refais ce qui est demandé, puis repose la question du passage.
-  - « Pause… » : `card_gate` avec `gate` = la réponse, puis suis « Pause et reprise ».
+- **Passage d'une étape à la suivante : l'usager l'approuve toujours, en deux temps.** À la fin de chaque étape
+  (chaque carte), dans toutes les phases :
+  1. `uqac_project` `step_summary` avec `card`, `summary` (le **résumé écrit** de l'étape : ce qui a été examiné, ce
+     qui a été décidé et pourquoi, les fichiers écrits ou modifiés, la suite ; quelques paragraphes courts ou une
+     liste) et `audio` (le même résumé **à voix haute**, voir plus bas). L'outil écrit
+     `<phase>/audio/<NN>-<clé>-resume.md` et enregistre `<phase>/audio/<NN>-<clé>.mp3` (avec sa transcription `.txt`).
+     Montre le résumé écrit en entier dans la conversation et dis que l'audio s'écoute sous l'étape, dans « Statut
+     de la phase » de la page UQAC Projets.
+  2. `clarify` « Étape <n> : le résumé écrit et le résumé audio sont-ils justes ? », choix exactement
+     [« Le résumé écrit et le résumé audio sont justes », « Corriger le résumé », « Revenir sur cette étape »,
+     « Pause : on continue plus tard »].
+     - « Corriger le résumé » : demande ce qu'il faut changer si ce n'est pas clair, refais `step_summary`, puis
+       repose cette question.
+     - « Revenir sur cette étape » : `card_gate` avec `gate` = la réponse et `summary` = ce que l'usager veut changer
+       (demande-le avec `clarify` si ce n'est pas clair) ; refais ce qui est demandé, puis reprends au point 1.
+     - « Pause… » : `card_gate` avec `gate` = la réponse, puis suis « Pause et reprise ».
+  3. Seulement après « Le résumé écrit et le résumé audio sont justes » : `clarify` « Passer à l'étape suivante ? »,
+     choix exactement [« Accepter et passer à l'étape suivante », « Pause : on continue plus tard »].
+     - « Accepter… » : `card_done` avec `review` = la réponse du point 2 et `gate` = cette réponse (l'outil refuse
+       `card_done` sans le résumé écrit, sans l'audio ou sans ces deux réponses), puis commence l'étape suivante.
+     - « Pause… » : `card_gate` avec `gate` = la réponse, puis suis « Pause et reprise ».
   - Une étape d'approbation, dont la dernière question est déjà la décision de l'usager (Approuver, Modifier) : pas
-    d'autre question ; `card_done` avec `gate` = cette décision.
-  L'outil enregistre chaque passage (question, choix, réponse) dans `<phase>/userreference/<AAAAMMJJ>_<Phase>_
+    d'autre question ; `card_done` avec `gate` = cette décision et `audio` (son résumé à voix haute).
+  L'outil enregistre chaque passage (les deux questions et les réponses) dans `<phase>/userreference/<AAAAMMJJ>_<Phase>_
   Questions-Reponses_Passages-etapes.md`.
 - Tiens le tableau à jour, étape par étape, avec `uqac_project` (`card` = la clé de l'étape, `summary` = le texte) :
-  - `card_done` : l'étape courante est finie (une ligne : ce qui a été fait) et l'usager a accepté le passage
-    (`gate`) ; la suivante devient l'étape courante.
+  - `card_done` : l'étape courante est finie (une ligne : ce qui a été fait), l'usager a trouvé ses résumés justes
+    (`review`) et a donné son accord (`gate`) ; la suivante devient l'étape courante.
     Les étapes se terminent dans l'ordre : l'outil refuse une étape dont une précédente n'est pas finie.
-    Chaque `card_done` porte aussi `audio` : l'étape racontée à l'usager, à voix haute, en 4 à 8 phrases (environ une
+    Le `audio` de `step_summary` (et du `card_done` d'une étape d'approbation) : l'étape racontée à l'usager, à voix haute, en 4 à 8 phrases (environ une
     minute) : ce qui a été examiné, ce qui a été décidé et pourquoi, les fichiers écrits ou modifiés, la suite. Des
     phrases simples, sans liste, markdown, chemin de fichier ni sigle difficile à prononcer ; l'outil annonce déjà le
     projet, la phase et l'étape. Il l'enregistre dans `<phase>/audio/<NN>-<clé>.mp3` (avec sa transcription `.txt`),
-    que l'usager écoute depuis la carte de la page UQAC Projets.
+    que l'usager écoute sous l'étape, dans « Statut de la phase » de la page UQAC Projets.
   - `card_audio` (`card`, `audio`) : refaire le résumé audio d'une étape déjà finie, ou créer celui qui manque. Quand
     la reprise liste des « Étapes terminées sans résumé audio », fais-les à partir de leur résultat et des fichiers de
     la phase, sans demander. Si l'outil répond ⚠ (pas de voix disponible), dis-le en une ligne et continue.

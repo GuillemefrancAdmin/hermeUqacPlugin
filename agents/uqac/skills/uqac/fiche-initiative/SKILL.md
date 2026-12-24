@@ -261,9 +261,10 @@ approbation (redonne alors le lien de la fiche et le formulaire d'approbation).
 `/uqac newProject` a créé le tableau kanban de la phase 1 (« Tableau kanban » dans l'`AGENTS.md`) : une carte par
 étape de ce skill, dans l'ordre, liées entre elles ; la première, `initialisation` (le projet et ses documents de référence), est l'étape courante. Le tableau est la
 référence de l'avancement (voir « Tableau kanban de chaque phase » dans tes instructions). À la fin de chaque étape,
-termine sa carte : `uqac_project` avec `{"action": "card_done", "project": <dossier du projet>, "phase": 1, "card":
-<clé>, "summary": <une ligne : ce qui a été fait>, "audio": <l'étape racontée à l'usager, 4 à 8 phrases>,
-"gate": <la réponse de l'usager>}` (« Passage d'une étape à la suivante » dans tes instructions : l'usager accepte d'abord le passage) ; l'étape suivante devient l'étape courante. Le résumé audio va dans `1-fiche-initiative/audio/`.
+suis « Passage d'une étape à la suivante » dans tes instructions : `step_summary` (le résumé écrit et le résumé audio
+de l'étape, dans `1-fiche-initiative/audio/`), les deux questions à l'usager, puis `uqac_project` avec
+`{"action": "card_done", "project": <dossier du projet>, "phase": 1, "card": <clé>, "summary": <une ligne : ce qui a été fait>,
+"review": <réponse : résumés justes>, "gate": <réponse : accord pour passer>}` ; l'étape suivante devient l'étape courante.
 
 | Ordre | Clé | Étape du skill | Terminée quand |
 |---|---|---|---|

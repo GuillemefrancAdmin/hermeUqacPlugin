@@ -38,9 +38,7 @@ Si la phase 3 n'est pas commencée (pas de tableau kanban de la phase 3), le dos
 
 ## Le tableau kanban de la phase : une carte par étape
 
-`start_phase` (phase 3) a créé le tableau. Termine chaque carte avec `uqac_project` `{"action": "card_done",
-"project": <dossier>, "phase": 3, "card": <clé>, "summary": <une ligne>, "audio": <l'étape racontée, 4 à 8
-phrases>, "gate": <la réponse de l'usager>}` (voir `audio` dans tes instructions) (« Passage d'une étape à la suivante » dans tes instructions : l'usager accepte d'abord le passage).
+`start_phase` (phase 3) a créé le tableau. Termine chaque carte selon « Passage d'une étape à la suivante » dans tes instructions : `step_summary` (le résumé écrit et le résumé audio de l'étape), les deux questions à l'usager, puis `uqac_project` `{"action": "card_done", "project": <dossier>, "phase": 3, "card": <clé>, "summary": <une ligne>, "review": <réponse : résumés justes>, "gate": <réponse : accord pour passer>}`.
 
 | Ordre | Clé | Étape | Terminée quand |
 |---|---|---|---|

@@ -599,9 +599,11 @@ def get_phases(project_id: str):
                     spec[old_key] = list(dict.fromkeys(g for k in new_keys for g in spec.get(k, [])))
         for index, card in enumerate(cards or [], 1):
             card["number"] = index
-            audio = card.get("key") and card.get("status") == "done" and _step_audio(root, folder, index, card["key"])
+            # a step's spoken and written summaries exist from step_summary on, before the user accepts the step
+            audio = card.get("key") and card.get("status") != "todo" and _step_audio(root, folder, index, card["key"])
             card["audio"] = bool(audio)
             card["audio_file"] = audio.name if audio else None
+            card["summary_file"] = _step_summary(root, folder, index, card.get("key") or "")
             card["inputs"] = _step_inputs(root, folder, inputs.get(card.get("key"), []))
             card["questions"] = _step_questions(root, folder, questions.get(card.get("key"), []), index)
         phases.append({
@@ -1252,6 +1254,20 @@ def _step_audio(root: Path, folder: str, number: int, key: str) -> Path | None:
         found = next((p for old in reversed(merged) for e in AUDIO_EXTENSIONS
                       for p in sorted(base.parent.glob(f"[0-9][0-9]-{old}{e}"))), None)
     return found
+
+
+def _step_summary(root: Path, folder: str, number: int, key: str) -> dict[str, str] | None:
+    """The written summary of a step, <phase folder>/audio/<NN>-<key>-resume.md (uqac_agent.step_summary), for
+    the page: {name, path} relative to the project; None when there is none."""
+    if not key:
+        return None
+    base = root / folder / "audio"
+    found = base / f"{number:02d}-{key}-resume.md"
+    if not found.is_file():  # recorded under another number (the phase's steps were renumbered)
+        found = next(iter(sorted(base.glob(f"[0-9][0-9]-{key}-resume.md"))), None)
+    if found is None:
+        return None
+    return {"name": found.name, "path": found.relative_to(root).as_posix()}
 
 
 def _old_card_keys() -> dict[str, tuple[str, ...]]:
