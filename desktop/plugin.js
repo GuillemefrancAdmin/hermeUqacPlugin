@@ -11,7 +11,7 @@
  *    maintenant », then the dashboard (key-figure tiles, Avancement, Activité récente, deliverables, figures,
  *    SourceBook, history). Data: GET /workspace/{id}/phases (its « summary », with « timeline »).
  *  - Phase (from the stepper): status, the agent's resume note, the kanban board drawn like Hermes's Kanban page,
- *    « Recommencer cette phase à zéro » (each step's audio is in its box of the status). To show more in every phase view, add a
+ *    « SourceBook de la phase », « Recommencer cette phase à zéro » (each step's audio is in its box of the status). To show more in every phase view, add a
  *    component to PHASE_SECTIONS: it receives { phase, project, data }.
  * Phases after BUILT_PHASES (4 to 6) are marked « En construction »: badge in Avancement, mark in the stepper,
  * banner at the top of their phase view (ConstructionSection).
@@ -594,7 +594,6 @@ function StatusSection({ phase, project }) {
       h('span', { className: 'uqac-soft uqac-small' }, phase.board_exists ? `${c.done} / ${c.total} étapes terminées` : `${plural(c.total, 'étape prévue', 'étapes prévues')}`),
       c.waiting > 0 && h(Chip, { tone: 'is-waiting', dot: true }, `${c.waiting} en attente de vous`)),
     phase.board_exists && h(Bar, { done: c.done, total: c.total, finished: phase.status === 'done' }),
-    h(PhaseSourceBook, { phase, project }),
     h(StepFlow, { phase, project }))
 }
 
@@ -622,24 +621,29 @@ function NotebookLink({ nb, children }) {
   }, children || `\u{1F4DA} ${nb.title || nb.id}${nb.sources != null ? ` · ${plural(nb.sources, 'source')}` : ''}`)
 }
 
-// The phase's own SourceBook notebook (its documents, questions and answers, deliverable and web references): a click
-// opens it in SourceBook; and its web references file (shown in Hermes when clicked).
-function PhaseSourceBook({ phase, project }) {
+// « SourceBook de la phase », its own card: the phase's notebook (its documents, questions and answers, deliverable
+// and web references), opened in SourceBook on a click, and its web references file (shown in Hermes when clicked).
+function PhaseSourceBookSection({ phase, project }) {
   const nb = phase.notebook
   const refs = phase.web_refs
   const later = Number(phase.number) === 1 ? 'créé quand la première étape est acceptée' : 'créé au départ de la phase'
-  return h('div', { className: 'flex flex-wrap items-center gap-x-4 gap-y-1 uqac-small' },
-    h('span', { className: 'flex items-center gap-1.5' },
-      h('span', { className: 'uqac-muted' }, 'SourceBook de la phase :'),
-      nb ? h(NotebookLink, { nb }) : h('span', { className: 'uqac-soft' }, `pas encore de notebook (${later})`)),
-    refs && h('span', { className: 'flex items-center gap-1.5' },
-      h('span', { className: 'uqac-muted' }, 'Références web :'),
-      h('button', {
-        type: 'button',
-        className: 'uqac-link uqac-focus',
-        title: `Ouvrir ${refs.path}`,
-        onClick: () => openDocument(project, { name: refs.name, path: refs.path })
-      }, `\u{1F310} ${plural(refs.count, 'page')}`)))
+  return h(Section, { title: 'SourceBook de la phase', aside: nb?.sources != null ? plural(nb.sources, 'source') : '' },
+    h('div', { className: 'uqac-rows' },
+      h(Field, { label: 'Notebook', value: nb ? h(NotebookLink, { nb, children: `\u{1F4DA} ${nb.title || nb.id}` }) : `pas encore de notebook (${later})` }),
+      h(Field, { label: 'Contenu', value: 'Les documents de la phase (userfileinput/, userreference/), son livrable et chaque page web consultée ; mis à jour après chaque étape acceptée.' }),
+      h(Field, {
+        label: 'Références web',
+        value: refs
+          ? h('button', {
+            type: 'button',
+            className: 'uqac-link uqac-focus',
+            title: `Ouvrir ${refs.path}`,
+            onClick: () => openDocument(project, { name: refs.name, path: refs.path })
+          }, `\u{1F310} ${plural(refs.count, 'page')} · ${refs.name}`)
+          : 'aucune page web inscrite pour l\u2019instant'
+      })),
+    nb && h('div', {},
+      h(Button, { size: 'sm', variant: 'outline', onClick: () => openNotebook(nb.id), children: 'Ouvrir dans SourceBook' })))
 }
 
 // The phase's steps chained like the phases in « Avancement », each box coloured by the step's state; under each, the
@@ -1211,7 +1215,7 @@ function RestartSection({ phase, project }) {
     h(RestartDialog, { phase, project, open, onClose: () => setOpen(false) }))
 }
 
-const PHASE_SECTIONS = [ConstructionSection, StatusSection, ResumeSection, CardsSection, RestartSection]
+const PHASE_SECTIONS = [ConstructionSection, StatusSection, PhaseSourceBookSection, ResumeSection, CardsSection, RestartSection]
 
 // ---------------------------------------------------------------------------
 // Dashboard: the project at a glance

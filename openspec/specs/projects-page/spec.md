@@ -113,20 +113,20 @@ The phase status SHALL show every step of the phase in process order, chained li
 - **WHEN** the user opens phase 1 of a project whose board still holds the old cards « Nom du projet et dossier » and « Documents de référence », both done
 - **THEN** the first step shows as « 1 · Initialisation du projet », done, with the documents, questions file and audio of the merged step, and the steps after it numbered from 2
 
-### Requirement: The phase's SourceBook in its status
-The phase status SHALL show the phase's own SourceBook notebook, title and number of sources, as a link: a click SHALL open Hermes's SourceBook page on that notebook (the page saves its id as SourceBook's active notebook, then navigates to /sourcebook). A phase without a notebook yet SHALL say when it will be created (phase 1: when its first step is accepted; the others: when the phase starts). The web references file SHALL show with its number of pages, a click showing it rendered in Hermes. The dashboard's « SourceBook » card SHALL list the project's notebook, each solution's and each phase's, each opening its notebook in SourceBook when clicked.
+### Requirement: The phase's SourceBook in its own card
+Each phase view SHALL have its own « SourceBook de la phase » card, right after the phase status, showing the phase's own SourceBook notebook (title, with the number of sources beside the card's title) as a link and an « Ouvrir dans SourceBook » button: a click SHALL open Hermes's SourceBook page on that notebook (the page saves its id as SourceBook's active notebook, then navigates to /sourcebook). A phase without a notebook yet SHALL say when it will be created (phase 1: when its first step is accepted; the others: when the phase starts). The web references file SHALL show with its number of pages, a click showing it rendered in Hermes. The dashboard's « SourceBook » card SHALL list the project's notebook, each solution's and each phase's, each opening its notebook in SourceBook when clicked.
 
 #### Scenario: Phase 2 with web references
 - **WHEN** the user opens phase 2 after the agent recorded three web pages
-- **THEN** the status shows « SourceBook de la phase : UQAC · <projet> · 2 · Dossier d'opportunité · n sources » and « Références web : 3 pages »
+- **THEN** the « SourceBook de la phase » card shows the notebook « UQAC · <projet> · 2 · Dossier d'opportunité », « n sources », and « Références web : 3 pages »
 
 #### Scenario: Jump to the phase's notebook
-- **WHEN** the user clicks the phase's SourceBook link
+- **WHEN** the user clicks the phase's notebook or « Ouvrir dans SourceBook »
 - **THEN** Hermes's SourceBook page opens with that phase's notebook selected
 
 #### Scenario: Phase without its notebook yet
 - **WHEN** the user opens phase 1 of a project whose first step is not accepted yet
-- **THEN** the status says « SourceBook de la phase : pas encore de notebook (créé quand la première étape est acceptée) »
+- **THEN** the « SourceBook de la phase » card says « pas encore de notebook (créé quand la première étape est acceptée) »
 
 ### Requirement: Markdown documents shown in Hermes
 A Markdown document of the project (.md, .markdown or .txt) opened from the page SHALL be shown in a window of the page, rendered as HTML with Hermes's Markdown renderer (headings, lists, tables), with its name, its path, when it changed, « Ouvrir dans Windows » and « Fermer ». The page SHALL read it through the backend (GET /workspace/{id}/document) and only inside the project; a file over 2 MB SHALL say to open it in Windows. Any other file SHALL keep opening on this computer.
