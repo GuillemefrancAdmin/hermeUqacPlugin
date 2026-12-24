@@ -1,0 +1,8 @@
+{
+  "workbench.editorAssociations": {
+    "*.drawio": "hediet.vscode-drawio-text",
+    "*.dio": "hediet.vscode-drawio-text",
+    "*.drawio.svg": "hediet.vscode-drawio-text",
+    "*.drawio.png": "hediet.vscode-drawio"
+  }
+}
