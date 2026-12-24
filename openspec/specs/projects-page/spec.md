@@ -12,7 +12,7 @@ The plugin SHALL add a « UQAC Projets » page to the Hermes Desktop sidebar (ro
 - **THEN** the page opens on the projects home, in the app's current theme
 
 ### Requirement: Projects home
-The page SHALL open on a projects home: a header (title, number of projects, number waiting for the user, « + Nouveau projet ») and one card per project. A card SHALL show the project's name, its current phase number and name, a phase stepper, the steps done out of the steps of the current phase, the time of its last activity, and « Reprendre ». A project with a step « En attente de vous » SHALL be marked on its card.
+The page SHALL open on a projects home: a header (title, number of projects, number waiting for the user, « + Nouveau projet ») and the projects, as one card per project or, when the user chooses « Liste », as a table with one row per project (Projet, Phase, Avancement, En attente, Livrable, Activité, « Reprendre »). The choice SHALL be kept between visits. A card SHALL show the project's name, its current phase number and name, a phase stepper, the steps done out of the steps of the current phase, the time of its last activity, and « Reprendre ». A project with a step « En attente de vous » SHALL be marked on its card or row. A click on a column title « Projet », « Phase » or « Activité » SHALL sort by it.
 
 #### Scenario: Two projects, one waiting
 - **GIVEN** « Test DO » in phase 3 with 2 of 8 steps done, and « Ventoux » in phase 1 with a step waiting for the user
@@ -39,18 +39,18 @@ The home SHALL offer a search field (matching the project's name or folder, acce
 - **THEN** only the projects with a step waiting for the user remain, and an empty result says so with a way back to « Tous »
 
 ### Requirement: Project view
-Clicking a project's card SHALL open its view: a back link « ← Projets », the project's name, a badge with its current phase, « Reprendre » as the only primary action, and a « ⋯ » menu with Ouvrir le dossier, Ouvrir the latest deliverable (when one exists), Recommencer la phase and Supprimer. A phase stepper (0 · Installation, then phases 1 to 6; done, current or to come) SHALL let the user switch between the dashboard and each phase. The view SHALL open on the dashboard.
+Clicking a project's card or row SHALL open its view: a back link « ← Projets », the project's name, a status badge (En cours, En attente de vous or Projet terminé), a badge with its current phase, a line of facts (promoteur and service, creation date, last activity, latest deliverable with its version and status, each left out until it exists), « Reprendre », and a « ⋯ » menu with Ouvrir le dossier, Ouvrir the latest deliverable (when one exists), Recommencer la phase and Supprimer. One tab bar SHALL let the user switch between « Tableau de bord » and the phase stepper (0 · Installation, then phases 1 to 6; done ✓, waiting for the user !, current or to come), the selected tab underlined. The view SHALL open on the dashboard.
 
 #### Scenario: Opening a project
 - **WHEN** the user clicks the card of « Test DO »
-- **THEN** its dashboard opens, the stepper shows phases 1 and 2 done, 3 current, 4 to 6 to come, and « Reprendre » sends `/uqac resume <dossier>` to a chat with the uqac agent
+- **THEN** its dashboard opens, the tab bar shows phases 1 and 2 done, 3 current, 4 to 6 to come, and « Reprendre » sends `/uqac resume <dossier>` to a chat with the uqac agent
 
 #### Scenario: Going back
 - **WHEN** the user clicks « ← Projets »
 - **THEN** the projects home shows again, with the search, filter and sort as they were
 
 ### Requirement: Installation view
-« 0 · Installation » in the phase stepper SHALL open the setup of this Hermes: the Hermes version (with its commit and date), Hermes Desktop's version, Python and the Hermes folder; the UQAC plugin's version in every agent that has it, the date it was installed or last updated, and whether Hermes found a newer version; each UQAC agent's version against the one shipped with the plugin; and, for every agent, all its plugins with their version, on or off, the date they were installed or last updated, their update state (« À jour », « Mise à jour disponible », « Non vérifié ») and their source. « Vérifier les mises à jour » SHALL run Hermes's plugin update check in every agent. « Mettre à jour le plugin UQAC » SHALL do what `/uqac update` does, in the background, showing its steps while it runs and its result after. Only one check or update SHALL run at a time. After an update that changed the plugin, « Redémarrer Hermes Desktop » SHALL be offered, and run only once the user confirms. Data: `GET /setup`; `POST /setup/check`, `/setup/update`, `/setup/restart`.
+« 0 · Installation » in the tab bar SHALL open the setup of this Hermes: the Hermes version (with its commit and date), Hermes Desktop's version, Python and the Hermes folder; the UQAC plugin's version in every agent that has it, the date it was installed or last updated, and whether Hermes found a newer version; each UQAC agent's version against the one shipped with the plugin; and, for every agent, all its plugins with their version, on or off, the date they were installed or last updated, their update state (« À jour », « Mise à jour disponible », « Non vérifié ») and their source. « Vérifier les mises à jour » SHALL run Hermes's plugin update check in every agent. « Mettre à jour le plugin UQAC » SHALL do what `/uqac update` does, in the background, showing its steps while it runs and its result after. Only one check or update SHALL run at a time. After an update that changed the plugin, « Redémarrer Hermes Desktop » SHALL be offered, and run only once the user confirms. Data: `GET /setup`; `POST /setup/check`, `/setup/update`, `/setup/restart`.
 
 #### Scenario: Seeing what is installed
 - **WHEN** the user clicks « 0 · Installation » in a project
@@ -61,7 +61,7 @@ Clicking a project's card SHALL open its view: a back link « ← Projets », th
 - **THEN** both buttons are disabled, the update's steps show as they happen, the result lists each agent's update, and « Redémarrer Hermes Desktop » appears; nothing restarts until the user confirms it
 
 ### Requirement: À faire maintenant
-The project view SHALL show what to do now: the step waiting for the user first, else the current step of the current phase, with the agent's next action from the resume note when there is one.
+The project view SHALL show what to do now, as its first card: the step waiting for the user first, else the current step of the current phase (with its number in the phase), with the agent's next action from the resume note when there is one, and a « Reprendre » button (« Répondre à l'agent » when the step waits for the user) that opens the chat as the header's does.
 
 #### Scenario: A step waits for the user
 - **GIVEN** the current phase has a card « En attente de vous »
@@ -92,14 +92,14 @@ The dashboard SHALL show « Activité récente »: the project's events, newest 
 - **THEN** within 15 seconds the timeline's first event reads « Étape terminée · Préciser les besoins, la portée… » with phase 3 and the time, and the project's card on the home shows « il y a quelques minutes » or less
 
 ### Requirement: Phase view
-Each phase of the stepper SHALL open a view with the phase's status (done, current or to come), for the current phase the agent's resume note, the phase's kanban board in process order with one column per status, and « Recommencer cette phase à zéro » for a started phase. A phase whose board does not exist yet SHALL say how many steps it will get. Reading the page SHALL never create a board. New content SHALL be addable to every phase view as one more section.
+Each phase of the tab bar SHALL open a view with the phase's status (done, current or to come), for the current phase the agent's resume note, the phase's steps (as a checklist, or as its kanban board in process order with one column per status, the user's choice « Étapes » / « Tableau » kept between visits), and « Recommencer cette phase à zéro » for a started phase. A phase whose board does not exist yet SHALL say how many steps it will get. Reading the page SHALL never create a board. New content SHALL be addable to every phase view as one more section.
 
 #### Scenario: Project in phase 1
 - **WHEN** the user opens phase 1 of a project in phase 1
-- **THEN** the view shows « En cours » and the cards of its board; phases 2 to 6 show as to come in the stepper, each saying how many steps it will get
+- **THEN** the view shows « En cours » and the steps of its board; phases 2 to 6 show as to come in the tab bar, each saying how many steps it will get
 
 ### Requirement: Steps of the phase in its status
-The phase view's « Avancement de la phase » card SHALL show every step of the phase in process order, chained like the phases in « Avancement », each box with its number, its name and its state (Terminée, Étape courante, En cours, En revue, En attente de vous or À venir) in the dashboard's colours. A phase without a board SHALL show its planned steps as to come. A board not yet moved to agents/phases.yaml's steps SHALL show its old cards merged into the step that replaces them (uqac_kanban.MERGED_CARDS), done when all of them are done. Under each step the page SHALL list the documents the step works from that exist in the project (« inputs » of its card in agents/phases.yaml, globs from the phase folder), its questions-and-answers files (« questions » of its card, and the step-transition log once it holds the step's answer), and the step's written summary (`audio/<NN>-<key>-resume.md`), each opening when clicked, and, from the moment the agent records it (`step_summary`, before the user approves the step), its audio file with « ▶ Écouter ». A document SHALL open only from inside the project, and a program SHALL never be started: it is shown selected in Explorer.
+The phase view's « Avancement de la phase » card SHALL show every step of the phase in process order as a checklist, each row with its number (✓ when done, ! when waiting for the user), its name, what it does and its state (Terminée, Étape courante, En cours, En revue, En attente de vous or À venir) in the dashboard's colours, the current step highlighted. A started step SHALL show its gate: « Résumé écrit », « Résumé audio » and « Go donné », each checked or not; a done step SHALL show only what it has, then « Go donné ». A phase without a board SHALL show its planned steps as to come. A board not yet moved to agents/phases.yaml's steps SHALL show its old cards merged into the step that replaces them (uqac_kanban.MERGED_CARDS), done when all of them are done. In each step's row the page SHALL show, as one chip per file, the documents the step works from that exist in the project (« inputs » of its card in agents/phases.yaml, globs from the phase folder), its questions-and-answers files (« questions » of its card, and the step-transition log once it holds the step's answer), and the step's written summary (`audio/<NN>-<key>-resume.md`), each opening when clicked, and, from the moment the agent records it (`step_summary`, before the user approves the step), its audio file with « Écouter ». A document SHALL open only from inside the project, and a program SHALL never be started: it is shown selected in Explorer.
 
 #### Scenario: Finished phase 1
 - **WHEN** the user opens phase 1 after all its steps are done
@@ -107,7 +107,7 @@ The phase view's « Avancement de la phase » card SHALL show every step of the 
 
 #### Scenario: Documents and audio of a step
 - **WHEN** the user looks at step « Questions : besoin » of a finished phase 1
-- **THEN** under it are the document review and the « 2-Personnes » questions file, its own « 3-Besoin » questions-and-answers file, and its audio file 06-besoin.mp3 with « ▶ Écouter »
+- **THEN** under it are the document review and the « 2-Personnes » questions file, its own « 3-Besoin » questions-and-answers file, and its audio file 06-besoin.mp3 with « Écouter »
 
 #### Scenario: Board not yet moved to the merged first step
 - **WHEN** the user opens phase 1 of a project whose board still holds the old cards « Nom du projet et dossier » and « Documents de référence », both done
@@ -140,14 +140,14 @@ A Markdown document of the project (.md, .markdown or .txt) opened from the page
 - **THEN** a window shows it rendered, its rounds as headings and each answer under its question, without leaving Hermes
 
 ### Requirement: Phases under construction
-Phases 4 to 6 (Planification, Réalisation, Clôture et bilan), which the uqac agent does not run yet, SHALL be marked « 🚧 En construction » wherever the page shows them: a striped badge on their box of « Avancement » with « Pas encore offerte par l'agent uqac. », a 🚧 mark in the phase stepper, and a banner at the top of their phase view saying the agent does not do this phase yet and that phases 1 to 3 are ready. The badge SHALL read in the light and the dark theme.
+Phases 4 to 6 (Planification, Réalisation, Clôture et bilan), which the uqac agent does not run yet, SHALL be marked « En construction » wherever the page shows them, in grey with a lock: a badge on their box of « Avancement », a lock in the tab bar, and a banner at the top of their phase view saying the agent does not do this phase yet and that phases 1 to 3 are ready. The marks SHALL read in the light and the dark theme.
 
 #### Scenario: Opening phase 4
 - **WHEN** the user presses 4 in a project
 - **THEN** the phase view starts with the banner « Phase 4 · Planification : en construction » above the phase's status
 
 ### Requirement: Audio summaries on the dashboard
-The dashboard SHALL have a « Résumés audio » card listing every spoken summary of the project, grouped by phase in step order. Each row SHALL show the step's number and title, its short result (« Étape : »), the transcript (« Résumé : », three lines with « Lire tout » when longer), « ▶ Écouter » and when it was recorded. The data SHALL come from `summary.audio` of `GET /workspace/{id}/phases`.
+The dashboard SHALL have a « Résumés audio » card listing every spoken summary of the project, grouped by phase in step order. Each row SHALL show the step's number and title, its short result (« Étape : »), the transcript (« Résumé : », three lines with « Lire tout » when longer), « Écouter » and when it was recorded. The data SHALL come from `summary.audio` of `GET /workspace/{id}/phases`.
 
 #### Scenario: Project with recordings
 - **WHEN** phase 1 of a project has nine steps done with a recording
@@ -158,21 +158,21 @@ The dashboard SHALL have a « Résumés audio » card listing every spoken summa
 - **THEN** the card says that each finished step will have one
 
 ### Requirement: Audio summaries in the phase view
-A phase's view SHALL NOT have a « Résumés audio » section: each step's recording is under its box in the phase status. The kanban cards SHALL NOT carry the player.
+A phase's view SHALL NOT have a « Résumés audio » section: each step's recording is in its row of the phase checklist. The kanban cards SHALL NOT carry the player.
 
 #### Scenario: Phase with recordings
 - **WHEN** the user opens phase 3 and steps 1 and 2 have a recording
-- **THEN** there is no « Résumés audio » section; the boxes of steps 1 and 2 in the status each show their audio file with « ▶ Écouter »
+- **THEN** there is no « Résumés audio » section; the rows of steps 1 and 2 in the checklist each show « Écouter »
 
 ### Requirement: Spoken summary played in the page
-A done step that has a spoken summary SHALL show « ▶ Écouter » in « Résumés audio » on the dashboard and under its box in the phase status. It SHALL play the recording inside the page with play, pause and its progress; only one recording SHALL play at a time. The player SHALL offer to open the file in Windows. A recording larger than 20 MB SHALL open in Windows instead.
+A done step that has a spoken summary SHALL show « Écouter » in « Résumés audio » on the dashboard and in its row of the phase checklist. It SHALL play the recording inside the page with play, pause and its progress; only one recording SHALL play at a time. The player SHALL offer to open the file in Windows. A recording larger than 20 MB SHALL open in Windows instead.
 
 #### Scenario: Listening to a step
-- **WHEN** the user clicks « ▶ Écouter » on the done step 2 of phase 3
+- **WHEN** the user clicks « Écouter » on the done step 2 of phase 3
 - **THEN** `3-dossier-affaires/audio/02-besoins-portee.mp3` plays in the page and its button turns to « ❚❚ Pause »
 
 #### Scenario: Missing recording
-- **WHEN** the recording was deleted after the page loaded and the user clicks « ▶ Écouter »
+- **WHEN** the recording was deleted after the page loaded and the user clicks « Écouter »
 - **THEN** the page says « Pas de résumé audio pour cette étape. » and nothing plays
 
 ### Requirement: Keyboard shortcuts
@@ -221,8 +221,19 @@ The project's dashboard and each phase's view SHALL be built from the same secti
 - « Avancement »: the six phases for the project, « Avancement de la phase » (its steps) for a phase;
 - the SourceBook card: « SourceBook du projet » or « SourceBook de la phase »;
 - « En attente de vous », « Activité récente », the deliverables (« Livrable de la phase »), the key figures (shown in the phase whose dossier they come from) and « Historique », each filtered to the phase.
-The phase view SHALL leave out « Résumés audio » (each step plays its own) and « Le projet », and SHALL add below the grid its own cards: the resume note, the kanban board and « Recommencer cette phase à zéro ». A phase still in construction SHALL show its banner first.
+The dashboard SHALL lay its sections out as: the tiles; « Avancement » across the full width (the project only); the main work in a left column two thirds wide (« Avancement de la phase », « En attente de vous », the deliverables, « Activité récente », « Résumés audio ») and the context in a right column one third wide (the resume note, the SourceBook card, the key figures, « Le projet »), one column when the page is narrow; then « Historique » and « Recommencer cette phase à zéro », folded until the user opens them. « Le projet » SHALL start folded too. A folded card SHALL remember whether the user opened it. The phase view SHALL leave out « Résumés audio » (each step plays its own) and « Le projet ». A phase still in construction SHALL show its banner first.
 
 #### Scenario: Phase 2 of a project in phase 3
 - **WHEN** the user opens phase 2
-- **THEN** its tiles, « Avancement de la phase », « SourceBook de la phase », activity, « Livrable de la phase » (the dossier d'opportunité) and history are those of phase 2 only, laid out like the dashboard, followed by its kanban board
+- **THEN** its tiles, « Avancement de la phase », « SourceBook de la phase », activity, « Livrable de la phase » (the dossier d'opportunité) and history are those of phase 2 only, laid out like the dashboard, its steps shown as a checklist or, with « Tableau », as its kanban board
+
+### Requirement: One visual system
+The page SHALL draw every icon from one set of line icons, in the text's colour, never with emoji or text symbols. The states SHALL take their colours from the Hermes theme (done, current, waiting for the user, to come), so the page reads the same in the light and the dark theme. A section with nothing to show SHALL say so in a dashed box with an icon and a sentence. Long names SHALL be cut with an ellipsis and shown whole in a tooltip. Switching tabs or the home's layout SHALL fade the new content in, and no animation SHALL run when the system asks for reduced motion.
+
+#### Scenario: Dark theme
+- **WHEN** the user switches Hermes to the dark theme with a project's dashboard open
+- **THEN** the phase boxes, chips, checklist and tiles take the dark theme's colours, with no light pastel box left
+
+#### Scenario: Project list
+- **WHEN** the user chooses « Liste » on the home, then clicks « Phase »
+- **THEN** the projects show as a table sorted by phase, and the home opens as a table at the next visit

@@ -2,20 +2,24 @@
  * UQAC Projets — Hermes Desktop page of the uqac-project-management plugin (it replaces Projects Hub for UQAC projects).
  *
  * Sidebar « UQAC Projets » (/uqac-projets), three views in one route (page state, kept in sessionStorage):
- *  - Home: one card per UQAC project (AGENTS.md « Type : UQAC ») with its current phase, a mini phase stepper, the
- *    steps done, « En attente de vous », the last activity and « Reprendre »; search (name or folder), filter (Tous,
- *    En attente de vous, En cours, Terminés) and sort (Activité récente, Nom, Phase), the last two kept in
+ *  - Home: the UQAC projects (AGENTS.md « Type : UQAC ») as cards or as a table (« Cartes » / « Liste »), each with
+ *    its current phase, a mini phase stepper, the steps done, « En attente de vous », its deliverable, the last
+ *    activity and « Reprendre »; search (name or folder), filter (Tous, En attente de vous, En cours, Terminés) and
+ *    sort (Activité récente, Nom, Phase; a table's column title sorts too), the filter, sort and layout kept in
  *    localStorage. Data: GET /projects.
- *  - Project: « ← Projets », name, phase badge, « Reprendre », a « ⋯ » menu (Ouvrir le dossier, Ouvrir the latest
- *    deliverable, Recommencer la phase, Supprimer), a phase stepper (0 · Installation, phases 1 to 6), « À faire
- *    maintenant », then the dashboard (key-figure tiles, Avancement, Activité récente, deliverables, figures,
- *    SourceBook, history). Data: GET /workspace/{id}/phases (its « summary », with « timeline »).
- *  - Phase (from the stepper): status, the agent's resume note, the kanban board drawn like Hermes's Kanban page,
- *    « SourceBook de la phase », « Recommencer cette phase à zéro » (each step's audio is in its box of the status). To show more in every phase view, add a
- *    component to PHASE_SECTIONS: it receives { phase, project, data }.
- * Phases after BUILT_PHASES (4 to 6) are marked « En construction »: badge in Avancement, mark in the stepper,
- * banner at the top of their phase view (ConstructionSection).
- * A done step with a spoken summary plays it in the page (« ▶ Écouter »: GET /workspace/{id}/audio, one at a time;
+ *  - Project: « ← Projets », name, status badge, phase badge, a line of facts (promoteur, created, last activity,
+ *    latest deliverable), « Reprendre », a « ⋯ » menu (Ouvrir le dossier, Ouvrir the latest deliverable, Recommencer
+ *    la phase, Supprimer), one tab bar (Tableau de bord, 0 · Installation, phases 1 to 6), « À faire maintenant » with
+ *    its « Reprendre », then the dashboard: tiles, « Avancement » (full width), the main work on the left (2/3),
+ *    the context on the right (1/3), and folded cards below (DASHBOARD). Data: GET /workspace/{id}/phases.
+ *  - Phase (from the tab bar): the same dashboard scoped to the phase, with « Avancement de la phase » (its steps as a
+ *    checklist with their gate, files and audio, or its kanban board drawn like Hermes's Kanban page), the agent's
+ *    resume note, « SourceBook de la phase » and « Recommencer cette phase à zéro » (folded). To show more, add a
+ *    component to DASHBOARD.phase.
+ * Phases after BUILT_PHASES (4 to 6) are marked « En construction », grey with a lock: in Avancement, in the tab
+ * bar and as a banner at the top of their phase view (ConstructionSection).
+ * Icons: one inline line-icon set (ICONS, Icon), no emoji. Colours: the theme's (--uqac-done, -current, -attention).
+ * A done step with a spoken summary plays it in the page (« Écouter »: GET /workspace/{id}/audio, one at a time;
  * over 20 MB or on request it opens in Windows: POST /workspace/{id}/open, what « audio »).
  * « Nouveau projet » / « Reprendre »: open a chat with the uqac agent (host.newChat) and send /uqac newProject or
  * /uqac resume <dossier> in it (host.composer.submit); when the app cannot, the command is copied to the clipboard.
@@ -179,27 +183,25 @@ const CSS = `
 .uqac-page *{box-sizing:border-box}
 /* Radix ScrollArea lays its content out as a table, which lets a wide kanban widen the whole column */
 .uqac-page [data-radix-scroll-area-viewport]>div{display:block!important;min-width:0!important}
-.uqac-header{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px;padding:18px 24px 14px}
-.uqac-h1{font-size:20px;font-weight:600;line-height:1.2;margin:0}
+.uqac-header{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px;padding:20px 24px 14px}
+.uqac-h1{font-size:22px;font-weight:650;letter-spacing:-.01em;line-height:1.2;margin:0}
 .uqac-sub{font-size:12px;color:var(--ui-text-tertiary);margin-top:4px}
 .uqac-toolbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;padding:0 24px 14px}
-.uqac-body{padding:0 24px 24px;display:flex;flex-direction:column;gap:14px}
+.uqac-body{padding:0 24px 24px;display:flex;flex-direction:column;gap:14px;container-type:inline-size}
 .uqac-card{background:var(--ui-bg-card,var(--ui-bg-elevated,transparent));border:1px solid var(--uqac-line);border-radius:var(--portal-radius-card,8px)}
 .uqac-grid{display:grid;gap:12px;grid-template-columns:repeat(auto-fill,minmax(min(100%,300px),1fr))}
 .uqac-pcard{display:flex;flex-direction:column;gap:10px;padding:14px;cursor:pointer;text-align:left;transition:border-color .12s ease-out}
 .uqac-pcard:hover{border-color:var(--uqac-line-strong)}
 .uqac-pcard.is-waiting{border-left:3px solid var(--uqac-attention)}
 .uqac-focus:focus-visible,.uqac-pcard:focus-visible,.uqac-step:focus-visible,.uqac-link:focus-visible{outline:2px solid var(--uqac-current);outline-offset:2px}
-.uqac-pname{font-size:15px;font-weight:600;line-height:1.25;margin:0;word-break:break-word}
+.uqac-pname{font-size:15px;font-weight:600;line-height:1.25;margin:0;word-break:break-word;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .uqac-row-between{display:flex;align-items:center;justify-content:space-between;gap:8px}
-.uqac-tiles{display:grid;gap:10px;grid-template-columns:repeat(auto-fill,minmax(min(100%,170px),1fr))}
-.uqac-tile{padding:12px 14px;display:flex;flex-direction:column;gap:4px;min-width:0}
-.uqac-tile-label{font-size:11px;color:var(--ui-text-tertiary);text-transform:uppercase;letter-spacing:.04em}
-.uqac-tile-value{font-size:18px;font-weight:600;font-variant-numeric:tabular-nums;line-height:1.25;word-break:break-word}
+.uqac-tiles{display:grid;gap:10px;grid-template-columns:repeat(auto-fit,minmax(min(100%,170px),1fr))}
+.uqac-tile{padding:10px 12px;display:flex;flex-direction:column;gap:4px;min-width:0}
+.uqac-tile-label{display:flex;align-items:center;gap:6px;font-size:11px;font-weight:500;color:var(--ui-text-tertiary);text-transform:uppercase;letter-spacing:.04em}
+.uqac-tile-value{font-size:17px;font-weight:600;font-variant-numeric:tabular-nums;line-height:1.25;word-break:break-word}
 .uqac-tile-value.is-waiting{color:var(--uqac-attention)}
 .uqac-tile-note{font-size:11px;color:var(--ui-text-tertiary);overflow:hidden;text-overflow:ellipsis;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
-.uqac-cols{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(min(100%,400px),1fr));align-items:start}
-.uqac-span{grid-column:1/-1}
 .uqac-aud-phase{font-size:11px;font-weight:700;letter-spacing:.04em;text-transform:uppercase;color:var(--ui-text-tertiary);padding:10px 0 2px}
 .uqac-aud-row{display:flex;gap:12px;align-items:flex-start;padding:10px 0;border-top:1px solid var(--uqac-line)}
 .uqac-aud-num{flex:0 0 28px;height:28px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;background:color-mix(in srgb,var(--uqac-done) 16%,transparent);color:var(--uqac-done)}
@@ -207,7 +209,13 @@ const CSS = `
 .uqac-aud-text.is-short{overflow:hidden;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical}
 .uqac-aud-side{flex:0 0 auto;display:flex;flex-direction:column;align-items:flex-end;gap:4px;min-width:150px}
 .uqac-section{padding:14px 16px;display:flex;flex-direction:column;gap:10px;min-width:0}
-.uqac-section-title{font-size:13px;font-weight:600;margin:0}
+.uqac-section-head{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:20px;flex-wrap:wrap}
+.uqac-section-title{display:inline-flex;align-items:center;gap:7px;font-size:13px;font-weight:600;margin:0}
+.uqac-section-title>.uqac-ico{color:var(--ui-text-tertiary)}
+.uqac-fold{display:inline-flex;align-items:center;gap:7px;background:none;border:0;padding:0;font:inherit;color:inherit;cursor:pointer}
+.uqac-fold>.uqac-ico{color:var(--ui-text-tertiary)}
+.uqac-fold .uqac-chev{transition:transform .15s ease-out}
+.uqac-fold[aria-expanded="false"] .uqac-chev{transform:rotate(-90deg)}
 .uqac-rows{display:flex;flex-direction:column}
 .uqac-rows>*+*{border-top:1px solid var(--uqac-line)}
 .uqac-row{display:flex;gap:10px;align-items:flex-start;padding:8px 0;font-size:12px;min-width:0}
@@ -241,13 +249,14 @@ const CSS = `
 .uqac-step-num{width:20px;height:20px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;border:1.5px solid var(--uqac-line-strong);flex-shrink:0}
 .uqac-step.is-done .uqac-step-num{background:var(--uqac-done);border-color:var(--uqac-done);color:#fff}
 .uqac-step.is-current .uqac-step-num{border-color:var(--uqac-current);color:var(--uqac-current);box-shadow:0 0 0 3px color-mix(in srgb,var(--uqac-current) 18%,transparent)}
+.uqac-step.is-waiting .uqac-step-num{border-color:var(--uqac-attention);color:var(--uqac-attention);background:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--uqac-attention) 18%,transparent)}
+.uqac-step .uqac-lock{color:var(--ui-text-tertiary)}
 .uqac-step-line{flex:1 1 10px;min-width:6px;max-width:40px;height:2px;background:var(--uqac-line)}
 .uqac-step-line.is-done{background:var(--uqac-done)}
-.uqac-wip{display:inline-flex;align-items:center;justify-content:center;gap:4px;padding:2px 8px;border-radius:5px;font-size:11px;font-weight:800;letter-spacing:.04em;text-transform:uppercase;color:#1f1300;border:1.5px solid #b45309;background:repeating-linear-gradient(135deg,#fbbf24 0 10px,#fcd34d 10px 20px);white-space:nowrap}
-.uqac-wip-mini{padding:0 4px;font-size:11px;line-height:16px}
-.uqac-wip-banner{display:flex;align-items:flex-start;gap:12px;padding:14px 16px;border-radius:10px;border:2px solid #b45309;color:#1f1300;background:repeating-linear-gradient(135deg,#fde68a 0 18px,#fcd34d 18px 36px)}
-.uqac-wip-banner b{font-size:15px}
-.uqac-wip-banner .uqac-wip-icon{font-size:26px;line-height:1}
+.uqac-wip{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:999px;font-size:11px;font-weight:500;color:var(--ui-text-tertiary);border:1px dashed var(--uqac-line-strong);background:var(--uqac-ink-wash);white-space:nowrap}
+.uqac-wip-banner{display:flex;align-items:flex-start;gap:12px;padding:12px 16px;border-radius:var(--portal-radius-card,8px);border:1px solid var(--uqac-line);border-left:3px solid var(--uqac-line-strong);background:var(--uqac-ink-wash);color:var(--ui-text-secondary)}
+.uqac-wip-banner b{font-size:13px;color:var(--ui-text-primary)}
+.uqac-wip-banner>.uqac-ico{color:var(--ui-text-tertiary);margin-top:1px}
 .uqac-view-tab{border:1px solid var(--uqac-line);background:none;border-radius:6px;padding:5px 10px;font:inherit;font-size:12px;color:var(--ui-text-secondary);cursor:pointer;white-space:nowrap}
 .uqac-view-tab:hover{background:var(--uqac-ink-wash)}
 .uqac-view-tab.is-selected{border-color:var(--uqac-current);color:var(--ui-text-primary);background:color-mix(in srgb,var(--uqac-current) 10%,transparent)}
@@ -259,8 +268,6 @@ const CSS = `
 .uqac-menu-item:hover,.uqac-menu-item:focus-visible{background:var(--uqac-ink-wash);outline:none}
 .uqac-menu-item.is-danger{color:var(--uqac-danger)}
 .uqac-menu-sep{height:1px;background:var(--uqac-line);margin:4px 2px}
-.uqac-now{display:flex;flex-direction:column;gap:4px;padding:12px 16px}
-.uqac-now.is-waiting{border-left:3px solid var(--uqac-attention)}
 .uqac-eyebrow{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.05em;color:var(--ui-text-tertiary)}
 .uqac-tl-icon{width:22px;height:22px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:11px;flex-shrink:0;background:var(--uqac-ink-wash);color:var(--ui-text-secondary)}
 .uqac-tl-icon.is-step{color:var(--uqac-done)}
@@ -279,6 +286,87 @@ const CSS = `
 .uqac-table{width:100%;text-align:left;font-size:12px;border-collapse:collapse}
 .uqac-table th{font-size:11px;font-weight:500;color:var(--ui-text-tertiary);padding:4px 8px}
 .uqac-table td{padding:6px 8px;border-top:1px solid var(--uqac-line);vertical-align:top}
+.uqac-ico{flex-shrink:0;display:inline-block}
+.uqac-inl{display:inline-flex;align-items:center;gap:6px;min-width:0}
+.uqac-stack{display:flex;flex-direction:column;gap:10px;min-width:0}
+/* Project header: back link, name and badges, facts */
+.uqac-back{display:inline-flex;align-items:center;gap:4px}
+.uqac-facts{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:12px;color:var(--ui-text-secondary);margin-top:4px}
+.uqac-fact{display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%}
+.uqac-fact>.uqac-ico{color:var(--ui-text-tertiary)}
+.uqac-fact>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* Project navigation: dashboard, installation, the six phases, as one tab bar */
+.uqac-nav{display:flex;align-items:center;gap:2px;overflow-x:auto;margin:0 24px 14px;border-bottom:1px solid var(--uqac-line)}
+.uqac-nav .uqac-step{border-radius:6px 6px 0 0;padding:8px 10px;border-bottom:2px solid transparent;margin-bottom:-1px}
+.uqac-nav .uqac-step.is-selected{background:none;border-bottom-color:var(--uqac-current);color:var(--ui-text-primary)}
+.uqac-nav-sep{width:1px;height:18px;background:var(--uqac-line);margin:0 6px;flex-shrink:0}
+/* « À faire maintenant »: the first thing on the page */
+.uqac-hero{--hero:var(--uqac-current);display:flex;flex-wrap:wrap;align-items:center;gap:14px;padding:14px 16px;border-left:3px solid var(--hero);background:linear-gradient(90deg,color-mix(in srgb,var(--hero) 8%,transparent),transparent 70%)}
+.uqac-hero.is-waiting{--hero:var(--uqac-attention)}
+.uqac-hero-icon{width:36px;height:36px;border-radius:10px;flex-shrink:0;display:inline-flex;align-items:center;justify-content:center;background:color-mix(in srgb,var(--hero) 15%,transparent);color:var(--hero)}
+.uqac-hero-title{font-size:15px;font-weight:600;line-height:1.3}
+/* Dashboard: main work on the left, context on the right; one column when narrow */
+.uqac-layout{display:grid;gap:14px;grid-template-columns:minmax(0,2fr) minmax(280px,1fr);align-items:start}
+@container (max-width:920px){.uqac-layout{grid-template-columns:minmax(0,1fr)}}
+.uqac-col{display:flex;flex-direction:column;gap:14px;min-width:0}
+/* Phase boxes of « Avancement », coloured from the theme */
+.tone-done{--tone:var(--uqac-done)}.tone-current{--tone:var(--uqac-current)}.tone-upcoming{--tone:var(--uqac-line-strong)}.tone-waiting{--tone:var(--uqac-attention)}
+.uqac-flow{width:100%;min-height:62px;border-radius:8px;padding:8px 10px;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;gap:3px;text-align:left;font:inherit;font-size:12px;font-weight:600;line-height:1.25;color:var(--ui-text-primary);background:var(--ui-bg-card,transparent);border:1px solid var(--uqac-line);border-left:3px solid var(--tone);cursor:default}
+.uqac-flow[data-click]{cursor:pointer}
+.uqac-flow[data-click]:hover{border-color:var(--uqac-line-strong);border-left-color:var(--tone);background:var(--uqac-ink-wash)}
+.uqac-flow.is-strong{background:color-mix(in srgb,var(--tone) 9%,transparent);border-color:color-mix(in srgb,var(--tone) 40%,transparent);border-left-color:var(--tone)}
+.uqac-flow.tone-upcoming{color:var(--ui-text-secondary)}
+.uqac-flow-head{display:flex;align-items:center;gap:5px;color:var(--tone);font-size:11px}
+.uqac-flow.tone-upcoming .uqac-flow-head{color:var(--ui-text-tertiary)}
+.uqac-flow-sub{font-weight:400;font-size:11px;color:var(--ui-text-tertiary)}
+.uqac-flow-arrow{flex:0 0 18px;height:62px;display:flex;align-items:center;justify-content:center;color:var(--ui-text-tertiary)}
+/* Steps of a phase, as a checklist */
+.uqac-steps{display:flex;flex-direction:column;list-style:none;margin:0;padding:0}
+.uqac-steprow{display:grid;grid-template-columns:26px minmax(0,1fr) auto;gap:12px;padding:12px 8px;border-top:1px solid var(--uqac-line);align-items:start;border-radius:6px}
+.uqac-steprow:first-child{border-top:0}
+.uqac-steprow.is-active{background:color-mix(in srgb,var(--uqac-current) 6%,transparent)}
+.uqac-steprow.is-active+.uqac-steprow{border-top-color:transparent}
+.uqac-stepicon{width:26px;height:26px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;border:1.5px solid var(--uqac-line-strong);color:var(--ui-text-tertiary);font-variant-numeric:tabular-nums}
+.uqac-stepicon.tone-done{background:var(--uqac-done);border-color:var(--uqac-done);color:#fff}
+.uqac-stepicon.tone-current{border-color:var(--uqac-current);color:var(--uqac-current);box-shadow:0 0 0 3px color-mix(in srgb,var(--uqac-current) 18%,transparent)}
+.uqac-stepicon.tone-waiting{border-color:var(--uqac-attention);color:var(--uqac-attention);box-shadow:0 0 0 3px color-mix(in srgb,var(--uqac-attention) 18%,transparent)}
+.uqac-step-title{font-size:13px;font-weight:600;line-height:1.3;word-break:break-word}
+.uqac-steprow.is-todo .uqac-step-title{color:var(--ui-text-secondary);font-weight:500}
+.uqac-step-side{display:flex;flex-direction:column;align-items:flex-end;gap:6px}
+.uqac-files{display:flex;flex-wrap:wrap;gap:6px;margin-top:4px}
+.uqac-file{display:inline-flex;align-items:center;gap:5px;max-width:100%;padding:3px 8px;border:1px solid var(--uqac-line);border-radius:6px;background:none;font:inherit;font-size:11px;color:var(--ui-text-secondary);cursor:pointer}
+.uqac-file:hover{border-color:var(--uqac-line-strong);color:var(--ui-text-primary);background:var(--uqac-ink-wash)}
+.uqac-file>.uqac-ico{color:var(--ui-text-tertiary)}
+.uqac-file>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.uqac-gate{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:2px}
+.uqac-gate-item{display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--ui-text-tertiary)}
+.uqac-gate-item.is-ok{color:var(--uqac-done)}
+/* Empty states, icon toggles, the projects table */
+.uqac-empty{display:flex;align-items:center;gap:10px;padding:12px 14px;border:1px dashed var(--uqac-line);border-radius:8px;color:var(--ui-text-tertiary);font-size:12px;line-height:1.4}
+.uqac-empty>.uqac-ico{opacity:.8}
+.uqac-toggle{display:inline-flex;border:1px solid var(--uqac-line-strong);border-radius:var(--portal-radius-control,6px);overflow:hidden}
+.uqac-toggle>button{display:inline-flex;align-items:center;gap:5px;background:none;border:0;padding:5px 9px;font:inherit;font-size:12px;color:var(--ui-text-tertiary);cursor:pointer}
+.uqac-toggle>button+button{border-left:1px solid var(--uqac-line-strong)}
+.uqac-toggle>button:hover{color:var(--ui-text-primary);background:var(--uqac-ink-wash)}
+.uqac-toggle>button[aria-pressed="true"]{color:var(--ui-text-primary);background:color-mix(in srgb,var(--uqac-current) 12%,transparent)}
+.uqac-toggle>button:focus-visible{outline:2px solid var(--uqac-current);outline-offset:-2px}
+.uqac-ptable{overflow-x:auto;padding:0}
+.uqac-ptable table{width:100%;border-collapse:collapse;font-size:12px;text-align:left}
+.uqac-ptable th{font-size:11px;font-weight:500;color:var(--ui-text-tertiary);padding:10px 12px;white-space:nowrap;border-bottom:1px solid var(--uqac-line)}
+.uqac-th{display:inline-flex;align-items:center;gap:4px;background:none;border:0;padding:0;font:inherit;color:inherit;cursor:pointer}
+.uqac-th:hover,.uqac-th.is-sorted{color:var(--ui-text-primary)}
+.uqac-ptable td{padding:10px 12px;border-top:1px solid var(--uqac-line);vertical-align:middle}
+.uqac-ptable tbody tr:first-child td{border-top:0}
+.uqac-ptable tbody tr{cursor:pointer}
+.uqac-ptable tbody tr:hover td{background:var(--uqac-ink-wash)}
+.uqac-ptable tbody tr:focus-visible{outline:2px solid var(--uqac-current);outline-offset:-2px}
+.uqac-ptable tbody tr.is-waiting td:first-child{box-shadow:inset 3px 0 0 var(--uqac-attention)}
+.uqac-cell-name{font-weight:600;max-width:280px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+/* Motion: tabs fade in, controls ease */
+.uqac-fade{animation:uqac-fade .18s ease-out}
+@keyframes uqac-fade{from{opacity:0;transform:translateY(3px)}}
+.uqac-link,.uqac-step,.uqac-view-tab,.uqac-file,.uqac-flow,.uqac-menu-item,.uqac-toggle>button{transition:background-color .12s ease-out,border-color .12s ease-out,color .12s ease-out}
+@media (prefers-reduced-motion:reduce){.uqac-fade{animation:none}.uqac-fold .uqac-chev,.uqac-link,.uqac-step,.uqac-view-tab,.uqac-file,.uqac-flow,.uqac-menu-item,.uqac-toggle>button{transition:none}}
 `
 
 function useStyles() {
@@ -430,7 +518,8 @@ function AudioButton({ project, phase, card }) {
   const p = usePlayer()
   const key = `${project.id}:${phase.number}:${card.number}:${card.key}`
   const mine = p.key === key
-  const label = !mine ? '▶ Écouter' : p.state === 'loading' ? 'Chargement…' : p.state === 'playing' ? '❚❚ Pause' : '▶ Reprendre'
+  const label = !mine ? h(Inl, { icon: 'play', size: 12 }, 'Écouter') : p.state === 'loading' ? 'Chargement…'
+    : p.state === 'playing' ? h(Inl, { icon: 'pause', size: 12 }, 'Pause') : h(Inl, { icon: 'play', size: 12 }, 'Reprendre')
   return h('div', { className: 'uqac-audio', onClick: (e) => e.stopPropagation() },
     h(Button, {
       size: 'sm',
@@ -466,12 +555,87 @@ function Bar({ done, total, finished }) {
     h('span', { style: { width: `${pct}%` } }))
 }
 
-function Section({ title, aside, className = '', children }) {
+// One set of line icons (24-px grid, drawn in currentColor, Lucide style) for the whole page: a path string, or
+// ['c', cx, cy, r] for a circle, or ['r', x, y, width, height, rx] for a rectangle.
+const FILE = 'M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z'
+const ICONS = {
+  check: ['M20 6 9 17l-5-5'],
+  x: ['M18 6 6 18', 'M6 6l12 12'],
+  plus: ['M12 5v14', 'M5 12h14'],
+  file: [FILE, 'M14 2v6h6'],
+  'file-text': [FILE, 'M14 2v6h6', 'M16 13H8', 'M16 17H8', 'M10 9H8'],
+  'file-check': [FILE, 'M14 2v6h6', 'm9 15 2 2 4-4'],
+  notes: ['M12 20h9', 'M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z'],
+  folder: ['M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z'],
+  message: ['M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z'],
+  book: ['M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20'],
+  globe: [['c', 12, 12, 10], 'M2 12h20', 'M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z'],
+  play: ['M7 4v16l13-8z'],
+  pause: [['r', 6, 4, 4, 16, 1], ['r', 14, 4, 4, 16, 1]],
+  headphones: ['M3 14h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a9 9 0 0 1 18 0v7a2 2 0 0 1-2 2h-1a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2h3'],
+  lock: [['r', 3, 11, 18, 11, 2], 'M7 11V7a5 5 0 0 1 10 0v4'],
+  alert: [['c', 12, 12, 10], 'M12 8v4', 'M12 16h.01'],
+  clock: [['c', 12, 12, 10], 'M12 6v6l4 2'],
+  circle: [['c', 12, 12, 9]],
+  dot: [['c', 12, 12, 9], ['c', 12, 12, 3]],
+  'chevron-right': ['m9 18 6-6-6-6'],
+  'chevron-down': ['m6 9 6 6 6-6'],
+  'arrow-left': ['M19 12H5', 'M12 19l-7-7 7-7'],
+  more: ['M5 12h.01', 'M12 12h.01', 'M19 12h.01'],
+  keyboard: [['r', 2, 5, 20, 14, 2], 'M6 9h.01', 'M10 9h.01', 'M14 9h.01', 'M18 9h.01', 'M7 15h10'],
+  grid: [['r', 3, 3, 7, 7, 1], ['r', 14, 3, 7, 7, 1], ['r', 14, 14, 7, 7, 1], ['r', 3, 14, 7, 7, 1]],
+  list: ['M8 6h13', 'M8 12h13', 'M8 18h13', 'M3 6h.01', 'M3 12h.01', 'M3 18h.01'],
+  kanban: [['r', 3, 3, 18, 18, 2], 'M8 7v7', 'M12 7v4', 'M16 7v9'],
+  user: ['M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2', ['c', 12, 7, 4]],
+  calendar: [['r', 3, 4, 18, 18, 2], 'M16 2v4', 'M8 2v4', 'M3 10h18'],
+  activity: ['M22 12h-4l-3 9L9 3l-3 9H2'],
+  chart: ['M3 3v18h18', 'M18 17V9', 'M13 17V5', 'M8 17v-3'],
+  history: ['M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8', 'M3 3v5h5', 'M12 7v5l4 2'],
+  rotate: ['M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8', 'M3 3v5h5'],
+  download: ['M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4', 'M7 10l5 5 5-5', 'M12 15V3'],
+  flag: ['M4 15s1-1 4-1 5 2 8 2 4-1 4-1V3s-1 1-4 1-5-2-8-2-4 1-4 1z', 'M4 22v-7'],
+  package: ['M16.5 9.4 7.55 4.24', 'M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z', 'M3.27 6.96 12 12.01l8.73-5.05', 'M12 22.08V12'],
+  inbox: ['M22 12h-6l-2 3h-4l-2-3H2', 'M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z']
+}
+
+function Icon({ name, size = 14, className = '', strokeWidth = 2 }) {
+  const parts = ICONS[name]
+  if (!parts) return null
+  return h('svg', {
+    className: `uqac-ico ${className}`, width: size, height: size, viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor',
+    strokeWidth, strokeLinecap: 'round', strokeLinejoin: 'round', 'aria-hidden': true, focusable: 'false'
+  }, parts.map((p, i) => typeof p === 'string'
+    ? h('path', { key: i, d: p })
+    : p[0] === 'c'
+      ? h('circle', { key: i, cx: p[1], cy: p[2], r: p[3] })
+      : h('rect', { key: i, x: p[1], y: p[2], width: p[3], height: p[4], rx: p[5] || 0 })))
+}
+
+/** An icon and its text side by side. */
+const Inl = ({ icon, size, children }) => h('span', { className: 'uqac-inl' }, h(Icon, { name: icon, size }), children)
+
+/** What a section says when it has nothing to show: an icon, a sentence, maybe an action. */
+function Empty({ icon = 'inbox', children, action }) {
+  return h('div', { className: 'uqac-empty' }, h(Icon, { name: icon, size: 18 }), h('span', { className: 'uqac-grow' }, children), action)
+}
+
+/**
+ * A card with its title (and an icon) and, at the right, an aside. « fold »: a key; the card can be folded, starts
+ * folded, and remembers what the user chose (localStorage, every project).
+ */
+function Section({ title, icon, aside, className = '', children, fold }) {
+  const [open, setOpenState] = useState(() => (fold ? readStore('localStorage', `uqac-fold-${fold}`, false) : true))
+  const setOpen = (v) => { setOpenState(v); writeStore('localStorage', `uqac-fold-${fold}`, v) }
+  const heading = [icon && h(Icon, { key: 'i', name: icon }), title]
   return h('section', { className: `uqac-card uqac-section ${className}` },
-    h('div', { className: 'uqac-row-between' },
-      h('h3', { className: 'uqac-section-title' }, title),
-      aside && h('span', { className: 'uqac-muted uqac-small' }, aside)),
-    children)
+    h('div', { className: 'uqac-section-head' },
+      h('h3', { className: 'uqac-section-title' },
+        fold
+          ? h('button', { type: 'button', className: 'uqac-fold uqac-focus', 'aria-expanded': open, onClick: () => setOpen(!open) },
+            h(Icon, { name: 'chevron-down', className: 'uqac-chev' }), heading)
+          : heading),
+      aside && (open || !fold) && h('span', { className: 'uqac-muted uqac-small' }, aside)),
+    open && children)
 }
 
 function Field({ label, value }) {
@@ -483,13 +647,13 @@ const PHASE_NAMES = ['Fiche d\u2019initiative', 'Dossier d\u2019opportunité', '
 /** Phases the uqac agent runs today; the later ones are shown « En construction ». */
 const BUILT_PHASES = 3
 const underConstruction = (n) => Number(n) > BUILT_PHASES
-const WipBadge = () => h('span', { className: 'uqac-wip' }, '\u{1F6A7} En construction')
+const WipBadge = () => h('span', { className: 'uqac-wip' }, h(Icon, { name: 'lock', size: 11 }), 'En construction')
 
-/** First section of a phase view not built yet: a banner nobody can miss. */
+/** First section of a phase view not built yet: a quiet banner, grey, with a lock. */
 function ConstructionSection({ phase }) {
   if (!underConstruction(phase.number)) return null
   return h('div', { className: 'uqac-wip-banner', role: 'status' },
-    h('span', { className: 'uqac-wip-icon', 'aria-hidden': true }, '\u{1F6A7}'),
+    h(Icon, { name: 'lock', size: 18 }),
     h('div', { className: 'flex flex-col gap-1' },
       h('b', {}, `Phase ${phase.number} · ${phase.name} : en construction`),
       h('span', {}, `L\u2019agent uqac ne fait pas encore cette phase. Les phases 1 à ${BUILT_PHASES} sont prêtes ; celle-ci arrivera dans une prochaine version du plugin.`)))
@@ -505,29 +669,36 @@ function MiniStepper({ current, done }) {
     })))
 }
 
-/** The project's phase stepper: 0 · Installation (done), then the six phases; a phase opens its view. */
-function PhaseStepper({ phases, selected, onSelect }) {
-  const items = [h('button', {
-    key: 's0',
+/**
+ * The project's one tab bar: « Tableau de bord », then the phase stepper — 0 · Installation (done) and the six phases,
+ * each numbered circle showing its state (✓ done, ! waiting for the user, the number otherwise; a lock when the phase
+ * is in construction). The selected tab is underlined.
+ */
+function ProjectNav({ phases, selected, onSelect }) {
+  const tab = (key, value, className, title, children) => h('button', {
+    key,
     type: 'button',
-    className: `uqac-step is-done ${selected === 'install' ? 'is-selected' : ''}`,
-    'aria-current': selected === 'install' ? 'page' : undefined,
-    title: 'Versions de Hermes, des agents et des plugins ; mise à jour du plugin UQAC',
-    onClick: () => onSelect('install')
-  }, h('span', { className: 'uqac-step-num' }, '✓'), '0 · Installation')]
+    className: `uqac-step uqac-focus ${className} ${selected === value ? 'is-selected' : ''}`,
+    'aria-current': selected === value ? 'page' : undefined,
+    title,
+    onClick: () => onSelect(value)
+  }, children)
+  const items = [
+    tab('dash', 'dashboard', 'is-current', 'Tableau de bord du projet (0)', [h(Icon, { key: 'i', name: 'grid' }), 'Tableau de bord']),
+    h('span', { key: 'sep', className: 'uqac-nav-sep', 'aria-hidden': true }),
+    tab('s0', 'install', 'is-done', 'Versions de Hermes, des agents et des plugins ; mise à jour du plugin UQAC',
+      [h('span', { key: 'n', className: 'uqac-step-num' }, h(Icon, { name: 'check', size: 12, strokeWidth: 3 })), '0 · Installation'])
+  ]
   for (const p of phases) {
     items.push(h('span', { key: `l${p.number}`, className: `uqac-step-line ${p.status !== 'upcoming' ? 'is-done' : ''}` }))
     const c = phaseCounts(p)
-    items.push(h('button', {
-      key: `s${p.number}`,
-      type: 'button',
-      className: `uqac-step is-${p.status} ${selected === String(p.number) ? 'is-selected' : ''}`,
-      'aria-current': selected === String(p.number) ? 'page' : undefined,
-      title: `${underConstruction(p.number) ? 'En construction · ' : ''}${STATUS_LABEL[p.status]} · ${c.done} / ${c.total} étapes${c.waiting ? ` · ${c.waiting} en attente de vous` : ''} (touche ${p.number})`,
-      onClick: () => onSelect(String(p.number))
-    }, h('span', { className: 'uqac-step-num' }, p.status === 'done' ? '✓' : p.number), p.name, underConstruction(p.number) && h('span', { className: 'uqac-wip uqac-wip-mini', 'aria-label': 'En construction' }, '\u{1F6A7}')))
+    const wip = underConstruction(p.number)
+    const mark = p.status === 'done' ? h(Icon, { name: 'check', size: 12, strokeWidth: 3 }) : c.waiting ? '!' : p.number
+    items.push(tab(`s${p.number}`, String(p.number), `is-${p.status} ${c.waiting ? 'is-waiting' : ''}`,
+      `${wip ? 'En construction · ' : ''}${STATUS_LABEL[p.status]} · ${c.done} / ${c.total} étapes${c.waiting ? ` · ${c.waiting} en attente de vous` : ''} (touche ${p.number})`,
+      [h('span', { key: 'n', className: 'uqac-step-num' }, mark), p.name, wip && h('span', { key: 'w', className: 'uqac-lock', 'aria-label': 'En construction' }, h(Icon, { name: 'lock', size: 12 }))]))
   }
-  return h('nav', { className: 'uqac-stepper', 'aria-label': 'Phases du projet' }, items)
+  return h('nav', { className: 'uqac-nav', 'aria-label': 'Vues du projet' }, items)
 }
 
 function phaseCounts(phase) {
@@ -558,7 +729,7 @@ function MoreMenu({ items, open, setOpen }) {
       }
     }
   },
-  h(Button, { size: 'sm', variant: 'outline', 'aria-haspopup': 'menu', 'aria-expanded': open, title: 'Plus d\u2019actions', onClick: () => setOpen(!open), children: '⋯' }),
+  h(Button, { size: 'sm', variant: 'outline', 'aria-haspopup': 'menu', 'aria-expanded': open, title: 'Plus d\u2019actions', 'aria-label': 'Plus d\u2019actions', onClick: () => setOpen(!open), children: h(Icon, { name: 'more', strokeWidth: 3 }) }),
   open && h('div', { className: 'uqac-menu', role: 'menu' },
     items.filter(Boolean).map((it, i) => it === 'sep'
       ? h('div', { key: `sep${i}`, className: 'uqac-menu-sep' })
@@ -578,7 +749,7 @@ function ShortcutsHint() {
   const label = SHORTCUTS.map(([k, v]) => `${k} : ${v}`).join(' · ')
   return jsx(Hint, {
     label,
-    children: jsx('button', { type: 'button', className: 'uqac-link uqac-small uqac-focus', title: label, 'aria-label': `Raccourcis clavier : ${label}`, children: '⌨ Raccourcis' })
+    children: jsx('button', { type: 'button', className: 'uqac-link uqac-small uqac-focus', title: label, 'aria-label': `Raccourcis clavier : ${label}`, children: h(Inl, { icon: 'keyboard' }, 'Raccourcis') })
   })
 }
 
@@ -588,15 +759,40 @@ function ShortcutsHint() {
 
 // « Avancement de la phase »: the phase view's counterpart of the dashboard's « Avancement » (its steps chained,
 // each with its documents, questions and answers, summaries and audio).
+// The steps show as a checklist (« Étapes ») or as the kanban board (« Tableau »), the user's choice kept in
+// localStorage for every phase.
+const PHASE_VIEW_KEY = 'uqac-phase-view'
+
+function IconToggle({ options, value, onChange, label }) {
+  return h('div', { className: 'uqac-toggle', role: 'group', 'aria-label': label },
+    options.map((o) => h('button', { key: o.id, type: 'button', 'aria-pressed': o.id === value, title: o.title || o.label, onClick: () => onChange(o.id) },
+      h(Icon, { name: o.icon }), o.label)))
+}
+
 function PhaseProgressSection({ phase, project }) {
   const c = phaseCounts(phase)
-  return h(Section, { title: 'Avancement de la phase', aside: `Dossier : ${phase.folder}/ · ${c.done} / ${c.total} étapes terminées`, className: 'uqac-span' },
-    h('div', { className: 'flex flex-wrap items-center gap-2' },
-      h(Chip, { tone: STATUS_CHIP[phase.status], dot: true }, STATUS_LABEL[phase.status] || phase.status),
-      h('span', { className: 'uqac-soft uqac-small' }, phase.board_exists ? `${c.done} / ${c.total} étapes terminées` : `${plural(c.total, 'étape prévue', 'étapes prévues')}`),
-      c.waiting > 0 && h(Chip, { tone: 'is-waiting', dot: true }, `${c.waiting} en attente de vous`)),
-    phase.board_exists && h(Bar, { done: c.done, total: c.total, finished: phase.status === 'done' }),
-    h(StepFlow, { phase, project }))
+  const [view, setViewState] = useState(() => readStore('localStorage', PHASE_VIEW_KEY, 'steps'))
+  const setView = (v) => { setViewState(v); writeStore('localStorage', PHASE_VIEW_KEY, v) }
+  return h(Section, {
+    title: 'Avancement de la phase',
+    icon: 'activity',
+    aside: h(IconToggle, {
+      label: 'Affichage des étapes',
+      value: view,
+      onChange: setView,
+      options: [
+        { id: 'steps', icon: 'list', label: 'Étapes', title: 'Les étapes en liste, avec leurs fichiers et leur validation' },
+        { id: 'board', icon: 'kanban', label: 'Tableau', title: 'Le tableau kanban de la phase' }
+      ]
+    })
+  },
+  h('div', { className: 'flex flex-wrap items-center gap-2' },
+    h(Chip, { tone: STATUS_CHIP[phase.status], dot: true }, STATUS_LABEL[phase.status] || phase.status),
+    h('span', { className: 'uqac-soft uqac-small' }, phase.board_exists ? `${c.done} / ${c.total} étapes terminées` : `${plural(c.total, 'étape prévue', 'étapes prévues')}`),
+    c.waiting > 0 && h(Chip, { tone: 'is-waiting', dot: true }, `${c.waiting} en attente de vous`),
+    h('span', { className: 'uqac-muted uqac-small', style: { marginLeft: 'auto' } }, h(Inl, { icon: 'folder', size: 12 }, `${phase.folder}/`))),
+  phase.board_exists && h(Bar, { done: c.done, total: c.total, finished: phase.status === 'done' }),
+  view === 'board' ? h(KanbanBoard, { phase, project }) : h(StepList, { phase, project }))
 }
 
 // Open Hermes's SourceBook page on one notebook. SourceBook opens the notebook it last saved in its plugin storage
@@ -620,7 +816,7 @@ function NotebookLink({ nb, children }) {
     title: `Ouvrir le notebook « ${nb.title || nb.id} » dans SourceBook`,
     style: { textAlign: 'left' },
     onClick: () => openNotebook(nb.id)
-  }, children || `\u{1F4DA} ${nb.title || nb.id}${nb.sources != null ? ` · ${plural(nb.sources, 'source')}` : ''}`)
+  }, h(Inl, { icon: 'book' }, children || `${nb.title || nb.id}${nb.sources != null ? ` · ${plural(nb.sources, 'source')}` : ''}`))
 }
 
 // « SourceBook de la phase », its own card: the phase's notebook (its documents, questions and answers, deliverable
@@ -629,9 +825,9 @@ function PhaseSourceBookSection({ phase, project }) {
   const nb = phase.notebook
   const refs = phase.web_refs
   const later = Number(phase.number) === 1 ? 'créé quand la première étape est acceptée' : 'créé au départ de la phase'
-  return h(Section, { title: 'SourceBook de la phase', aside: nb?.sources != null ? plural(nb.sources, 'source') : '' },
+  return h(Section, { title: 'SourceBook de la phase', icon: 'book', aside: nb?.sources != null ? plural(nb.sources, 'source') : '' },
     h('div', { className: 'uqac-rows' },
-      h(Field, { label: 'Notebook', value: nb ? h(NotebookLink, { nb, children: `\u{1F4DA} ${nb.title || nb.id}` }) : `pas encore de notebook (${later})` }),
+      h(Field, { label: 'Notebook', value: nb ? h(NotebookLink, { nb, children: nb.title || nb.id }) : `pas encore de notebook (${later})` }),
       h(Field, { label: 'Contenu', value: 'Les documents de la phase (userfileinput/, userreference/), son livrable et chaque page web consultée ; mis à jour après chaque étape acceptée.' }),
       h(Field, {
         label: 'Références web',
@@ -641,7 +837,7 @@ function PhaseSourceBookSection({ phase, project }) {
             className: 'uqac-link uqac-focus',
             title: `Ouvrir ${refs.path}`,
             onClick: () => openDocument(project, { name: refs.name, path: refs.path })
-          }, `\u{1F310} ${plural(refs.count, 'page')} · ${refs.name}`)
+          }, h(Inl, { icon: 'globe' }, `${plural(refs.count, 'page')} · ${refs.name}`))
           : 'aucune page web inscrite pour l\u2019instant'
       })),
     nb && h('div', {},
@@ -654,24 +850,48 @@ function PhaseSourceBookSection({ phase, project }) {
 const STEP_TONE = { done: 'done', ready: 'current', running: 'current', review: 'current', blocked: 'waiting' }
 const STEP_LABEL = { done: 'Terminée', ready: 'Étape courante', running: 'En cours', review: 'En revue', blocked: 'En attente de vous' }
 
-function StepFlow({ phase, project }) {
+const TONE_CHIP = { done: 'is-done', current: 'is-current', waiting: 'is-waiting', upcoming: '' }
+
+// The step change's gate, as far as the page can see it: the written summary (audio/<NN>-<key>-resume.md), the audio
+// summary recorded (step_summary), and the go (the step done). A step not done shows the three, checked or not; a
+// done step shows what it has, then « Go donné » (an approval step, or one closed before the gate existed, may lack
+// the summaries).
+function StepGate({ card }) {
+  if (card.status === 'todo') return null
+  const done = card.status === 'done'
+  const item = (ok, label, title) => (ok || !done) && h('span', { key: label, className: `uqac-gate-item ${ok ? 'is-ok' : ''}`, title },
+    h(Icon, { name: ok ? 'check' : 'circle', size: 12, strokeWidth: ok ? 3 : 2 }), label)
+  return h('div', { className: 'uqac-gate', 'aria-label': 'Validation de l\u2019étape' },
+    item(!!card.summary_file, 'Résumé écrit', card.summary_file ? 'Le résumé écrit de l\u2019étape est rédigé' : 'Pas encore de résumé écrit'),
+    item(!!card.audio, 'Résumé audio', card.audio ? 'Le résumé audio de l\u2019étape est enregistré' : 'Pas encore de résumé audio'),
+    item(done, 'Go donné', done ? 'Vous avez accepté de passer à l\u2019étape suivante' : 'En attente de votre go'))
+}
+
+// The phase's steps as a checklist, in process order: the state's circle (✓, ! or the number), the step's name and
+// what it does, its gate, the documents it works from (« inputs » in agents/phases.yaml), its questions-and-answers
+// files (« questions »), its written summary, each opening on a click, and its audio.
+function StepList({ phase, project }) {
   const steps = phase.board_exists
     ? (phase.cards || []).map((c) => ({ key: c.id, title: c.title, status: c.status, card: c }))
     : (phase.planned_cards || []).map((t, i) => ({ key: `p${i}`, title: t, status: 'todo' }))
-  if (!steps.length) return null
-  const items = []
-  steps.forEach((s, i) => {
-    const tone = STEP_TONE[s.status] || 'upcoming'
-    const [name, ...rest] = String(s.title || '').split(' : ')
-    if (i) items.push(h('div', { key: `a${i}`, style: { flex: '0 0 18px', height: 58, display: 'flex', alignItems: 'center', justifyContent: 'center' }, className: 'uqac-muted' }, '\u2192'))
-    items.push(h('div', { key: s.key, style: { flex: '1 1 0', minWidth: 110, display: 'flex', flexDirection: 'column' } },
-      h(FlowBox, { number: i + 1, name, status: tone, strong: tone === 'current' || tone === 'waiting', tip: s.title }),
-      h('div', { className: 'flex flex-col gap-1 pt-2 text-[11px] leading-snug' },
-        h('span', { style: { color: FLOW_TONE[tone].stroke, fontWeight: 600 } }, STEP_LABEL[s.status] || 'À venir'),
-        rest.length > 0 && h('span', { className: 'uqac-soft line-clamp-3' }, rest.join(' : ')),
-        s.card && project && h(StepFiles, { phase, project, card: s.card }))))
-  })
-  return h('div', { style: { display: 'flex', alignItems: 'flex-start', overflowX: 'auto', paddingTop: 8, paddingBottom: 4 } }, items)
+  if (!steps.length) return h(Empty, { icon: 'list' }, 'Aucune étape prévue pour cette phase.')
+  return h('ol', { className: 'uqac-steps' },
+    steps.map((s, i) => {
+      const tone = STEP_TONE[s.status] || 'upcoming'
+      const [name, ...rest] = String(s.title || '').split(' : ')
+      const active = tone === 'current' || tone === 'waiting'
+      return h('li', { key: s.key, className: `uqac-steprow ${active ? 'is-active' : ''} ${tone === 'upcoming' ? 'is-todo' : ''}` },
+        h('span', { className: `uqac-stepicon tone-${tone}`, 'aria-hidden': true },
+          tone === 'done' ? h(Icon, { name: 'check', size: 13, strokeWidth: 3 }) : tone === 'waiting' ? '!' : i + 1),
+        h('div', { className: 'flex min-w-0 flex-col gap-1' },
+          h('span', { className: 'uqac-step-title', title: s.title }, `${i + 1}. ${name}`),
+          rest.length > 0 && h('span', { className: 'uqac-soft uqac-small line-clamp-2' }, rest.join(' : ')),
+          s.card && h(StepGate, { card: s.card }),
+          s.card && project && h(StepFiles, { phase, project, card: s.card })),
+        h('div', { className: 'uqac-step-side' },
+          h(Chip, { tone: TONE_CHIP[tone], dot: true }, STEP_LABEL[s.status] || 'À venir'),
+          s.card?.audio && project && h(AudioButton, { project, phase, card: s.card })))
+    }))
 }
 
 // A Markdown document of the project is shown in Hermes, rendered (DocumentDialog, GET /workspace/{id}/document);
@@ -746,24 +966,19 @@ function StepFiles({ phase, project, card }) {
   const inputs = card.inputs || []
   const questions = card.questions || []
   const summary = card.summary_file ? [card.summary_file] : []
-  if (!inputs.length && !questions.length && !summary.length && !card.audio) return null
-  const files = (label, list, icon) => list.length > 0 && h('div', { className: 'flex flex-col gap-0.5' },
-    h('span', { className: 'uqac-muted' }, label),
-    list.map((f) => h('button', {
-      key: f.path,
-      type: 'button',
-      className: 'uqac-link uqac-focus',
-      title: `Ouvrir ${f.path}`,
-      style: { textAlign: 'left', wordBreak: 'break-word' },
-      onClick: () => openDocument(project, f)
-    }, `${f.folder ? '\u{1F4C1}' : icon} ${f.name}`)))
-  return h('div', { className: 'flex flex-col gap-1 pt-1' },
-    files('Documents', inputs, '\u{1F4C4}'),
-    files('Questions et réponses', questions, '\u{1F4AC}'),
-    files('Résumé de l\u2019étape', summary, '\u{1F4DD}'),
-    card.audio && h('div', { className: 'flex flex-col gap-0.5' },
-      h('span', { className: 'uqac-muted', title: card.audio_file || '' }, `Audio${card.audio_file ? ` · ${card.audio_file}` : ''}`),
-      h(AudioButton, { project, phase, card })))
+  if (!inputs.length && !questions.length && !summary.length) return null
+  // One chip per file, its kind as an icon and in its tooltip
+  const chips = (kind, list, icon) => list.map((f) => h('button', {
+    key: `${kind}:${f.path}`,
+    type: 'button',
+    className: 'uqac-file uqac-focus',
+    title: `${kind} · ${f.path}`,
+    onClick: () => openDocument(project, f)
+  }, h(Icon, { name: f.folder ? 'folder' : icon, size: 12 }), h('span', {}, f.name)))
+  return h('div', { className: 'uqac-files' },
+    chips('Document', inputs, 'file'),
+    chips('Questions et réponses', questions, 'message'),
+    chips('Résumé de l\u2019étape', summary, 'notes'))
 }
 
 // The board as Hermes's Kanban page draws it: one column per status, in Hermes's order, with its colours
@@ -1137,39 +1352,34 @@ function BoardSizeSlider({ size, onChange }) {
     }))
 }
 
-function CardsSection({ phase, project }) {
+// « Tableau » of « Avancement de la phase »: the phase's kanban board.
+function KanbanBoard({ phase, project }) {
   const [openId, setOpenId] = useState(null)
   const [size, setSizeState] = useState(() => readStore('localStorage', BOARD_SIZE_KEY, BOARD_SIZE_DEFAULT))
   const setSize = (v) => { setSizeState(v); writeStore('localStorage', BOARD_SIZE_KEY, v) }
   const cards = phase.cards || []
-  const done = cards.filter((c) => c.status === 'done').length
   const numbers = new Map(cards.map((c, i) => [c.id, i + 1]))
   const columns = COLUMNS.filter((col) => col.always || cards.some((c) => c.status === col.name))
-  return h(Section, {
-    title: 'Tableau kanban',
-    aside: h('span', { className: 'flex items-center gap-2' },
-      phase.board_exists && h(Chip, {}, `${done} / ${cards.length} terminées`),
-      phase.board_exists && h(Button, {
+  if (!phase.board_exists) {
+    return h(Empty, { icon: 'kanban' }, phase.status === 'upcoming'
+      ? `Pas encore de tableau : il sera créé au début de la phase, avec ${plural((phase.planned_cards || []).length, 'étape')}.`
+      : 'Le tableau de cette phase n\u2019a pas été créé.')
+  }
+  return h('div', { className: 'uqac-stack' },
+    h('div', { className: 'uqac-row-between', style: { flexWrap: 'wrap' } },
+      h(BoardSizeSlider, { size, onChange: setSize }),
+      h(Button, {
         size: 'sm',
         variant: 'ghost',
         title: `Ouvre la page Kanban de Hermes ; choisissez-y le tableau « ${phase.board} ».`,
         onClick: () => host.navigate('/kanban'),
         children: 'Ouvrir dans Kanban'
-      }))
-  },
-  phase.board_exists && h(BoardSizeSlider, { size, onChange: setSize }),
-  h('div', { className: 'uqac-muted uqac-small' }, phase.board, phase.board_exists && ' · cliquez une carte pour l\u2019ouvrir, glissez-la vers une autre colonne pour changer son statut'),
-  !phase.board_exists
-    ? jsx(EmptyState, {
-      title: 'Pas encore de tableau',
-      description: phase.status === 'upcoming'
-        ? `Il sera créé au début de la phase, avec ${plural((phase.planned_cards || []).length, 'étape')}.`
-        : 'Le tableau de cette phase n\u2019a pas été créé.'
-    })
+      })),
+    h('div', { className: 'uqac-muted uqac-small' }, `${phase.board} · cliquez une carte pour l\u2019ouvrir, glissez-la vers une autre colonne pour changer son statut`),
     // Drawn at the size the user chose with the slider (60 % of Hermes's size by default)
-    : h('div', { className: 'flex gap-2 overflow-x-auto pb-1', style: { zoom: size / 100 } },
+    h('div', { className: 'flex gap-2 overflow-x-auto pb-1', style: { zoom: size / 100 } },
       columns.map((col) => h(BoardColumn, { key: col.name, column: col, numbers, phase, project, onOpen: setOpenId, cards: cards.filter((c) => c.status === col.name) }))),
-  openId && project && h(CardDialog, { project, phase, taskId: openId, numbers, onClose: () => setOpenId(null), onOpen: setOpenId }))
+    openId && project && h(CardDialog, { project, phase, taskId: openId, numbers, onClose: () => setOpenId(null), onOpen: setOpenId }))
 }
 
 // Where the user stopped (« ## Reprise » of AGENTS.md, written by the agent): current phase only.
@@ -1177,7 +1387,7 @@ function ResumeSection({ phase }) {
   const r = phase.resume
   if (!r) return null
   const rows = [['Étape', r.step], ['Où on en est', r.summary], ['Questions en attente', r.pending], ['Prochaine action', r.next]].filter(([, v]) => v)
-  return h(Section, { title: 'Où on en est', aside: r.updated && `Mis à jour : ${r.updated}` },
+  return h(Section, { title: 'Où on en est', icon: 'flag', aside: r.updated && `Mis à jour : ${r.updated}` },
     h('div', { className: 'uqac-rows' },
       rows.map(([label, value]) => h('div', { key: label, className: 'uqac-row' },
         h('span', { className: 'uqac-label' }, label), h('span', { className: 'uqac-grow whitespace-pre-line' }, value)))),
@@ -1208,18 +1418,12 @@ function RestartDialog({ phase, project, open, onClose }) {
 function RestartSection({ phase, project }) {
   const [open, setOpen] = useState(false)
   if (phase.status === 'upcoming' || !project?.folder) return null
-  return h('section', { className: 'uqac-card uqac-section' },
+  return h(Section, { title: 'Recommencer la phase', icon: 'rotate', fold: 'restart' },
     h('div', { className: 'uqac-row-between', style: { flexWrap: 'wrap' } },
-      h('div', { className: 'flex flex-col gap-0.5' },
-        h('h3', { className: 'uqac-section-title' }, 'Recommencer la phase'),
-        h('span', { className: 'uqac-muted uqac-small' }, 'Repartir de la première étape, avec un dossier de phase vide (les fichiers sont archivés, pas supprimés).')),
+      h('span', { className: 'uqac-muted uqac-small' }, 'Repartir de la première étape, avec un dossier de phase vide (les fichiers sont archivés, pas supprimés).'),
       h(Button, { size: 'sm', variant: 'outline', className: 'text-destructive', onClick: () => setOpen(true), children: 'Recommencer cette phase à zéro' })),
     h(RestartDialog, { phase, project, open, onClose: () => setOpen(false) }))
 }
-
-// The phase view's own cards, under the dashboard's sections scoped to the phase (see Dashboard). To show more in
-// every phase view, add a component here: it receives { phase, project, data }.
-const PHASE_SECTIONS = [ResumeSection, CardsSection, RestartSection]
 
 // ---------------------------------------------------------------------------
 // Dashboard: the project at a glance
@@ -1236,6 +1440,8 @@ function totalCost(summary) {
   return found ? found[1] : ''
 }
 
+const TILE_ICON = { Phase: 'flag', 'Étapes': 'list', 'En attente de vous': 'alert', Livrable: 'file-text', 'Dernier livrable': 'file-text', SourceBook: 'book', 'Coût total': 'chart' }
+
 function Tiles({ data, scope }) {
   const phase = scope || data.phases.find((p) => p.number === data.current) || data.phases[0]
   const c = phaseCounts(phase)
@@ -1244,7 +1450,7 @@ function Tiles({ data, scope }) {
   const doc = scope ? (data.summary?.deliverables || []).find((d) => d.phase === scope.number) : latestDeliverable(data.summary)
   const cost = scope ? '' : totalCost(data.summary)
   const tile = (label, value, note, extra = {}) => h('div', { key: label, className: 'uqac-card uqac-tile' },
-    h('span', { className: 'uqac-tile-label' }, label),
+    h('span', { className: 'uqac-tile-label' }, h(Icon, { name: TILE_ICON[label] || 'dot', size: 12 }), label),
     h('span', { className: `uqac-tile-value ${extra.waiting ? 'is-waiting' : ''}` }, value),
     extra.bar, note && h('span', { className: 'uqac-tile-note', title: note }, note))
   if (scope) {
@@ -1267,26 +1473,26 @@ function Tiles({ data, scope }) {
 // « Avancement » : the LGGRI overview diagram (docs/diagrams/1. Vue d'ensemble LGGRI.drawio) — 0 · Installation then
 // the six phases, chained — with each box coloured by the phase's state, and under it what the user can use.
 const FLOW_TONE = {
-  done: { fill: '#d5e8d4', stroke: '#82b366', ink: '#1f3d1c', label: 'Terminée' },
-  current: { fill: '#dae8fc', stroke: '#6c8ebf', ink: '#14305c', label: 'En cours' },
-  upcoming: { fill: '#f5f5f5', stroke: '#c8c8c8', ink: '#8a8a8a', label: 'À venir' },
-  waiting: { fill: '#f8cecc', stroke: '#b85450', ink: '#5c1f1c', label: 'En attente de vous' }
+  done: { color: 'var(--uqac-done)', icon: 'check', label: 'Terminée' },
+  current: { color: 'var(--uqac-current)', icon: 'dot', label: 'En cours' },
+  upcoming: { color: 'var(--ui-text-tertiary)', icon: 'circle', label: 'À venir' },
+  waiting: { color: 'var(--uqac-attention)', icon: 'alert', label: 'En attente de vous' }
 }
 
+// A box of « Avancement »: the theme's colour of its state as a left border and an icon, its number and name.
 function FlowBox({ number, name, sub, status, onClick, strong, wip, tip }) {
   const t = FLOW_TONE[status]
   return h('button', {
     type: 'button',
-    className: 'uqac-focus',
+    className: `uqac-flow uqac-focus tone-${status} ${strong ? 'is-strong' : ''}`,
+    'data-click': onClick ? '' : undefined,
     onClick,
-    title: tip || (onClick ? `Ouvrir la phase ${number}` : undefined),
-    style: {
-      width: '100%', minHeight: 58, borderRadius: 8, padding: '6px 8px', cursor: onClick ? 'pointer' : 'default',
-      background: t.fill, border: `${strong ? 2.5 : 1}px solid ${t.stroke}`, color: t.ink,
-      display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', textAlign: 'center',
-      fontSize: 12, fontWeight: 600, lineHeight: 1.25
-    }
-  }, wip && h('span', { style: { marginBottom: 4 } }, h(WipBadge, {})), `${number} · ${name}`, sub && h('span', { style: { fontWeight: 400, fontSize: 11 } }, sub))
+    title: tip || (onClick ? `Ouvrir la phase ${number}` : undefined)
+  },
+  h('span', { className: 'uqac-flow-head' }, h(Icon, { name: t.icon, size: 12, strokeWidth: status === 'done' ? 3 : 2 }), `Phase ${number}`,
+    wip && h('span', { className: 'uqac-muted', title: 'En construction' }, h(Icon, { name: 'lock', size: 11 }))),
+  h('span', {}, name),
+  sub && h('span', { className: 'uqac-flow-sub' }, sub))
 }
 
 function PhasesPanel({ data, onOpenPhase }) {
@@ -1298,7 +1504,7 @@ function PhasesPanel({ data, onOpenPhase }) {
   const notebook = data.summary?.notebook
   const column = (key, box, lines) => h('div', { key, style: { flex: '1 1 0', minWidth: 118, display: 'flex', flexDirection: 'column' } },
     box, h('div', { className: 'flex flex-col gap-1 pt-2 text-[11px] leading-snug' }, lines.filter(Boolean)))
-  const arrow = (key) => h('div', { key, style: { flex: '0 0 18px', height: 58, display: 'flex', alignItems: 'center', justifyContent: 'center' }, className: 'uqac-muted' }, '\u2192')
+  const arrow = (key) => h('div', { key, className: 'uqac-flow-arrow', 'aria-hidden': true }, h(Icon, { name: 'chevron-right' }))
   const items = [column('p0', h(FlowBox, { number: 0, name: 'Installation', sub: '/uqac init', status: 'done' }),
     [h('span', { key: 'i', className: 'uqac-soft' }, 'Plugin et agent uqac installés.')])]
   data.phases.forEach((p, i) => {
@@ -1311,8 +1517,8 @@ function PhasesPanel({ data, onOpenPhase }) {
       number: p.number, name: p.name, status: p.status, strong: current, wip: underConstruction(p.number),
       sub: p.number === 1 ? '/uqac newProject' : '', onClick: () => onOpenPhase?.(String(p.number))
     }), [
-      h('span', { key: 's', style: { color: FLOW_TONE[p.status].stroke, fontWeight: 600 } }, FLOW_TONE[p.status].label),
-      underConstruction(p.number) && h('span', { key: 'wip', style: { color: '#b45309', fontWeight: 700 } }, 'Pas encore offerte par l\u2019agent uqac.'),
+      h('span', { key: 's', style: { color: FLOW_TONE[p.status].color, fontWeight: 600 } }, FLOW_TONE[p.status].label),
+      underConstruction(p.number) && h('span', { key: 'wip' }, h(WipBadge, {})),
       p.board_exists
         ? h('div', { key: 'b', className: 'flex flex-col gap-0.5' }, h('span', { className: 'tabular-nums uqac-soft' }, `${c.done} / ${c.total} étapes`), h(Bar, { done: c.done, total: c.total, finished: p.status === 'done' }))
         : h('span', { key: 'b', className: 'uqac-soft' }, plural(c.total, 'étape prévue', 'étapes prévues')),
@@ -1325,22 +1531,22 @@ function PhasesPanel({ data, onOpenPhase }) {
       p.number === 2 && solutions.length > 0 && h('span', { key: 'o', className: 'uqac-soft' }, plural(solutions.length, 'solution documentée', 'solutions documentées'))
     ]))
   })
-  return h(Section, { title: 'Avancement', aside: `Phase ${data.current} sur ${data.phases.length} · ${done} / ${total} étapes terminées`, className: 'uqac-span' },
+  return h(Section, { title: 'Avancement', icon: 'activity', aside: `Phase ${data.current} sur ${data.phases.length} · ${done} / ${total} étapes terminées` },
     h('div', { style: { display: 'flex', alignItems: 'flex-start', overflowX: 'auto', paddingBottom: 4 } }, items))
 }
 
-const TIMELINE_ICON = { step: '✓', version: '▤', round: '?', file: '⤓' }
+const TIMELINE_ICON = { step: 'check', version: 'file-text', round: 'message', file: 'download' }
 const TIMELINE_KIND = { step: 'Étape terminée', version: 'Livrable', round: 'Questions', file: 'Fichier fourni' }
 
 function TimelineSection({ data, scope }) {
   const events = (data.summary?.timeline || []).filter((e) => !scope || String(e.phase) === String(scope.number))
   const [shown, setShown] = useState(15)
-  return h(Section, { title: 'Activité récente', aside: events.length ? plural(events.length, 'événement') : '' },
+  return h(Section, { title: 'Activité récente', icon: 'clock', aside: events.length ? plural(events.length, 'événement') : '' },
     !events.length
-      ? h('div', { className: 'uqac-muted uqac-small' }, `Rien encore : l\u2019activité ${scope ? 'de la phase' : 'du projet'} apparaîtra ici.`)
+      ? h(Empty, { icon: 'clock' }, `Rien encore : l\u2019activité ${scope ? 'de la phase' : 'du projet'} apparaîtra ici.`)
       : h('div', { className: 'uqac-rows' },
         events.slice(0, shown).map((e, i) => h('div', { key: `${e.ts}-${i}`, className: 'uqac-row' },
-          h('span', { className: `uqac-tl-icon is-${e.kind}`, 'aria-hidden': true }, TIMELINE_ICON[e.kind] || '•'),
+          h('span', { className: `uqac-tl-icon is-${e.kind}`, 'aria-hidden': true }, h(Icon, { name: TIMELINE_ICON[e.kind] || 'dot', size: 12 })),
           h('div', { className: 'uqac-grow flex flex-col gap-0.5' },
             h('span', {}, h('span', { className: 'uqac-muted' }, `${TIMELINE_KIND[e.kind] || e.kind} · `), h('span', { className: 'uqac-strong' }, e.title)),
             e.detail && h('span', { className: 'uqac-muted uqac-small line-clamp-2' }, e.detail)),
@@ -1358,7 +1564,7 @@ function WaitingSection({ data, scope }) {
   }
   const pending = (!scope || scope.number === data.current) ? data.phases.find((p) => p.number === data.current)?.resume?.pending || '' : ''
   if (!items.length && !pending) return null
-  return h(Section, { title: 'En attente de vous' },
+  return h(Section, { title: 'En attente de vous', icon: 'alert' },
     h('div', { className: 'uqac-rows' },
       items.map((it) => h('div', { key: it.key, className: 'uqac-row' },
         h(Chip, { tone: 'is-waiting', dot: true }, `Phase ${it.phase.number}`),
@@ -1371,7 +1577,7 @@ function IdentitySection({ data }) {
   const s = data.summary || {}
   const id = s.identity || {}
   const resumeNote = data.phases.find((p) => p.number === data.current)?.resume
-  return h(Section, { title: 'Le projet' },
+  return h(Section, { title: 'Le projet', icon: 'user', fold: 'identity' },
     id.titre && h('div', { className: 'uqac-strong' }, id.titre),
     h('div', { className: 'uqac-rows' },
       h(Field, { label: 'Numéro', value: id.numero }),
@@ -1391,8 +1597,8 @@ function DeliverablesSection({ data, scope }) {
   const missing = scope?.status === 'upcoming' ? null
     : { 1: ['fiche', 'Fiche d\u2019initiative'], 2: ['dossier', 'Dossier d\u2019opportunité'], 3: ['affaires', 'Dossier d\u2019affaires'] }[number]
   const notYet = missing && !list.some((d) => d.kind === missing[0]) ? missing[1] : null
-  return h(Section, { title: scope ? 'Livrable de la phase' : 'Livrables' },
-    !list.length && h('div', { className: 'uqac-muted uqac-small' }, 'Aucun livrable rédigé pour l\u2019instant.'),
+  return h(Section, { title: scope ? 'Livrable de la phase' : 'Livrables', icon: 'file-text' },
+    !list.length && h(Empty, { icon: 'file' }, 'Aucun livrable rédigé pour l\u2019instant.'),
     list.length > 0 && h('div', { className: 'uqac-rows' },
       list.map((d) => h('div', { key: d.kind, className: 'uqac-row', style: { alignItems: 'center' } },
         h('div', { className: 'uqac-grow flex flex-col gap-1' },
@@ -1413,7 +1619,7 @@ function FiguresSection({ data, scope }) {
   const affaires = (data.summary?.deliverables || []).some((d) => d.kind === 'affaires')
   if (!figures.length || (scope && scope.number !== (affaires ? 3 : 2))) return null
   // The dossier d'affaires' figures replace the dossier d'opportunité's once it is written
-  return h(Section, { title: 'Chiffres clés', aside: (data.summary?.deliverables || []).some((d) => d.kind === 'affaires') ? 'Dossier d\u2019affaires' : 'Dossier d\u2019opportunité' },
+  return h(Section, { title: 'Chiffres clés', icon: 'chart', aside: (data.summary?.deliverables || []).some((d) => d.kind === 'affaires') ? 'Dossier d\u2019affaires' : 'Dossier d\u2019opportunité' },
     h('div', { className: 'uqac-rows' }, figures.map(([label, value]) => h(Field, { key: label, label, value }))))
 }
 
@@ -1424,12 +1630,12 @@ function SourceBookSection({ data }) {
   const nb = s.notebook
   const solutions = s.solution_notebooks || []
   const phases = (data.phases || []).filter((p) => p.notebook)
-  return h(Section, { title: 'SourceBook du projet', aside: nb?.sources != null ? plural(nb.sources, 'source') : 'La référence du projet' },
+  return h(Section, { title: 'SourceBook du projet', icon: 'book', aside: nb?.sources != null ? plural(nb.sources, 'source') : 'La référence du projet' },
     h('div', { className: 'uqac-rows' },
       h(Field, {
         label: 'Notebook du projet',
         value: nb
-          ? h(NotebookLink, { nb, children: `\u{1F4DA} ${nb.title || nb.id}` })
+          ? h(NotebookLink, { nb, children: nb.title || nb.id })
           : data.current >= 2 ? 'pas encore constitué (première étape de la phase 2)' : 'constitué au début de la phase 2'
       }),
       h(Field, { label: 'Contenu', value: 'Les documents du projet, les recherches approfondies sur les meilleures solutions et la note « État de l\u2019art » : la référence du projet jusqu\u2019à la clôture.' }),
@@ -1442,7 +1648,7 @@ function SourceBookSection({ data }) {
 function HistorySection({ data, scope }) {
   const rows = (data.summary?.history || []).filter((r) => !scope || r.phase === scope.number)
   if (!rows.length) return null
-  return h(Section, { title: 'Historique', aside: 'Tiré des tableaux d\u2019historique des livrables', className: 'uqac-span' },
+  return h(Section, { title: 'Historique', icon: 'history', fold: 'history', aside: 'Tiré des tableaux d\u2019historique des livrables' },
     h('div', { style: { overflowX: 'auto' } },
       h('table', { className: 'uqac-table' },
         h('thead', {}, h('tr', {}, ['Document', 'Version', 'Date', 'Acteur', 'Action'].map((t) => h('th', { key: t }, t)))),
@@ -1477,40 +1683,53 @@ function AudioSection({ data }) {
     if (g && g.phase === it.phase) g.items.push(it)
     else groups.push({ phase: it.phase, name: it.phase_name, items: [it] })
   }
-  return h(Section, { title: 'Résumés audio', aside: items.length ? plural(items.length, 'enregistrement') : '', className: 'uqac-span' },
+  return h(Section, { title: 'Résumés audio', icon: 'headphones', aside: items.length ? plural(items.length, 'enregistrement') : '' },
     !items.length
-      ? h('div', { className: 'uqac-muted uqac-small' }, 'Aucun résumé audio pour l\u2019instant : chaque étape terminée en aura un, à écouter ici.')
+      ? h(Empty, { icon: 'headphones' }, 'Aucun résumé audio pour l\u2019instant : chaque étape terminée en aura un, à écouter ici.')
       : groups.map((g) => h('div', { key: g.phase },
         h('div', { className: 'uqac-aud-phase' }, `Phase ${g.phase} · ${g.name} · ${plural(g.items.length, 'étape')}`),
         g.items.map((it) => h(AudioRow, { key: `${it.phase}-${it.number}-${it.key}`, item: it, project: data.project })))))
 }
 
-// The project's dashboard and each phase's are one layout: the same sections in the same grid, for the whole project
-// or scoped to one phase (« scope »). A phase has its own « Avancement de la phase » (its steps) and « SourceBook de la
-// phase »; it leaves out « Résumés audio » (each step plays its own) and « Le projet », and adds its own cards below
-// (PHASE_SECTIONS: reprise, kanban board, recommencer).
+// The project's dashboard and each phase's are one layout, for the whole project or scoped to one phase (« scope »):
+// the tiles, the full-width cards (the six phases), then the main work on the left (2/3) and the context on the right
+// (1/3), then the folded cards. A phase
+// has its own « Avancement de la phase » (its steps, or its kanban board) and « SourceBook de la phase », and the
+// resume note of the current phase; it leaves out « Résumés audio » (each step plays its own) and « Le projet ».
+// To show more, add a component to one of the lists: each receives { data, scope, phase, project, onOpenPhase }.
+const DASHBOARD = {
+  project: {
+    top: [PhasesPanel],
+    main: [WaitingSection, DeliverablesSection, TimelineSection, AudioSection],
+    side: [SourceBookSection, FiguresSection, IdentitySection],
+    folded: [HistorySection]
+  },
+  phase: {
+    top: [],
+    main: [PhaseProgressSection, WaitingSection, DeliverablesSection, TimelineSection],
+    side: [ResumeSection, PhaseSourceBookSection, FiguresSection],
+    folded: [HistorySection, RestartSection]
+  }
+}
+
 function Dashboard({ data, scope, onOpenPhase }) {
-  const project = data.project
-  return h('div', { className: 'flex flex-col gap-3.5' },
+  const props = { data, scope, phase: scope, project: data.project, onOpenPhase }
+  const lists = DASHBOARD[scope ? 'phase' : 'project']
+  const render = (list) => list.map((S, i) => h(S, { key: i, ...props }))
+  return h('div', { className: 'flex flex-col gap-3.5 uqac-fade' },
     scope && h(ConstructionSection, { phase: scope }),
     h(Tiles, { data, scope }),
-    h('div', { className: 'uqac-cols' },
-      scope ? h(PhaseProgressSection, { phase: scope, project }) : h(PhasesPanel, { data, onOpenPhase }),
-      scope ? h(PhaseSourceBookSection, { phase: scope, project }) : h(SourceBookSection, { data }),
-      h(WaitingSection, { data, scope }),
-      h(TimelineSection, { data, scope }),
-      !scope && h(AudioSection, { data }),
-      h('div', { className: 'flex flex-col gap-3.5' }, h(DeliverablesSection, { data, scope }), h(FiguresSection, { data, scope })),
-      !scope && h(IdentitySection, { data }),
-      h(HistorySection, { data, scope })),
-    scope && PHASE_SECTIONS.map((S, i) => h(S, { key: i, phase: scope, project, data })))
+    render(lists.top),
+    h('div', { className: 'uqac-layout' },
+      h('div', { className: 'uqac-col' }, render(lists.main)),
+      h('div', { className: 'uqac-col' }, render(lists.side))),
+    render(lists.folded))
 }
 
 function DashboardSkeleton() {
   return h('div', { className: 'flex flex-col gap-3.5' },
     h('div', { className: 'uqac-tiles' }, [0, 1, 2, 3].map((i) => h('div', { key: i, className: 'uqac-card uqac-tile' }, h(Skel, { height: 10, width: '50%' }), h(Skel, { height: 22, width: '60%' }), h(Skel, { height: 10 })))),
-    h('div', { className: 'uqac-card uqac-section' }, h(Skel, { height: 12, width: 120 }), h(Skel, { height: 58 })),
-    h('div', { className: 'uqac-cols' }, [0, 1].map((i) => h('div', { key: i, className: 'uqac-card uqac-section' }, h(Skel, { height: 12, width: 140 }), h(Skel, { height: 12 }), h(Skel, { height: 12, width: '80%' }), h(Skel, { height: 12, width: '70%' })))))
+    h('div', { className: 'uqac-layout' }, [0, 1].map((i) => h('div', { key: i, className: 'uqac-card uqac-section' }, h(Skel, { height: 12, width: 140 }), h(Skel, { height: i ? 12 : 58 }), h(Skel, { height: 12, width: '80%' }), h(Skel, { height: 12, width: '70%' })))))
 }
 
 // ---------------------------------------------------------------------------
@@ -1531,16 +1750,25 @@ export function nextAction(data) {
   }
 }
 
+// The first card of the project view: what to do now, with « Reprendre » as its one action.
 function NowSection({ data }) {
   const { phase, card, waiting, next, note } = nextAction(data)
   const title = card ? card.title : phase && !phase.board_exists ? 'La phase n\u2019a pas encore commencé' : 'Rien en cours'
-  return h('section', { className: `uqac-card uqac-now ${waiting ? 'is-waiting' : ''}` },
-    h('div', { className: 'flex flex-wrap items-center gap-2' },
-      h('span', { className: 'uqac-eyebrow' }, 'À faire maintenant'),
-      waiting && h(Chip, { tone: 'is-waiting', dot: true }, 'En attente de vous'),
-      phase && h('span', { className: 'uqac-muted uqac-small' }, `Phase ${phase.number} · ${phase.name}`)),
-    h('div', { className: 'uqac-strong', style: { fontSize: 14 } }, title),
-    (note || next) && h('div', { className: 'uqac-soft uqac-small line-clamp-3 whitespace-pre-line' }, waiting ? note || next : next || note))
+  const number = card ? (phase.cards || []).indexOf(card) + 1 : 0
+  return h('section', { className: `uqac-card uqac-hero ${waiting ? 'is-waiting' : ''}` },
+    h('span', { className: 'uqac-hero-icon', 'aria-hidden': true }, h(Icon, { name: waiting ? 'alert' : 'flag', size: 18 })),
+    h('div', { className: 'flex min-w-0 flex-1 flex-col gap-1' },
+      h('div', { className: 'flex flex-wrap items-center gap-2' },
+        h('span', { className: 'uqac-eyebrow' }, 'À faire maintenant'),
+        waiting && h(Chip, { tone: 'is-waiting', dot: true }, 'En attente de vous'),
+        phase && h('span', { className: 'uqac-muted uqac-small' }, `Phase ${phase.number} · ${phase.name}${number ? ` · étape ${number} / ${phase.cards.length}` : ''}`)),
+      h('div', { className: 'uqac-hero-title' }, title),
+      (note || next) && h('div', { className: 'uqac-soft uqac-small line-clamp-3 whitespace-pre-line' }, waiting ? note || next : next || note)),
+    data.project?.folder && h(Button, {
+      title: 'Ouvrir une conversation avec l\u2019agent uqac sur ce projet (R)',
+      onClick: () => resume(data.project),
+      children: waiting ? 'Répondre à l\u2019agent' : 'Reprendre'
+    }))
 }
 
 // ---------------------------------------------------------------------------
@@ -1611,6 +1839,23 @@ function DeleteReport({ lines, onClose }) {
 // ---------------------------------------------------------------------------
 
 const DOC_OPEN = { affaires: 'Ouvrir le dossier d\u2019affaires', dossier: 'Ouvrir le dossier d\u2019opportunité', fiche: 'Ouvrir la fiche d\u2019initiative' }
+
+// The header's line of facts: who the project is for (from the fiche), when it was created, its last activity and its
+// latest deliverable. A fact the project does not have yet is left out.
+function ProjectFacts({ data, project }) {
+  const s = data?.summary || {}
+  const id = s.identity || {}
+  const doc = latestDeliverable(s)
+  const facts = [
+    ['user', 'Promoteur', [id.promoteur, id.service].filter(Boolean).join(' — ')],
+    ['calendar', 'Créé le', s.created && `Créé le ${s.created}`],
+    ['clock', 'Dernière activité', project.last_activity && `Activité ${ago(project.last_activity)}`],
+    ['file-text', 'Dernier livrable', doc && `${doc.label} ${doc.version}${doc.statut ? ` · ${doc.statut}` : ''}`]
+  ].filter(([, , v]) => v)
+  if (!facts.length) return null
+  return h('div', { className: 'uqac-facts' },
+    facts.map(([icon, label, value]) => h('span', { key: label, className: 'uqac-fact', title: `${label} : ${value}` }, h(Icon, { name: icon, size: 13 }), h('span', {}, value))))
+}
 
 // « 0 · Installation » : this Hermes (version, Hermes Desktop, Python), each agent and its plugins (version, on or
 // off, when installed or updated, whether an update waits), « Vérifier les mises à jour », « Mettre à jour le
@@ -1755,22 +2000,27 @@ function ProjectView({ project, tab, setTab, onBack, onDeleted, menuOpen, setMen
   ]
   const onDashboard = tab === 'dashboard'
   const phase = data?.phases?.find((p) => String(p.number) === tab)
+  const status = project.done
+    ? h(Chip, { tone: 'is-done', dot: true }, 'Projet terminé')
+    : project.waiting
+      ? h(Chip, { tone: 'is-waiting', dot: true, title: project.waiting_step || '' }, 'En attente de vous')
+      : h(Chip, { tone: 'is-current', dot: true }, 'En cours')
 
   return h('div', { className: 'flex min-h-0 flex-1 flex-col' },
     h('div', { className: 'uqac-header', style: { alignItems: 'flex-start' } },
       h('div', { className: 'flex min-w-0 flex-col gap-1' },
-        h('button', { type: 'button', className: 'uqac-link uqac-focus', style: { textAlign: 'left' }, onClick: onBack, title: 'Revenir aux projets (Échap)' }, '← Projets'),
+        h('button', { type: 'button', className: 'uqac-link uqac-focus uqac-back', style: { textAlign: 'left' }, onClick: onBack, title: 'Revenir aux projets (Échap)' },
+          h(Icon, { name: 'arrow-left', size: 13 }), 'Projets'),
         h('div', { className: 'flex flex-wrap items-center gap-2' },
-          h('h1', { className: 'uqac-h1' }, proj.name || project.slug),
-          h(Chip, { tone: 'is-current', dot: true }, `Phase ${current} · ${PHASE_NAMES[current - 1] || ''}`),
-          project.waiting && h(Chip, { tone: 'is-waiting', dot: true }, 'En attente de vous'))),
+          h('h1', { className: 'uqac-h1', title: proj.name || project.slug }, proj.name || project.slug),
+          status,
+          h(Chip, { tone: '' }, `Phase ${current} · ${PHASE_NAMES[current - 1] || ''}`)),
+        h(ProjectFacts, { data, project })),
       h('div', { className: 'flex items-center gap-2' },
         h(ShortcutsHint, {}),
-        h(Button, { size: 'sm', title: 'Ouvrir une conversation avec l\u2019agent uqac sur ce projet (R)', onClick: () => resume(proj), children: 'Reprendre' }),
+        h(Button, { size: 'sm', variant: 'outline', title: 'Ouvrir une conversation avec l\u2019agent uqac sur ce projet (R)', onClick: () => resume(proj), children: 'Reprendre' }),
         h(MoreMenu, { items: menu, open: menuOpen, setOpen: setMenuOpen }))),
-    h('div', { className: 'flex flex-wrap items-center gap-2', style: { padding: '0 24px 12px' } },
-      h('button', { type: 'button', className: `uqac-view-tab uqac-focus ${onDashboard ? 'is-selected' : ''}`, onClick: () => setTab('dashboard'), title: 'Tableau de bord (0)' }, 'Tableau de bord'),
-      data?.phases && h(PhaseStepper, { phases: data.phases, selected: tab, onSelect: setTab })),
+    data?.phases && h(ProjectNav, { phases: data.phases, selected: onDashboard || !phase ? (tab === 'install' ? 'install' : 'dashboard') : tab, onSelect: setTab }),
     h(ScrollArea, { className: 'min-h-0 flex-1' },
       h('div', { className: 'uqac-body' },
         isLoading
@@ -1840,6 +2090,50 @@ function ProjectCard({ project: p, onOpen }) {
     })))
 }
 
+// « Liste »: the projects as a table, one row per project; a column title sorts by it (the home's sorts).
+const TABLE_SORT = { Projet: 'name', Phase: 'phase', 'Activité': 'recent' }
+
+function ProjectTable({ projects, onOpen, sort, setSort }) {
+  const th = (label) => {
+    const id = TABLE_SORT[label]
+    if (!id) return h('th', { key: label }, label)
+    return h('th', { key: label, 'aria-sort': sort === id ? (id === 'name' ? 'ascending' : 'descending') : undefined },
+      h('button', { type: 'button', className: `uqac-th uqac-focus ${sort === id ? 'is-sorted' : ''}`, title: `Trier par ${label.toLowerCase()}`, onClick: () => setSort(id) },
+        label, sort === id && h(Icon, { name: 'chevron-down', size: 12 })))
+  }
+  return h('div', { className: 'uqac-card uqac-ptable' },
+    h('table', {},
+      h('thead', {}, h('tr', {}, ['Projet', 'Phase', 'Avancement', 'En attente', 'Livrable', 'Activité', ''].map(th))),
+      h('tbody', {}, projects.map((p) => h('tr', {
+        key: p.id,
+        tabIndex: 0,
+        className: p.waiting ? 'is-waiting' : '',
+        'aria-label': `Ouvrir le projet ${p.name || p.slug}`,
+        onClick: () => onOpen(p),
+        onKeyDown: (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onOpen(p) } }
+      },
+      h('td', {}, h('div', { className: 'uqac-cell-name', title: p.name || p.slug }, p.name || p.slug)),
+      h('td', { style: { minWidth: 150 } },
+        h('div', { className: 'flex flex-col gap-1' },
+          h('span', { className: 'uqac-soft', style: { whiteSpace: 'nowrap' } }, p.done ? 'Projet terminé' : `${p.phase || 1} · ${p.phase_name || PHASE_NAMES[(p.phase || 1) - 1]}`),
+          h(MiniStepper, { current: p.phase || 1, done: p.done }))),
+      h('td', { style: { minWidth: 120 } },
+        p.steps_total
+          ? h('div', { className: 'flex flex-col gap-1' }, h('span', { className: 'uqac-soft tabular-nums' }, `${p.steps_done || 0} / ${p.steps_total} étapes`), h(Bar, { done: p.steps_done || 0, total: p.steps_total, finished: p.done }))
+          : h('span', { className: 'uqac-muted' }, '—')),
+      h('td', {}, p.waiting ? h(Chip, { tone: 'is-waiting', dot: true, title: p.waiting_step || '' }, 'Oui') : h('span', { className: 'uqac-muted' }, '—')),
+      h('td', { className: 'uqac-soft', style: { whiteSpace: 'nowrap' } }, p.deliverable ? `${p.deliverable.label} ${p.deliverable.version}` : h('span', { className: 'uqac-muted' }, '—')),
+      h('td', { className: 'uqac-muted', style: { whiteSpace: 'nowrap' }, title: p.last_activity ? p.last_activity.replace('T', ' ') : '' }, p.last_activity ? ago(p.last_activity) : '—'),
+      h('td', { style: { textAlign: 'right' } }, h(Button, {
+        size: 'sm',
+        variant: 'ghost',
+        title: 'Ouvrir une conversation avec l\u2019agent uqac sur ce projet',
+        onClick: (e) => { e.stopPropagation(); resume(p) },
+        onKeyDown: (e) => e.stopPropagation(),
+        children: 'Reprendre'
+      })))))))
+}
+
 function HomeSkeleton() {
   return h('div', { className: 'uqac-grid' }, [0, 1, 2].map((i) => h('div', { key: i, className: 'uqac-card uqac-pcard', style: { cursor: 'default' } },
     h(Skel, { height: 16, width: '60%' }), h(Skel, { height: 10, width: '45%' }), h(Skel, { height: 4 }), h(Skel, { height: 5 }), h(Skel, { height: 26, width: 90, style: { alignSelf: 'flex-end' } }))))
@@ -1847,6 +2141,8 @@ function HomeSkeleton() {
 
 function Home({ query, onOpen, search, setSearch, filter, setFilter, sort, setSort, searchRef, report, setReport }) {
   const { data, isLoading, error, refetch } = query
+  const [layout, setLayoutState] = useState(() => readStore('localStorage', 'uqac-home-layout', 'cards'))
+  const setLayout = (v) => { setLayoutState(v); writeStore('localStorage', 'uqac-home-layout', v) }
   const projects = data?.projects || []
   const waiting = projects.filter((p) => p.waiting).length
   const needle = fold(search.trim())
@@ -1863,12 +2159,18 @@ function Home({ query, onOpen, search, setSearch, filter, setFilter, sort, setSo
         h('div', { className: 'uqac-sub' }, isLoading ? 'Chargement…' : `${plural(projects.length, 'projet')} · ${waiting} en attente de vous`)),
       h('div', { className: 'flex items-center gap-3' },
         h(ShortcutsHint, {}),
-        h(Button, { size: 'sm', onClick: () => sendToUqacChat('/uqac newProject'), children: '+ Nouveau projet' }))),
+        h(Button, { size: 'sm', onClick: () => sendToUqacChat('/uqac newProject'), children: h(Inl, { icon: 'plus', size: 13 }, 'Nouveau projet') }))),
     projects.length > 0 && h('div', { className: 'uqac-toolbar' },
       h(Search, { value: search, onChange: setSearch, inputRef: searchRef }),
       h(Segmented, { options, value: f.id, onChange: setFilter }),
       h('span', { style: { flex: 1 } }),
-      h(SortSelect, { options: SORTS, value: s.id, onChange: setSort })),
+      h(SortSelect, { options: SORTS, value: s.id, onChange: setSort }),
+      h(IconToggle, {
+        label: 'Affichage des projets',
+        value: layout,
+        onChange: setLayout,
+        options: [{ id: 'cards', icon: 'grid', label: 'Cartes' }, { id: 'list', icon: 'list', label: 'Liste' }]
+      })),
     h(ScrollArea, { className: 'min-h-0 flex-1' },
       h('div', { className: 'uqac-body' },
         h(DeleteReport, { lines: report, onClose: () => setReport(null) }),
@@ -1886,7 +2188,9 @@ function Home({ query, onOpen, search, setSearch, filter, setFilter, sort, setSo
                   h('span', { className: 'uqac-strong' }, f.id === 'waiting' && !needle ? 'Aucun projet ne vous attend.' : 'Aucun projet ne correspond.'),
                   h('span', { className: 'uqac-muted uqac-small' }, needle ? `Recherche : « ${search.trim()} » · filtre : ${f.label}` : `Filtre : ${f.label}`),
                   h(Button, { size: 'sm', variant: 'outline', onClick: () => { setSearch(''); setFilter('all') }, children: 'Afficher tous les projets' }))
-                : h('div', { className: 'uqac-grid' }, shown.map((p) => h(ProjectCard, { key: p.id, project: p, onOpen: () => onOpen(p) }))))))
+                : layout === 'list'
+                  ? h('div', { key: 'list', className: 'uqac-fade' }, h(ProjectTable, { projects: shown, onOpen, sort: s.id, setSort }))
+                  : h('div', { key: 'cards', className: 'uqac-grid uqac-fade' }, shown.map((p) => h(ProjectCard, { key: p.id, project: p, onOpen: () => onOpen(p) }))))))
 }
 
 // ---------------------------------------------------------------------------
