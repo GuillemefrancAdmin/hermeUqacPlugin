@@ -45,7 +45,8 @@
     "planification": [{"nom": "UQAC", "investissements": [100, 0], "depenses": [20, 0]}],
     "execution": [{"nom": "UQAC", "investissements": [200, 200], "depenses": [30, 40]}]
   },
-  "incidence": {"annees": ["2028-2029"], "amortissement_nouvelle": [100], "recurrence_nouvelle": [40]},
+  "incidence": {"annees": ["2028-2029"], "amortissement_actuelle": [0], "amortissement_nouvelle": [100],
+                "recurrence_actuelle": [10], "recurrence_nouvelle": [40]},
   "montage": {
     "annees": ["2027-2028", "2028-2029"],
     "sources": [{"nom": "UQAC", "groupe": "gouvernement", "investissements": [300, 200], "depenses": [50, 40]}]

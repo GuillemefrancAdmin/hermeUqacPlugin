@@ -483,7 +483,7 @@ function stopPlayer() {
 async function playStep(project, phase, card) {
   const key = `${project.id}:${phase.number}:${card.number}:${card.key}`
   if (player.key === key && player.audio) {
-    if (player.audio.paused) await player.audio.play().catch(() => {})
+    if (player.audio.paused) await player.audio.play().catch((e) => host.notify?.({ kind: 'error', message: `Lecture impossible : ${e?.message || e}` }))
     else player.audio.pause()
     return
   }
@@ -1289,7 +1289,9 @@ function CardActions({ task, onArchive, onDelete }) {
   const { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, Codicon } = sdk
   if (!DropdownMenu) return null
   const copy = (text, message) => {
-    navigator.clipboard?.writeText(text).then(() => host.notify?.({ kind: 'info', message }), () => {})
+    const failed = () => host.notify?.({ kind: 'error', message: `Copie impossible. Texte à copier : ${text}` })
+    if (navigator.clipboard) navigator.clipboard.writeText(text).then(() => host.notify?.({ kind: 'info', message }), failed)
+    else failed()
   }
   const item = (key, icon, label, onSelect, danger) => jsx(DropdownMenuItem, {
     className: danger ? 'text-destructive' : undefined,
@@ -1954,7 +1956,7 @@ function DeleteDialog({ project, open, onClose, onDeleted }) {
   async function confirm() {
     if (typed.trim() !== name) throw new Error(`Tapez exactement « ${name} » pour confirmer.`)
     const res = await backendFetch(`/workspace/${encodeURIComponent(project.id)}/delete`, { method: 'POST', body: { confirm: name }, timeoutMs: 180000 })
-    onDeleted(res?.report || [])
+    onDeleted([...(res?.report || []), ...(res?.warnings || []).map((w) => `✗ ${w}`)])
     queryClient.invalidateQueries({ queryKey: [ID] })
     if (res && !res.ok) throw new Error('Suppression incomplète : voir le rapport sur la page.')
   }
@@ -1976,6 +1978,15 @@ function DeleteDialog({ project, open, onClose, onDeleted }) {
           h('span', {}, 'Pour confirmer, tapez le nom du projet : ', h('b', {}, name)),
           h('input', { className: 'uqac-input', value: typed, onChange: (e) => setTyped(e.target.value), 'aria-label': 'Nom du projet', autoComplete: 'off' })))
   })
+}
+
+// Every error the plugin met and went on after (« warnings » of the routes): never hidden from the user.
+function Warnings({ items }) {
+  if (!items?.length) return null
+  return h('div', { className: 'uqac-card uqac-section', role: 'status', style: { borderColor: 'var(--uqac-attention)' } },
+    h('div', { className: 'flex items-center gap-2 uqac-strong', style: { color: 'var(--uqac-attention)' } },
+      h(Icon, { name: 'alert', size: 15 }), items.length > 1 ? `${items.length} problèmes à signaler` : 'Un problème à signaler'),
+    items.map((text, i) => h('div', { key: i, className: 'uqac-small', style: { overflowWrap: 'anywhere' } }, text)))
 }
 
 function DeleteReport({ lines, onClose }) {
@@ -2092,6 +2103,7 @@ function InstallationView() {
     ['Dossier de Hermes', hermes.home]
   ].filter(([, v]) => v)
   return h('div', { className: 'flex flex-col gap-3.5' },
+    h(Warnings, { items: data.warnings }),
     h(Section, { title: 'Hermes', aside: 'Ce qui est installé sur cet ordinateur' },
       h('div', { className: 'uqac-rows' }, rows.map(([label, value]) => h('div', { key: label, className: 'uqac-row' },
         h('span', { className: 'uqac-label' }, label), h('span', { className: 'uqac-grow' }, value))))),
@@ -2182,6 +2194,7 @@ function ProjectView({ project, tab, setTab, onBack, onDeleted, menuOpen, setMen
           : error || !data?.phases
             ? jsx(ErrorState, { title: 'Projet indisponible', description: String(error?.message || ''), onRetry: () => refetch() })
             : [
+              h(Warnings, { key: 'warnings', items: data.warnings }),
               h(NowSection, { key: 'now', data }),
               tab === 'install'
                 ? h(InstallationView, { key: 'install' })
@@ -2329,6 +2342,7 @@ function Home({ query, onOpen, search, setSearch, filter, setFilter, sort, setSo
     h(ScrollArea, { className: 'min-h-0 flex-1' },
       h('div', { className: 'uqac-body' },
         h(DeleteReport, { lines: report, onClose: () => setReport(null) }),
+        h(Warnings, { items: data?.warnings }),
         isLoading
           ? h(HomeSkeleton, {})
           : error

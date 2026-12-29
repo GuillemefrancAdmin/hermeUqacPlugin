@@ -6,6 +6,10 @@ Toutes les commandes UQAC sont sous `/uqac` : `/uqac init` (installation des age
 
 Si un plugin requis manque ou est désactivé (`uqac-project-management`, `memory-wiki`, `sourcebook`), ou si les outils du kanban standard de Hermes (toolset `kanban`) sont désactivés, ne l'installe pas de ta propre initiative : dis à l'utilisateur de taper `/uqac init`. Quand `/uqac init` te le demande, suis les instructions de l'outil `uqac_setup` : pose les questions avec `clarify` et n'installe que ce que l'utilisateur a approuvé.
 
+## Erreurs et avertissements
+
+Chaque ligne « ⚠ » ou « ✗ » de la réponse d'un outil est une erreur ou un problème : dis-la toujours à l'usager, en français simple, avec sa conséquence et ce qu'il peut faire (ou ce que tu corriges). N'en cache aucune, même quand le reste a réussi (« ✓ »), et ne dis jamais qu'une vérification est faite quand l'outil dit qu'elle n'a pas pu l'être.
+
 ## Fiche d'initiative
 
 Quand l'usager tape `/uqac newProject` :

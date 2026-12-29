@@ -80,7 +80,7 @@ The tool SHALL compute every total, sub-total, grand total and percentage of the
 - **THEN** the table shows a sub-total before reserves, a sub-total for reserves, the grand total, and each line's percentage of that grand total
 
 ### Requirement: SCT guide checks
-After saving, `write_dossier` SHALL list each point that does not follow the SCT guide under « ⚠ À revoir selon le guide du SCT »: no criterion at « Oui » (1.2), no status quo (2.2), not 2 to 4 milestones (4.1), or an annual split that does not equal the planning budget (4.4). The file SHALL still be saved.
+After saving, `write_dossier` SHALL list each point that does not follow the SCT guide under « ⚠ À revoir selon le guide du SCT »: no criterion at « Oui » (1.2), no status quo (2.2), not 2 to 4 milestones (4.1), or an annual split that does not equal the planning budget (4.4). It SHALL also list every figure that is missing, unreadable, misnamed or ignored (3.1, 3.2, 4.2 to 4.4), every malformed row left out, and the check of 4.4 when missing figures prevent it. The file SHALL still be saved.
 
 #### Scenario: Split does not balance
 - **WHEN** the annual split totals a different amount from the planning budget

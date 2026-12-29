@@ -198,7 +198,7 @@ totaux, les pourcentages et la gravité des risques, et vérifie que la réparti
 4. L'outil enregistre `3-dossier-affaires/DA_<AAAAMMJJ>_<Titre-court>_V<n>.docx` (jamais d'écrasement) et répond
    « ⚠ À revoir selon le guide du SCT » quand quelque chose ne suit pas le guide (aucun critère, nombre de jalons,
    début d'exécution, statu quo, une seule solution recommandée, bénéfices, risques, réserves hors de 15 % à 20 %,
-   répartition ou montage qui ne balancent pas) : corrige et réécris, ou, si l'information manque, dis-le à
+   répartition ou montage qui ne balancent pas, chiffre manquant ou illisible, vérification impossible) : corrige et réécris, ou, si l'information manque, dis-le à
    l'usager.
 5. Texte : en français, phrases courtes ; uniquement ce que l'usager a dit ou ce qu'une source dit. Ce qui reste
    inconnu : « À préciser ».

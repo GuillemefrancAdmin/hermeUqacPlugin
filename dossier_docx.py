@@ -45,6 +45,7 @@ CRITERIA = (
 EFFORT_ROWS = (("mise_en_oeuvre", "Efforts estimés — travaux de mise en œuvre"),
                ("gestion_projet", "Efforts estimés — gestion de projet"),
                ("gestion_risques", "Efforts estimés — gestion des risques"))
+EFFORT_COLUMNS = (("internes", "internes"), ("externes", "externes"))
 BUDGET_COLUMNS = (("remuneration", "Rémunération"), ("ressources_externes", "Ressources externes"),
                   ("impartition", "Impartition"), ("acquisition", "Acquisition, location, autres frais"))
 BUDGET_ROWS = (("mise_en_oeuvre", "Travaux de mise en œuvre"), ("gestion_projet", "Gestion de projet"),
@@ -171,12 +172,17 @@ def build_template(path: Path = TEMPLATE) -> Path:
 
 # --- Numbers --------------------------------------------------------------------------------------
 
+_SEVERAL_NUMBERS = re.compile(r"\d[^\d]*[^\d\s,.][^\d]*\d")  # « 12 à 15 », « 12 k$ (2027) »: not one number
+
+
 def _num(value: Any) -> float | None:
-    """A number from the agent: 12, 12.5, « 12,5 », « 12 k$ »; None when unknown."""
+    """A number from the agent: 12, 12.5, « 12,5 », « 12 k$ »; None when unknown or not one number."""
     if isinstance(value, bool) or value is None:
         return None
     if isinstance(value, (int, float)):
         return float(value)
+    if _SEVERAL_NUMBERS.search(str(value)):
+        return None
     text = re.sub(r"[^\d,.\-]", "", str(value).replace("\u00a0", "").replace(" ", "")).replace(",", ".")
     try:
         return float(text) if text not in ("", "-", ".") else None
@@ -249,6 +255,21 @@ def _grid(titles: list[str], widths: list[int], rows: list[tuple[list[Any], str]
 
 def _dicts(value: Any) -> list[dict]:
     return [v for v in value if isinstance(v, dict)] if isinstance(value, (list, tuple)) else []
+
+
+def _obj(value: Any) -> dict:
+    return value if isinstance(value, dict) else {}
+
+
+def _amounts(value: Any, n: int) -> list[float | None]:
+    """A list of amounts, one per year: missing trailing ones are 0, an absent list is unknown."""
+    values = [_num(v) for v in value][:n] if isinstance(value, (list, tuple)) else []
+    return values + [0.0] * (n - len(values)) if values else [None] * n
+
+
+def _years(given: dict, limit: int) -> list[str]:
+    years = given.get("annees")
+    return [str(y) for y in years][:limit] if isinstance(years, (list, tuple)) and years else ["Année 1"]
 
 
 def _table_historique(fields: dict) -> str:
@@ -377,16 +398,11 @@ def _table_budget(fields: dict) -> str:
 
 def _table_repartition(fields: dict) -> str:
     given = fields.get("repartition") if isinstance(fields.get("repartition"), dict) else {}
-    years = [str(y) for y in (given.get("annees") or [])][:4] or ["Année 1"]
+    years = _years(given, MAX_YEARS)
     n = len(years)
-
-    def amounts(value: Any) -> list[float | None]:
-        values = [_num(v) for v in value][:n] if isinstance(value, (list, tuple)) else []
-        return values + [0.0] * (n - len(values)) if values else [None] * n
-
     contributors = _dicts(given.get("contributeurs"))
-    invest = [amounts(c.get("investissements")) for c in contributors]
-    spend = [amounts(c.get("depenses")) for c in contributors]
+    invest = [_amounts(c.get("investissements"), n) for c in contributors]
+    spend = [_amounts(c.get("depenses"), n) for c in contributors]
     by_year = lambda group: [_total([g[i] for g in group]) if group else None for i in range(n)]  # noqa: E731
     inv_year, dep_year = by_year(invest), by_year(spend)
     all_year = [_total([a, b]) for a, b in zip(inv_year, dep_year)]
@@ -417,6 +433,93 @@ TABLES = {"historique": _table_historique, "criteres": _table_criteres, "cliente
 
 
 # --- Checks ---------------------------------------------------------------------------------------
+# A figure left out or unreadable makes the totals that use it « À préciser », and a check on these totals cannot
+# run: each is reported, so a wrong budget never passes for a verified one.
+
+MAX_YEARS = 4
+LISTS = ("clientele", "initiatives", "scenarios", "jalons")
+
+
+def _absent(value: Any) -> bool:
+    return value is None or value == "" or value == []
+
+
+def _unreadable(value: Any) -> str:
+    return "" if _absent(value) else f" « {str(value)[:40]} » illisible"
+
+
+def list_notes(fields: dict, names: tuple[str, ...]) -> list[str]:
+    """The table fields that are not a list of objects: what is not one is left out of the document."""
+    notes = []
+    for name in names:
+        value = fields.get(name)
+        if _absent(value):
+            continue
+        if not isinstance(value, (list, tuple)):
+            notes.append(f"{name} : ce champ n'est pas une liste ; il est absent du document.")
+        elif len(_dicts(value)) < len(value):
+            notes.append(f"{name} : {len(value) - len(_dicts(value))} ligne(s) mal formée(s), absente(s) du document.")
+    return notes
+
+
+def number_notes(ref: str, given: Any, rows: tuple, columns: tuple, also: tuple[str, ...] = ()) -> list[str]:
+    """The figures of a table (rows × columns) that are missing or unreadable, and the names it does not have."""
+    given = _obj(given)
+    if not given:
+        return [f"{ref} : aucun chiffre ; les totaux restent « À préciser »."]
+    gaps = []
+    unknown = [str(k) for k in given if k not in {key for key, _l in rows} and k not in also]
+    for key, label in rows:
+        row = _obj(given.get(key))
+        missing = [name + _unreadable(row.get(col)) for col, name in columns if _num(row.get(col)) is None]
+        if missing:
+            gaps.append(f"{label} ({', '.join(missing)})" if row else label)
+        unknown += [f"{key}.{k}" for k in row if k not in {col for col, _n in columns}]
+    notes = []
+    if gaps:
+        notes.append(f"{ref} : chiffres manquants ou illisibles — {' ; '.join(gaps)}. Les totaux qui en dépendent "
+                     "restent « À préciser » (écrire 0 quand il n'y a rien).")
+    if unknown:
+        notes.append(f"{ref} : noms inconnus, ignorés — {', '.join(unknown)}.")
+    return notes
+
+
+def year_notes(ref: str, given: Any, limit: int, lines: list[tuple[str, Any]]) -> list[str]:
+    """The amounts per year of a table that are missing, unreadable, or do not match its years."""
+    years = _obj(given).get("annees")
+    if not isinstance(years, (list, tuple)) or not years:
+        return [f"{ref} : les années (« annees ») manquent ; le tableau n'a qu'une « Année 1 »."] + (
+            year_notes(ref, {"annees": ["Année 1"]}, limit, lines))
+    notes = []
+    if len(years) > limit:
+        notes.append(f"{ref} : {len(years)} années, mais le tableau en montre {limit} ; les suivantes sont ignorées.")
+    n = min(len(years), limit)
+    if not lines:
+        notes.append(f"{ref} : aucun montant ; les totaux restent « À préciser ».")
+    for name, value in lines:
+        if not isinstance(value, (list, tuple)) or not value:
+            notes.append(f"{ref} : {name} — montants manquants{_unreadable(value)} ; les totaux restent « À préciser ».")
+            continue
+        bad = [str(v) for v in value[:n] if _num(v) is None]
+        if bad:
+            notes.append(f"{ref} : {name} — montants illisibles ({', '.join(bad)}) ; les totaux restent « À préciser ».")
+        if len(value) < n:
+            notes.append(f"{ref} : {name} — {len(value)} montant(s) pour {n} années ; les autres comptent pour 0.")
+        elif len(value) > len(years):
+            notes.append(f"{ref} : {name} — {len(value)} montants pour {len(years)} année(s) ; le surplus est ignoré.")
+    return notes
+
+
+def yearly_lines(items: Any, prefix: str = "") -> list[tuple[str, Any]]:
+    """(label, amounts) of the investments and the expenses of each contributor or source."""
+    return [(f"{prefix}{c.get('nom') or 'sans nom'}, {label}", c.get(key)) for c in _dicts(items)
+            for key, label in (("investissements", "investissements"), ("depenses", "dépenses"))]
+
+
+def value_note(ref: str, label: str, value: Any, numbers: Any) -> list[str]:
+    """A single figure, or a [min, max], that is missing or unreadable."""
+    return [f"{ref} : {label} manque{_unreadable(value)} ; reste « À préciser »."] if None in numbers else []
+
 
 def check(fields: dict) -> list[str]:
     """What does not follow the guide, for the agent to fix or to tell the user (French)."""
@@ -431,11 +534,24 @@ def check(fields: dict) -> list[str]:
     if not 2 <= len(jalons) <= 4:
         notes.append(f"4.1 : {len(jalons)} jalon(s) stratégique(s) ; le guide en demande de deux à quatre.")
     plan = _planning_total(fields)
-    rep = fields.get("repartition") if isinstance(fields.get("repartition"), dict) else {}
-    amounts = [_num(v) for c in _dicts(rep.get("contributeurs"))
-               for key in ("investissements", "depenses") for v in (c.get(key) or [])]
-    spread = _total(amounts) if amounts else None
-    if plan is not None and spread is not None and abs(plan - spread) > 0.05:
+    rep = _obj(fields.get("repartition"))
+    lines = yearly_lines(rep.get("contributeurs"))
+    n = len(_years(rep, MAX_YEARS))
+    spread = _total([v for _name, value in lines for v in _amounts(value, n)]) if lines else None
+    months, run, cost = (fields.get(k) for k in ("duree_planification_mois", "duree_execution_mois",
+                                                 "budget_execution_k"))
+    notes += list_notes(fields, LISTS) + list_notes({"repartition.contributeurs": rep.get("contributeurs")},
+                                                    ("repartition.contributeurs",))
+    notes += value_note("3.1", "la durée de la phase de planification", months, _range(months))
+    notes += value_note("3.1", "la durée de la phase d'exécution", run, _range(run))
+    notes += value_note("3.2", "le budget de la phase d'exécution", cost, _range(cost))
+    notes += number_notes("4.2", fields.get("efforts"), EFFORT_ROWS, EFFORT_COLUMNS)
+    notes += number_notes("4.3", fields.get("budget"), (*BUDGET_ROWS, *RESERVE_ROWS), BUDGET_COLUMNS)
+    notes += year_notes("4.4", rep, MAX_YEARS, lines)
+    if plan is None or spread is None:
+        notes.append("4.4 : l'égalité entre la répartition annuelle et le budget (4.3) n'a pas pu être vérifiée : il "
+                     "manque des chiffres.")
+    elif abs(plan - spread) > 0.05:
         notes.append(f"4.4 : la répartition annuelle totalise {_k(spread)} k$, mais le budget de la phase de "
                      f"planification (4.3) est de {_k(plan)} k$ ; les deux doivent être égaux.")
     return notes

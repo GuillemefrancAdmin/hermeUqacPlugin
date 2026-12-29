@@ -71,6 +71,11 @@ When `GET /projects` runs, the plugin SHALL add back to the uqac agent's project
 - **WHEN** the page requests `GET /projects` more than 30 seconds after the last check
 - **THEN** « Ventoux » is added to the uqac agent's projects and a warning is logged
 
+#### Scenario: Page opened from another agent
+- **GIVEN** Hermes 1.1, which keeps one project list for all the agents and shows each agent only its own projects
+- **WHEN** the page runs in the default agent and « Ventoux » belongs to the uqac agent
+- **THEN** « Ventoux » is listed once, no copy is added, no warning is given, and « Supprimer » removes its entry
+
 #### Scenario: Check too soon
 - **WHEN** `GET /projects` runs less than 30 seconds after the last check
 - **THEN** no project is added back

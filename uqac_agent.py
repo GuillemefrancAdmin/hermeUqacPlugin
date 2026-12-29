@@ -19,6 +19,7 @@ import zipfile
 import time
 from datetime import datetime
 import contextvars
+import functools
 import json
 import logging
 import subprocess
@@ -68,6 +69,79 @@ _KIND = {"agent": "agent", "plugin": "plugin", "toolset": "outils", "setting": "
 _STATE = {"enabled": "activé", "disabled": "désactivé", "missing": "absent"}
 
 
+# --- Warnings: an error the plugin works around is still told -------------------------------------------
+# Code that goes on after an error (an unreadable file, a board that does not answer…) calls ``warn``. The message
+# goes in Hermes's log, and to the user: at the end of the tool's or command's answer (``reports_errors``), or on
+# the UQAC Projets page (dashboard/plugin_api.py). In French: the user reads it. A file that is simply not there
+# yet is not an error.
+
+_WARNINGS: ContextVar[list[str] | None] = ContextVar("uqac_warnings", default=None)
+
+
+def warn(text: str, exc: BaseException | str | None = None) -> None:
+    """Report an error the plugin went on after."""
+    message = text + (f" ({str(exc).strip() or type(exc).__name__})" if exc is not None else "")
+    log.warning("uqac: %s", message)
+    found = _WARNINGS.get()
+    if found is not None and message not in found:
+        found.append(message)
+
+
+@contextmanager
+def collecting() -> Iterator[list[str]]:
+    """The warnings given inside this block; an outer block gets them too."""
+    outer, found = _WARNINGS.get(), []
+    token = _WARNINGS.set(found)
+    try:
+        yield found
+    finally:
+        _WARNINGS.reset(token)
+        if outer is not None:
+            outer.extend(m for m in found if m not in outer)
+
+
+def with_warnings(answer: str, found: list[str]) -> str:
+    return "\n".join([answer, *(f"⚠ {m}" for m in found)])
+
+
+def reports_errors(function: Callable[..., str]) -> Callable[..., str]:
+    """A tool or a command: its warnings end its answer, and an error nothing expected is a ✗ answer."""
+    @functools.wraps(function)
+    def wrapper(*args: Any, **kwargs: Any) -> str:
+        with collecting() as found:
+            try:
+                answer = function(*args, **kwargs)
+            except Exception as exc:  # noqa: BLE001 — told to the user, with its details in the log
+                log.exception("uqac: %s failed", function.__name__)
+                answer = (f"✗ Erreur imprévue du plugin UQAC : {type(exc).__name__} : {exc}. L'action n'est peut-être "
+                          "pas terminée ; les détails sont dans le journal de Hermes.")
+        return with_warnings(answer, found)
+    return wrapper
+
+
+def _read_text(path: Path) -> str:
+    """The text of a file; "" when it is not there, or (with a warning) when it cannot be read."""
+    try:
+        return path.read_text(encoding="utf-8")
+    except (FileNotFoundError, NotADirectoryError):
+        return ""
+    except (OSError, UnicodeDecodeError) as exc:
+        warn(f"Fichier illisible : {path}", exc)
+        return ""
+
+
+def _json_list(code: int, out: str, what: str) -> list[Any]:
+    """The JSON list in a Hermes command's output; [] with a warning when the command failed."""
+    start = out.find("[")
+    try:
+        if code == 0 and start >= 0:
+            return json.JSONDecoder().raw_decode(out[start:])[0]
+    except ValueError:
+        pass
+    warn(f"{what} : la commande Hermes n'a pas répondu comme prévu (code {code})", _tail(out, 2) or "aucun texte")
+    return []
+
+
 # --- Small helpers --------------------------------------------------------------------------------
 
 def _yaml():
@@ -86,7 +160,10 @@ def _read_yaml(path: Path) -> dict[str, Any]:
         yaml = _yaml()
         data = yaml.safe_load(path.read_text(encoding="utf-8"))
         return data if isinstance(data, dict) else {}
-    except Exception:
+    except (FileNotFoundError, NotADirectoryError):
+        return {}
+    except Exception as exc:
+        warn(f"Fichier de configuration illisible : {path}", exc)
         return {}
 
 
@@ -183,7 +260,7 @@ class _Progress:
         self._render(f"⏳ {text}")
 
     def finished(self, result: str) -> None:
-        self._done.extend(ln for ln in result.splitlines() if ln[:1] in ("✓", "✗", "–"))
+        self._done.extend(ln for ln in result.splitlines() if ln[:1] in ("✓", "✗", "–", "⚠"))
         self._render(None)
 
     def close(self, head: str | None = None) -> None:
@@ -525,7 +602,10 @@ def _backup_script_text(agent: Agent, settings: dict[str, str]) -> str:
 def _backup_jobs(home: Path) -> list[dict[str, Any]]:
     try:
         jobs = json.loads((home / "cron" / "jobs.json").read_text(encoding="utf-8")).get("jobs") or []
-    except (OSError, ValueError, AttributeError):
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError, AttributeError) as exc:
+        warn(f"Tâches planifiées illisibles : {home / 'cron' / 'jobs.json'}", exc)
         return []
     return [j for j in jobs if isinstance(j, dict) and j.get("name") == BACKUP_JOB]
 
@@ -580,7 +660,8 @@ def _gh_ready() -> bool:
         ready = bool(gh) and subprocess.run(
             [gh, "auth", "token"], capture_output=True, timeout=15, stdin=subprocess.DEVNULL,
             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0)).returncode == 0
-    except (OSError, subprocess.SubprocessError):
+    except (OSError, subprocess.SubprocessError) as exc:
+        warn("GitHub CLI (gh) ne répond pas", exc)
         ready = False
     _GH_READY = (time.time(), ready)
     return ready
@@ -650,7 +731,10 @@ REMINDER_PROMPT = ("Rappel du matin des projets UQAC. Réponds uniquement par le
 def _jobs_named(home: Path, name: str) -> list[dict[str, Any]]:
     try:
         jobs = json.loads((home / "cron" / "jobs.json").read_text(encoding="utf-8")).get("jobs") or []
-    except (OSError, ValueError, AttributeError):
+    except FileNotFoundError:
+        return []
+    except (OSError, ValueError, AttributeError) as exc:
+        warn(f"Tâches planifiées illisibles : {home / 'cron' / 'jobs.json'}", exc)
         return []
     return [j for j in jobs if isinstance(j, dict) and j.get("name") == name]
 
@@ -1327,6 +1411,7 @@ def _start_agent_setup(ctx, session_key: str) -> str | None:
             "restent dans cette conversation.")
 
 
+@reports_errors
 def setup_tool(args: dict | None = None, **_: Any) -> str:
     """The ``uqac_setup`` tool. ``list``: the missing items and how to ask about them. ``install``: install
     the items the user answered Yes to. Only items missing right now can be installed."""
@@ -1595,7 +1680,7 @@ def update_plugin() -> str:
     # it, so the new plugin code and files are the ones used.
     _step("Mise à jour des agents UQAC à la version fournie avec le plugin…")
     code, out = _run_hermes(["-p", agents[0].name, "uqac", "update-agents"], INSTALL_TIMEOUT_S)
-    kept = [ln for ln in out.splitlines() if ln[:1] in ("✓", "✗", "–") or ln.startswith(("Tous les agents", "Every"))]
+    kept = [ln for ln in out.splitlines() if ln[:1] in ("✓", "✗", "–", "⚠") or ln.startswith(("Tous les agents", "Every"))]
     lines.extend(kept if code == 0 and kept else
                  [f"✗ Impossible de mettre à jour les agents UQAC (code {code}) :\n{_tail(out, 6)}\n   Tapez /uqac init."] if code != 0 else [])
     if updated:
@@ -1672,8 +1757,8 @@ def update(ctx=None, session_key: str = "") -> str:
         try:
             if ctx.inject_message(_UPDATE_PROMPT, role="user", session_key=session_key or None):
                 return "Mise à jour UQAC : l'agent vérifie GitHub et met à jour le plugin UQAC dans chaque agent qui l'a."
-        except Exception:
-            log.warning("uqac update: could not start the agent reply", exc_info=True)
+        except Exception as exc:
+            warn("L'agent n'a pas pu lancer la mise à jour : elle s'est faite directement", exc)
     return update_plugin()
 
 
@@ -1917,7 +2002,9 @@ def _read_db(db: Path, sql: str, params: tuple = ()) -> list[tuple]:
             return conn.execute(sql, params).fetchall()
         finally:
             conn.close()
-    except sqlite3.Error:
+    except sqlite3.Error as exc:
+        if "no such table" not in str(exc):  # an older Hermes: it has no such data
+            warn(f"Base de données de Hermes illisible : {db}", exc)
         return []
 
 
@@ -1938,6 +2025,16 @@ def _project_entries(root: Path) -> list[tuple[HermesAgent, str]]:
     key = _norm(root)
     return [(agent, pid) for agent in existing_agents()
             for pid, _name, paths in _project_paths(agent.home / "projects.db") if key in paths]
+
+
+def _entry_agents(agent: HermesAgent, pid: str) -> list[str]:
+    """The agents that have the project entry *pid* of *agent*'s projects.db, when Hermes keeps one list for all of
+    them (1.1: only an agent that has the project can read or delete it); [] before, one list per agent."""
+    from hermes_cli import projects_db as pdb
+    if not hasattr(pdb, "shared_projects_root"):
+        return []
+    return [name for (name,) in _read_db(agent.home / "projects.db",
+                                         "SELECT profile FROM project_agents WHERE project_id = ?", (pid,))]
 
 
 def _other_uqac_roots(root: Path) -> list[str]:
@@ -2013,7 +2110,7 @@ def delete_plan(root: Path) -> dict[str, Any]:
         "files": files,
         "folder_deletable": _safe_to_remove(root),
         "boards": _project_boards(root),
-        "entries": [{"agent": a.name, "id": pid} for a, pid in _project_entries(root)],
+        "entries": [{"agent": ", ".join(_entry_agents(a, pid)) or a.name, "id": pid} for a, pid in _project_entries(root)],
         "chats": [{"agent": a.name, "id": sid, "title": title, "messages": n}
                   for a, sid, title, n in _project_chats(root)],
     }
@@ -2038,10 +2135,14 @@ def delete_project(root: Path) -> list[str]:
         try:
             from hermes_cli import projects_db as pdb
             with pdb.connect_closing(db_path=agent.home / "projects.db") as conn:
-                if pdb.get_active_id(conn) == pid:
-                    pdb.set_active(conn, None)
-                pdb.delete_project(conn, pid)
-            lines.append(f"✓ Retiré des projets de {agent.label}.")
+                views = [{"profile": name} for name in _entry_agents(agent, pid)] or [{}]
+                for view in views:
+                    if pdb.get_active_id(conn, **view) == pid:
+                        pdb.set_active(conn, None, **view)
+                removed = any(pdb.delete_project(conn, pid, **view) for view in views)
+            names = ", ".join(f"« {view['profile']} »" for view in views if view) or agent.label
+            lines.append(f"✓ Retiré des projets de {names}." if removed
+                         else f"✗ Non retiré des projets de {names} : Hermes n'a pas supprimé l'entrée {pid}.")
         except Exception as exc:
             lines.append(f"✗ Non retiré des projets de {agent.label} : {exc}")
     if not _safe_to_remove(root):
@@ -2096,11 +2197,7 @@ def _board_slug_for(project_name: str, phase: int) -> str:
 
 def _boards() -> set[str]:
     code, out = _run_hermes(["kanban", "boards", "list", "--json"], CONFIG_TIMEOUT_S)
-    start = out.find("[")
-    try:
-        return {str(b.get("slug")) for b in json.JSONDecoder().raw_decode(out[start:])[0]} if code == 0 and start >= 0 else set()
-    except ValueError:
-        return set()
+    return {str(b.get("slug")) for b in _json_list(code, out, "Liste des tableaux kanban")}
 
 
 def _card_body(root: Path, phase: int, card: dict[str, str]) -> str:
@@ -2124,7 +2221,7 @@ def create_phase_board(root: Path, phase: int) -> str:
         return (f"✓ Kanban board « {slug} » for phase {phase} · {name}: {len(_phase_cards(phase))} step(s), "
                 f"chained in process order ({done}).")
     except Exception as exc:  # outside Hermes: plain cards through the CLI
-        log.info("uqac: kanban library unavailable (%s); creating cards through the CLI", exc)
+        warn("Bibliothèque kanban de Hermes indisponible : les cartes sont créées sans leur enchaînement", exc)
     failed = []
     for card in _phase_cards(phase):
         body = _card_body(root, phase, card)
@@ -2134,7 +2231,7 @@ def create_phase_board(root: Path, phase: int) -> str:
             failed.append(card["key"])
     cards = len(_phase_cards(phase))
     return (f"✓ Kanban board « {slug} » for phase {phase} · {name}: {cards - len(failed)} card(s)"
-            + (f"; not created: {', '.join(failed)}" if failed else "") + ".")
+            + "." + (f"\n✗ Cards not created: {', '.join(failed)}. Tell the user." if failed else ""))
 
 
 def complete_card(root: Path, phase: int, key: str, summary: str = "", audio: str | None = None) -> str:
@@ -2338,11 +2435,7 @@ def _complete_card(root: Path, phase: int, key: str, summary: str = "") -> str:
     if title is None:
         return f"✗ Phase {phase} has no card « {key} ». Its cards: {', '.join(c['key'] for c in _phase_cards(phase))}."
     code, out = _run_hermes(["kanban", "--board", slug, "list", "--json"], CONFIG_TIMEOUT_S)
-    start = out.find("[")
-    try:
-        tasks = json.JSONDecoder().raw_decode(out[start:])[0] if code == 0 and start >= 0 else []
-    except ValueError:
-        tasks = []
+    tasks = _json_list(code, out, f"Cartes du tableau « {slug} »")
     task = next((t for t in tasks if t.get("title") == title and t.get("status") != "archived"), None)
     if task is None:
         return f"✗ No card « {title} » on the board « {slug} »."
@@ -2372,7 +2465,10 @@ def _number_version(fiche: dict, last_file: int, actor: str = "acteur", text: st
     taken from the STI system has rows without a version: that fiche is V1, so its rows get « V1 » and the
     first version written by the agent is V2. The agent's row for this write (the last row, whose actor is
     the agent) gets this version, in its version column and in its text; it is added when missing."""
-    rows = [dict(r) for r in (fiche.get("historique") or []) if isinstance(r, dict)]
+    given = fiche.get("historique") or []
+    rows = [dict(r) for r in given if isinstance(r, dict)] if isinstance(given, (list, tuple)) else []
+    if not isinstance(given, (list, tuple)) or len(rows) < len(given):
+        warn("historique : des lignes mal formées sont absentes du document")
     own = rows.pop() if rows and _is_agent_row(rows[-1], actor) else None
     previous = [int(m.group(1)) for r in rows if (m := re.fullmatch(r"\s*V(\d+)\s*", str(r.get("version") or ""), re.I))]
     unnumbered = [r for r in rows if not str(r.get("version") or "").strip() or str(r.get("version")).strip() in ("—", "-")]
@@ -2397,7 +2493,8 @@ def write_fiche(root: Path, fiche: Any, short_title: str = "") -> str:
     if isinstance(fiche, str):
         try:
             fiche = json.loads(fiche)
-        except ValueError:
+        except ValueError as exc:
+            warn("« fiche » n'est pas du JSON valide", exc)
             fiche = None
     if not isinstance(fiche, dict) or not fiche:
         return ("✗ « fiche » must be an object with the fields of the fiche: "
@@ -2432,10 +2529,7 @@ def _sourcebook_modules() -> tuple[Any, Any] | None:
 
 def project_notebook(root: Path) -> str:
     """The id of the project's SourceBook notebook (« Notebook SourceBook : nb_… » in AGENTS.md), or ""."""
-    try:
-        text = (root / "AGENTS.md").read_text(encoding="utf-8")
-    except OSError:
-        return ""
+    text = _read_text(root / "AGENTS.md")
     m = re.search(rf"(?m)^{SOURCEBOOK_LINE}\s*:\s*(nb_[\w-]+)", text)
     return m.group(1) if m else ""
 
@@ -2456,8 +2550,9 @@ def create_sourcebook(root: Path) -> str:
     if nb_id:
         try:
             store.get_notebook(nb_id)
-        except Exception:
-            nb_id = ""  # deleted in SourceBook: make a new one
+        except Exception as exc:  # deleted in SourceBook: make a new one
+            warn(f"Le notebook SourceBook {nb_id} est introuvable : un nouveau est créé", exc)
+            nb_id = ""
     if not nb_id:
         try:
             nb_id = store.create_notebook(f"UQAC · {name}", icon="book-open")["id"]
@@ -2476,7 +2571,8 @@ def create_sourcebook(root: Path) -> str:
         path.write_text(text, encoding="utf-8")
     try:
         before = len(store.list_sources(nb_id))
-    except Exception:
+    except Exception as exc:
+        warn(f"Sources du notebook SourceBook {nb_id} illisibles", exc)
         before = 0
     paths: list[Path] = []
     fiche = _latest_fiche(root)
@@ -2500,16 +2596,17 @@ def create_sourcebook(root: Path) -> str:
         errors += [str(x) for x in res.get("errors", [])]
     try:
         count = len(store.list_sources(nb_id))
-    except Exception:
+    except Exception as exc:
+        warn(f"Sources du notebook SourceBook {nb_id} illisibles", exc)
         count = before + len(read)
     lines = [f"✓ SourceBook notebook {'created' if created else 'kept'}: {nb_id} (« UQAC · {name} »), "
              f"{count} source(s). Its id is in AGENTS.md (« {SOURCEBOOK_LINE} »): use it for the rest of the project.",
              f"- Project documents read: {len(read)} ; new sources in the notebook: {max(0, count - before)}"
              + (f" ({', '.join(read[:12])}{'…' if len(read) > 12 else ''})" if read else "")]
     if skipped:
-        lines.append(f"- Skipped (type SourceBook does not read): {len(skipped)}")
+        lines.append(f"⚠ Skipped, type SourceBook does not read (tell the user): {len(skipped)} — " + "; ".join(skipped))
     if errors:
-        lines.append(f"- Not read: {len(errors)} — " + "; ".join(errors[:5]))
+        lines.append(f"⚠ Not read (tell the user): {len(errors)} — " + "; ".join(errors))
     objective = _project_objective(fiche)
     if objective:
         lines += ["", "## The project's objective (from the fiche) — derive the research subjects from it", objective]
@@ -2521,10 +2618,7 @@ def create_sourcebook(root: Path) -> str:
 def solution_notebooks(root: Path) -> list[tuple[str, str]]:
     """(solution, nb_…) of each solution's SourceBook notebook, from the lines « Notebook SourceBook solution
     « <solution> » : nb_… » of AGENTS.md, in their order."""
-    try:
-        text = (root / "AGENTS.md").read_text(encoding="utf-8")
-    except OSError:
-        return []
+    text = _read_text(root / "AGENTS.md")
     return re.findall(rf"(?m)^{SOURCEBOOK_LINE} solution « (.+?) » : (nb_[\w-]+)", text)
 
 
@@ -2548,7 +2642,8 @@ def create_solution_sourcebook(root: Path, solution: str) -> str:
     if nb_id:
         try:
             store.get_notebook(nb_id)
-        except Exception:
+        except Exception as exc:  # deleted in SourceBook: make a new one
+            warn(f"Le notebook SourceBook {nb_id} est introuvable : un nouveau est créé", exc)
             nb_id = ""
     if not nb_id:
         title = f"UQAC · {name} · {solution}"
@@ -2585,13 +2680,14 @@ def create_solution_sourcebook(root: Path, solution: str) -> str:
             errors.append(f"{target.name}: {exc}")
     try:
         count = len(store.list_sources(nb_id))
-    except Exception:
+    except Exception as exc:
+        warn(f"Sources du notebook SourceBook {nb_id} illisibles", exc)
         count = len(context)
     lines = [f"✓ SourceBook notebook of the solution « {solution} » {'created' if created else 'kept'}: {nb_id} "
              f"(« UQAC · {name} · {solution} »), {count} source(s); its line is in AGENTS.md.",
              f"- Context added: {', '.join(t.name for t in context) or 'none yet (état de l’art and options files)'}"]
     if errors:
-        lines.append("- Not read: " + "; ".join(errors))
+        lines.append("⚠ Not read (tell the user): " + "; ".join(errors))
     lines.append(f"Next: sourcebook_deep_research (depth « deep ») with notebook « {nb_id} » on this solution "
                  "(see the skill dossier-opportunite, step 4), then cite this notebook in the options.")
     others = [f"« {sol} » ({nb})" for sol, nb in solution_notebooks(root) if nb != nb_id]
@@ -2624,10 +2720,7 @@ def _phase_nb_line(phase: int) -> str:
 
 def phase_notebook(root: Path, phase: int) -> str:
     """The id of the phase's SourceBook notebook (« Notebook SourceBook phase N : nb_… » in AGENTS.md), or ""."""
-    try:
-        text = (root / "AGENTS.md").read_text(encoding="utf-8")
-    except OSError:
-        return ""
+    text = _read_text(root / "AGENTS.md")
     m = re.search(rf"(?m)^{re.escape(_phase_nb_line(phase))}\s*:\s*(nb_[\w-]+)", text)
     return m.group(1) if m else ""
 
@@ -2654,10 +2747,7 @@ def web_refs(root: Path, phase: int) -> list[tuple[str, str, str]]:
     path = _web_refs_file(root, phase)
     if path is None:
         return []
-    try:
-        text = path.read_text(encoding="utf-8")
-    except OSError:
-        return []
+    text = _read_text(path)
     return [(t.strip(), u.strip(), (n or "").strip())
             for t, u, n in re.findall(r"(?m)^- \[(.+?)\]\((https?://[^\s)]+)\)(?:\s*—\s*(.*))?$", text)]
 
@@ -2671,13 +2761,16 @@ def add_web_refs(root: Path, phase: int, refs: Any) -> str:
         except ValueError:
             refs = [u for u in re.split(r"[\s,]+", refs) if u]
     items = []
-    for ref in refs if isinstance(refs, list) else [refs]:
+    refs = refs if isinstance(refs, list) else [refs]
+    for ref in refs:
         ref = {"url": ref} if isinstance(ref, str) else ref if isinstance(ref, dict) else {}
         url = str(ref.get("url") or "").strip()
         if re.match(r"^https?://\S+$", url):
             items.append((" ".join(str(ref.get("title") or "").split()) or url, url, " ".join(str(ref.get("note") or "").split())))
     if not items:
         return "✗ « refs » must list the web pages found: [{\"url\": \"https://…\", \"title\": \"…\", \"note\": \"…\"}]."
+    if len(items) < len(refs):
+        warn(f"{len(refs) - len(items)} référence(s) web sans adresse valide (http ou https), non enregistrée(s)")
     known = {u.rstrip("/") for _t, u, _n in web_refs(root, phase)}
     new = []
     for title, url, note in items:
@@ -2717,7 +2810,8 @@ def _known_web_source(store: Any, url: str, skip: str) -> tuple[str, str] | None
     fetched again."""
     try:
         notebooks = store.list_notebooks()
-    except Exception:
+    except Exception as exc:
+        warn("Liste des notebooks SourceBook illisible", exc)
         return None
     for nb in notebooks:
         nb_id = str(nb.get("id") or "")
@@ -2729,8 +2823,8 @@ def _known_web_source(store: Any, url: str, skip: str) -> tuple[str, str] | None
                     text = store.get_source_text(nb_id, src["id"]).get("text") or ""
                     if text.strip():
                         return str(src.get("title") or url), text
-        except Exception:
-            continue
+        except Exception as exc:
+            warn(f"Notebook SourceBook {nb_id} illisible", exc)
     return None
 
 
@@ -2749,8 +2843,9 @@ def sync_phase_sourcebook(root: Path, phase: int) -> str:
     if nb_id:
         try:
             store.get_notebook(nb_id)
-        except Exception:
-            nb_id = ""  # deleted in SourceBook: make a new one
+        except Exception as exc:  # deleted in SourceBook: make a new one
+            warn(f"Le notebook SourceBook {nb_id} est introuvable : un nouveau est créé", exc)
+            nb_id = ""
     if not nb_id:
         try:
             nb_id = store.create_notebook(title[:160], icon="book-open")["id"]
@@ -2770,7 +2865,8 @@ def sync_phase_sourcebook(root: Path, phase: int) -> str:
         path.write_text(text, encoding="utf-8")
     try:
         sources = store.list_sources(nb_id)
-    except Exception:
+    except Exception as exc:
+        warn(f"Sources du notebook SourceBook {nb_id} illisibles", exc)
         sources = []
     read_at = {str(s.get("origin_path") or s.get("origin") or ""): s.get("mtime") for s in sources}
     origins = {str(s.get("origin") or "").rstrip("/") for s in sources}
@@ -2784,8 +2880,7 @@ def sync_phase_sourcebook(root: Path, phase: int) -> str:
             added += [file.name for _s in res.get("added", [])]
             errors += [str(x) for x in res.get("errors", [])]
         except Exception as exc:  # a type SourceBook does not read, an empty file…
-            if "empty" not in str(exc).lower() and "unsupported" not in str(exc).lower():
-                errors.append(f"{file.name}: {exc}")
+            errors.append(f"{file.name}: {exc}")
     web_added = []
     for ref_title, url, _note in web_refs(root, phase):
         if url.rstrip("/") in origins:
@@ -2802,12 +2897,13 @@ def sync_phase_sourcebook(root: Path, phase: int) -> str:
             errors.append(f"{url}: {exc}")
     try:
         count = len(store.list_sources(nb_id))
-    except Exception:
+    except Exception as exc:
+        warn(f"Sources du notebook SourceBook {nb_id} illisibles", exc)
         count = len(sources) + len(added) + len(web_added)
     out = (f"✓ SourceBook of phase {phase} {'created' if created else 'up to date'}: {nb_id} (« {title} »), "
            f"{count} source(s); added now: {len(added)} document(s), {len(web_added)} web page(s).")
     if errors:
-        out += f"\n- Not read: {len(errors)} — " + "; ".join(errors[:5])
+        out += f"\n⚠ Not read (tell the user): {len(errors)} — " + "; ".join(errors)
     return out
 
 
@@ -2818,7 +2914,8 @@ def _project_objective(fiche: Path | None, limit: int = 1500) -> str:
     from . import fiche_docx
     try:
         text = fiche_docx.read(fiche)
-    except Exception:
+    except Exception as exc:
+        warn(f"Fiche d'initiative illisible : {fiche.name}", exc)
         return ""
     body = text.split("## Commentaires (")[0]
     out = []
@@ -2841,7 +2938,8 @@ def write_dossier(root: Path, dossier: Any, short_title: str = "") -> str:
     if isinstance(dossier, str):
         try:
             dossier = json.loads(dossier)
-        except ValueError:
+        except ValueError as exc:
+            warn("« dossier » n'est pas du JSON valide", exc)
             dossier = None
     if not isinstance(dossier, dict) or not dossier:
         return "✗ « dossier » must be an object with the fields of the dossier: " + ", ".join(dossier_docx.FIELDS) + "."
@@ -2870,7 +2968,8 @@ def write_affaires(root: Path, affaires: Any, short_title: str = "") -> str:
     if isinstance(affaires, str):
         try:
             affaires = json.loads(affaires)
-        except ValueError:
+        except ValueError as exc:
+            warn("« affaires » n'est pas du JSON valide", exc)
             affaires = None
     if not isinstance(affaires, dict) or not affaires:
         return "✗ « affaires » must be an object with the fields of the dossier: " + ", ".join(affaires_docx.FIELDS) + "."
@@ -2899,10 +2998,7 @@ RESUME_FIELDS = (("step", "Étape"), ("summary", "Où on en est"), ("pending", "
 
 def read_state(root: Path) -> dict[str, str]:
     """The « ## Reprise » section of the project's AGENTS.md: where the user stopped, as the agent wrote it."""
-    try:
-        text = (root / "AGENTS.md").read_text(encoding="utf-8")
-    except OSError:
-        return {}
+    text = _read_text(root / "AGENTS.md")
     found = re.search(rf"(?ms)^{re.escape(RESUME_HEADING)}\s*$(.*?)(?=^## |\Z)", text)
     if not found:
         return {}
@@ -2952,11 +3048,11 @@ def save_state(root: Path, phase: int, values: dict[str, Any]) -> str:
 
 
 def _current_phase_of(root: Path) -> int:
-    try:
-        m = re.search(r"(?m)^Phase courante\s*:\s*(\d+)", (root / "AGENTS.md").read_text(encoding="utf-8"))
-    except OSError:
-        return 1
-    return int(m.group(1)) if m and 1 <= int(m.group(1)) <= len(PHASE_FOLDERS) else 1
+    m = re.search(r"(?m)^Phase courante\s*:\s*(\d+)", _read_text(root / "AGENTS.md"))
+    if m and 1 <= int(m.group(1)) <= len(PHASE_FOLDERS):
+        return int(m.group(1))
+    warn(f"« Phase courante » manque ou est invalide dans {root / 'AGENTS.md'} : la phase 1 est utilisée")
+    return 1
 
 
 def _board_cards(root: Path, phase: int) -> list[dict[str, Any]] | None:
@@ -2968,7 +3064,7 @@ def _board_cards(root: Path, phase: int) -> list[dict[str, Any]] | None:
         uqac_kanban.ensure_board(slug, _phase_cards(phase), lambda c: _card_body(root, phase, c))
         return uqac_kanban.board(slug)
     except Exception as exc:
-        log.info("uqac: board of %s not read: %s", root, exc)
+        warn(f"Tableau kanban de la phase {phase} de « {root.name} » illisible", exc)
         return None
 
 
@@ -2976,11 +3072,7 @@ def _board_state(root: Path, phase: int) -> list[tuple[str, str]]:
     """(title, status) of each card of the phase's board, in the order of agents/phases.yaml."""
     slug = _board_slug_for(_project_name(root), phase)
     code, out = _run_hermes(["kanban", "--board", slug, "list", "--json"], CONFIG_TIMEOUT_S)
-    start = out.find("[")
-    try:
-        tasks = json.JSONDecoder().raw_decode(out[start:])[0] if code == 0 and start >= 0 else []
-    except ValueError:
-        tasks = []
+    tasks = _json_list(code, out, f"Cartes du tableau « {slug} »")
     status = {t.get("title"): t.get("status") for t in tasks if t.get("status") != "archived"}
     return [(c["title"], status.get(c["title"], "absente")) for c in _phase_cards(phase)]
 
@@ -3098,10 +3190,12 @@ def project_state(root: Path) -> str:
                 with zipfile.ZipFile(fiche) as z:
                     comments = len(re.findall(r"<w:comment\b", z.read("word/comments.xml").decode("utf-8", "replace"))) \
                         if "word/comments.xml" in z.namelist() else 0
-            except (OSError, zipfile.BadZipFile):
-                comments = 0
-            lines.append(f"- Dernière version : {fiche.name}" + (f" — {comments} commentaire(s) Word à traiter"
-                                                                 if comments else " — aucun commentaire Word"))
+            except (OSError, zipfile.BadZipFile) as exc:
+                warn(f"Commentaires Word illisibles dans {fiche.name} (ouvert dans Word ?)", exc)
+                comments = None
+            lines.append(f"- Dernière version : {fiche.name}" + (
+                " — commentaires Word non lus" if comments is None else
+                f" — {comments} commentaire(s) Word à traiter" if comments else " — aucun commentaire Word"))
     return "\n".join(lines)
 
 
@@ -3213,19 +3307,13 @@ def card_action(root: Path, phase: int, action: str, key: str, text: str = "", t
 
 def _project_name(root: Path) -> str:
     """The project name: the « # » title of its AGENTS.md, else the folder name."""
-    try:
-        first = (root / "AGENTS.md").read_text(encoding="utf-8").splitlines()[0]
-    except (OSError, IndexError):
-        first = ""
+    first = next(iter(_read_text(root / "AGENTS.md").splitlines()), "")
     return first[2:].strip() if first.startswith("# ") else root.name
 
 
 def _uqac_root(path: str) -> Path | None:
     root = Path(os.path.expandvars(str(path or "").strip().strip('"'))).expanduser()
-    try:
-        text = (root / "AGENTS.md").read_text(encoding="utf-8")
-    except OSError:
-        return None
+    text = _read_text(root / "AGENTS.md")
     return root if root.is_absolute() and "Type : UQAC" in text else None
 
 
@@ -3301,13 +3389,14 @@ def restart_phase(root: Path, phase: int) -> str:
         uqac_kanban.note(_board_slug_for(name, phase), first,
                          f"Phase recommencée à zéro le {datetime.now():%d/%m/%Y %H:%M} ; les fichiers d'avant sont dans "
                          f"{PHASE_FOLDERS[phase - 1]}/_archive/{stamp}/.")
-    except Exception:
-        pass
+    except Exception as exc:
+        warn("La note « phase recommencée » n'a pas été ajoutée au tableau", exc)
     lines.append(f"- Tableau « {_board_slug_for(name, phase)} » : de nouveau à la première étape ; note de reprise effacée.")
     lines.append("- Vos documents fournis (userfileinput/) et les notebooks SourceBook sont gardés.")
     return "\n".join(lines)
 
 
+@reports_errors
 def project_tool(args: dict | None = None, **_: Any) -> str:
     """The ``uqac_project`` tool. ``create``: the project folder the user named, in the folder they gave, and
     the board of phase 1. ``start_phase``: move a project to a phase and create its board. ``card_done``:
@@ -3646,9 +3735,10 @@ def restart_phase_command(ctx, session_key: str, rest: str) -> str:
               f"{{\"action\": \"resume\", \"project\": {json.dumps(str(root))}}} et commence la phase à sa première étape, "
               "comme une phase neuve, en suivant son skill.")
     try:
-        inject(prompt, role="user", session_key=session_key or None)
-    except Exception:
-        pass
+        if not inject(prompt, role="user", session_key=session_key or None):
+            warn("L'agent n'a pas pu commencer la phase dans cette conversation : tapez /uqac resume")
+    except Exception as exc:
+        warn("L'agent n'a pas pu commencer la phase : tapez /uqac resume", exc)
     return report
 
 
@@ -3696,6 +3786,7 @@ def new_project(ctx, session_key: str) -> str:
     return "Nouveau projet UQAC : l'agent vous demande son nom et son dossier."
 
 
+@reports_errors
 def run(raw_args: str, *, session_key: str = "", ctx=None) -> str:
     action, _, rest = (raw_args or "").strip().partition(" ")
     action, rest = action.lower(), rest.strip()

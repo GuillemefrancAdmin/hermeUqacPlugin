@@ -50,6 +50,7 @@ INCIDENCE_ROWS = (("amortissement_actuelle", "Amortissement — solution d'affai
                   ("recurrence_nouvelle", "Exploitation et maintenance de la nouvelle solution"))
 
 _num, _total, _k, _jp, _pct, _dicts, _grid = dd._num, dd._total, dd._k, dd._jp, dd._pct, dd._dicts, dd._grid
+_obj, _amounts, _years = dd._obj, dd._amounts, dd._years
 
 
 # --- Building the template ------------------------------------------------------------------------
@@ -176,23 +177,9 @@ def build_template(path: Path = TEMPLATE) -> Path:
 
 # --- Small helpers --------------------------------------------------------------------------------
 
-def _obj(value: Any) -> dict:
-    return value if isinstance(value, dict) else {}
-
-
-def _amounts(value: Any, n: int) -> list[float | None]:
-    """A list of amounts, one per column: missing trailing ones are 0, an absent list is unknown."""
-    values = [_num(v) for v in value][:n] if isinstance(value, (list, tuple)) else []
-    return values + [0.0] * (n - len(values)) if values else [None] * n
-
-
 def _section(label: str, n: int) -> tuple[list[Any], str]:
     """A shaded row that names the part of the table below it."""
     return ([label] + [""] * (n - 1), "total")
-
-
-def _years(given: dict, limit: int) -> list[str]:
-    return [str(y) for y in (given.get("annees") or [])][:limit] or ["Année 1"]
 
 
 # --- Tables built from the answers -----------------------------------------------------------------
@@ -503,6 +490,50 @@ TABLES = {"historique": dd._table_historique, "acronymes": _table_acronymes, "cr
 
 # --- Checks ---------------------------------------------------------------------------------------
 
+LISTS = ("acronymes", "exclusions", "jalons", "parties_prenantes", "beneficiaires", "initiatives", "solutions",
+         "services_communs", "objectifs", "risques")
+SOLUTION_NUMBERS = (("cout_k", "coût"), ("recurrence_k", "récurrence"), ("duree_mois", "durée"),
+                    ("externes_pct", "ressources externes"))
+RISK_NUMBERS = (("probabilite", "probabilité"), ("impact", "impact"),
+                ("probabilite_residuelle", "probabilité résiduelle"), ("impact_residuel", "impact résiduel"))
+
+
+def _figure_notes(fields: dict) -> list[str]:
+    """Every figure that is missing, unreadable or ignored, table by table."""
+    notes = dd.list_notes(fields, LISTS)
+    for key, label in (("duree_planification_mois", "de planification"), ("duree_execution_mois", "d'exécution")):
+        notes += dd.value_note("1.6", f"la durée de la phase {label}", fields.get(key), [_num(fields.get(key))])
+    for s in _dicts(fields.get("solutions")):
+        quo = "statu quo" in str(s.get("nom") or "").lower()  # the status quo has no cost, duration or resources
+        gaps = [label + dd._unreadable(s.get(key)) for key, label in SOLUTION_NUMBERS if _num(s.get(key)) is None
+                and not (quo and key != "recurrence_k" and dd._absent(s.get(key)))]
+        if gaps:
+            notes.append(f"2.1 : {s.get('nom') or 'solution sans nom'} — chiffres manquants : {', '.join(gaps)}.")
+    for r in _dicts(fields.get("risques")):
+        bad = [label + dd._unreadable(r.get(key)) for key, label in RISK_NUMBERS if _num(r.get(key)) not in (1, 2, 3, 4)]
+        if bad:
+            notes.append(f"3.2 : {r.get('titre') or 'risque sans titre'} — il faut un nombre de 1 à 4 pour : "
+                         f"{', '.join(bad)}.")
+    efforts, couts = _obj(fields.get("efforts")), _obj(fields.get("couts"))
+    for phase, label, effort_rows, cost_rows in (
+            ("planification", "planification", PLAN_ROWS, PLAN_ROWS),
+            ("execution", "exécution", EXEC_ROWS, (*EXEC_ROWS, *RESERVE_ROWS))):
+        notes += dd.number_notes(f"4.1, {label}", efforts.get(phase), effort_rows, dd.EFFORT_COLUMNS)
+        notes += dd.number_notes(f"5.1, {label}", couts.get(phase), cost_rows, COST_COLUMNS)
+    if efforts.get("personnes"):
+        notes += dd.number_notes("4.1", {"personnes": efforts["personnes"]}, (("personnes", "Personnes impliquées"),),
+                                 dd.EFFORT_COLUMNS)
+    split, incidence, montage = (_obj(fields.get(k)) for k in ("repartition", "incidence", "montage"))
+    notes += dd.list_notes({f"repartition.{p}": split.get(p) for p in ("planification", "execution")}
+                           | {"montage.sources": montage.get("sources")},
+                           ("repartition.planification", "repartition.execution", "montage.sources"))
+    lines = [line for phase, label in (("planification", "planification"), ("execution", "exécution"))
+             for line in dd.yearly_lines(split.get(phase), f"{label}, ") or [(label, None)]]
+    notes += dd.year_notes("5.2", split, 5, lines)
+    notes += dd.year_notes("5.3", incidence, 8, [(label, incidence.get(key)) for key, label in INCIDENCE_ROWS])
+    return notes + dd.year_notes("5.4", montage, 4, dd.yearly_lines(montage.get("sources")))
+
+
 def check(fields: dict) -> list[str]:
     """What does not follow the guide, for the agent to fix or to tell the user (French)."""
     notes = []
@@ -525,7 +556,11 @@ def check(fields: dict) -> list[str]:
         notes.append("2.4 : aucun bénéfice ; sans bénéfice démontré, un projet qualifié ne peut pas être autorisé.")
     if not _dicts(fields.get("risques")):
         notes.append("3.2 : aucun risque dans le tableau des risques.")
+    notes += _figure_notes(fields)
+    unchecked = "n'a pas pu être vérifiée : il manque des chiffres."
     totals = cost_totals(fields)
+    if not totals["avant_reserves"] or totals["reserves"] is None:
+        notes.append(f"5.1 : la part des réserves (de 15 % à 20 %) {unchecked}")
     if totals["avant_reserves"] and totals["reserves"] is not None:
         share = 100 * totals["reserves"] / totals["avant_reserves"]
         if not 15 <= share <= 20:
@@ -533,11 +568,15 @@ def check(fields: dict) -> list[str]:
                          "recommande de 15 % à 20 % (justifier l'écart dans les hypothèses).")
     spread = _repartition_totals(fields)
     for phase, label in (("planification", "de planification"), ("execution", "d'exécution")):
-        if totals[phase] is not None and spread[phase] is not None and abs(totals[phase] - spread[phase]) > 0.05:
+        if totals[phase] is None or spread[phase] is None:
+            notes.append(f"5.2 : l'égalité entre la répartition annuelle de la phase {label} et son coût (5.1) {unchecked}")
+        elif abs(totals[phase] - spread[phase]) > 0.05:
             notes.append(f"5.2 : la répartition annuelle de la phase {label} totalise {_k(spread[phase])} k$, mais le "
                          f"coût de la phase (5.1) est de {_k(totals[phase])} k$ ; les deux doivent être égaux.")
     funded = montage_total(fields)
-    if totals["total"] is not None and funded is not None and abs(totals["total"] - funded) > 0.05:
+    if totals["total"] is None or funded is None:
+        notes.append(f"5.4 : l'égalité entre le montage financier et le coût total du projet (5.1) {unchecked}")
+    elif abs(totals["total"] - funded) > 0.05:
         notes.append(f"5.4 : le montage financier totalise {_k(funded)} k$, mais le coût total du projet (5.1) est de "
                      f"{_k(totals['total'])} k$ ; les deux doivent être égaux.")
     return notes

@@ -34,5 +34,7 @@ Never test on the user's real Hermes: no `hermes` command, no `scripts/reset-her
 - One version, raised together at each change: `plugin.yaml`, `dashboard/manifest.json`,
   `agents/uqac/distribution.yaml`.
 - What the user reads is in French; code, specs and documentation are in English.
+- No silent error: code that goes on after an error calls `uqac_agent.warn` (French), which tells the user in the
+  answer or on the page. A file that is not there yet is not an error.
 - A new behaviour gets a check in `testing/checks.py`, and its requirement in `openspec/specs/`.
 - Commit or push only when the user asks.

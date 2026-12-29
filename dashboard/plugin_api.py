@@ -21,9 +21,14 @@ Grill rules (project-kickoff spec): at most 5 questions per round, numbered, in 
 2 to 4 lettered choices A–D and one recommended letter; keep asking until the fixed points are
 clear. The plugin stores and reports the Cadrage state; the clarity judgement (vague answers,
 contradictions) stays with the agent.
+
+An error a route goes on after is given to ``_warn``: the reply's « warnings » (``_reports_warnings``) lists them,
+in French, and the page shows them.
 """
 from __future__ import annotations
 
+import functools
+import inspect
 import json
 import logging
 import os
@@ -33,7 +38,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from fastapi import APIRouter, Body, Query
+from fastapi import APIRouter, Body, Query, Request
 from fastapi.responses import JSONResponse
 
 log = logging.getLogger("hermes_plugins.uqac_project_management.dashboard")
@@ -71,6 +76,40 @@ _Q_ROW_RE = re.compile(r"^\|\s*Q(?P<num>\d+)\s*\|")
 _Q_SKIP_DIRS = {".git", "node_modules", ".venv", "venv", "__pycache__", "dist", "build", ".hermes-project"}
 
 
+def _warn(text: str, exc: BaseException | str | None = None) -> None:
+    """Report an error this route goes on after (uqac_agent.warn): Hermes's log, and the page."""
+    _uqac_agent().warn(text, exc)
+
+
+def _reports_warnings(route):
+    """The route's reply gets « warnings »: every error met while making it. An error nothing expected becomes an
+    error reply that says what happened."""
+    @functools.wraps(route)
+    def wrapper(*args: Any, **kwargs: Any):
+        with _uqac_agent().collecting() as found:
+            try:
+                reply = route(*args, **kwargs)
+            except Exception as exc:  # noqa: BLE001 — told to the user, with its details in the log
+                log.exception("uqac: %s failed", route.__name__)
+                message = " · ".join([f"Erreur imprévue du plugin UQAC : {type(exc).__name__} : {exc}", *found])
+                return JSONResponse({"error": {"code": "unexpected", "message": message}}, status_code=500)
+        if isinstance(reply, dict):
+            reply["warnings"] = list(found)
+        return reply
+    return wrapper
+
+
+def _read_text(path: Path) -> str:
+    """The text of a file; "" when it is not there, or (with a warning) when it cannot be read."""
+    try:
+        return path.read_text(encoding="utf-8", errors="replace")
+    except (FileNotFoundError, NotADirectoryError):
+        return ""
+    except OSError as exc:
+        _warn(f"Fichier illisible : {path}", exc)
+        return ""
+
+
 def _hermes_home() -> Path:
     try:
         from hermes_constants import get_hermes_home
@@ -88,9 +127,13 @@ def _plugin_data_dir() -> Path:
     return d
 
 
-def _project_dbs() -> list[Path]:
-    """The projects.db of every agent of this Hermes: the uqac agent first (/uqac newProject registers the
-    project in the agent the chat runs in), then the others, then the default agent."""
+def _project_lists() -> list[tuple[Path, dict[str, str]]]:
+    """Every agent's project list, as (projects.db, ``profile`` argument to read it with): the uqac agent first
+    (/uqac newProject registers the project in the agent the chat runs in), then the others, then the default agent.
+
+    Hermes 1.1 keeps one file for all the agents and shows each agent only its own projects: it is read as each
+    agent. Before, each agent has its file, read without argument."""
+    from hermes_cli import projects_db as pdb
     try:
         from hermes_constants import get_default_hermes_root
         root = Path(get_default_hermes_root())
@@ -98,19 +141,21 @@ def _project_dbs() -> list[Path]:
         root = _hermes_home()
     profiles = sorted((d for d in (root / "profiles").glob("*") if d.is_dir() and not d.name.startswith(".")),
                       key=lambda d: (d.name != "uqac", d.name)) if (root / "profiles").is_dir() else []
-    return [d / "projects.db" for d in profiles if (d / "projects.db").is_file()] + [root / "projects.db"]
+    if hasattr(pdb, "shared_projects_root"):
+        return [(root / "projects.db", {"profile": name}) for name in [*(d.name for d in profiles), "default"]]
+    return [(d / "projects.db", {}) for d in profiles if (d / "projects.db").is_file()] + [(root / "projects.db", {})]
 
 
 def _get_project(project_id: str) -> dict[str, Any] | None:
     from hermes_cli import projects_db as pdb
-    for db in _project_dbs():
+    for db, view in _project_lists():
         try:
-            with pdb.connect_closing(db_path=db) as conn:
-                proj = pdb.get_project(conn, project_id)
+            with pdb.connect_closing(db_path=db, **view) as conn:
+                proj = pdb.get_project(conn, project_id, **view)
                 if proj:
                     return proj.to_dict()
         except Exception as exc:
-            log.warning("uqac: could not read %s: %s", db, exc)
+            _warn(f"Liste de projets illisible : {db}", exc)
     return None
 
 
@@ -119,12 +164,12 @@ def _list_projects() -> list[dict[str, Any]]:
     from hermes_cli import projects_db as pdb
     out: list[dict[str, Any]] = []
     seen: set[str] = set()
-    for db in _project_dbs():
+    for db, view in _project_lists():
         try:
-            with pdb.connect_closing(db_path=db) as conn:
-                projects = [p.to_dict() for p in pdb.list_projects(conn, include_archived=True)]
+            with pdb.connect_closing(db_path=db, **view) as conn:
+                projects = [p.to_dict() for p in pdb.list_projects(conn, include_archived=True, **view)]
         except Exception as exc:
-            log.warning("uqac: could not read %s: %s", db, exc)
+            _warn(f"Liste de projets illisible : {db}", exc)
             continue
         for proj in projects:
             key = os.path.normcase(os.path.normpath(str(proj.get("primary_path") or proj.get("id"))))
@@ -137,13 +182,13 @@ def _list_projects() -> list[dict[str, Any]]:
 def _known_folder(folder: str) -> bool:
     """Whether any agent of this Hermes has a project with this folder."""
     from hermes_cli import projects_db as pdb
-    for db in _project_dbs():
+    for db, view in _project_lists():
         try:
-            with pdb.connect_closing(db_path=db) as conn:
-                if pdb.find_by_primary_path(conn, folder, include_archived=True):
+            with pdb.connect_closing(db_path=db, **view) as conn:
+                if pdb.find_by_primary_path(conn, folder, include_archived=True, **view):
                     return True
-        except Exception:
-            continue
+        except Exception as exc:
+            _warn(f"Liste de projets illisible : {db}", exc)
     return False
 
 
@@ -173,7 +218,9 @@ def _board_project_folders() -> set[str]:
                 rows = conn.execute("SELECT body FROM tasks WHERE body LIKE '%Projet :%' LIMIT 1").fetchall()
             finally:
                 conn.close()
-        except sqlite3.Error:
+        except sqlite3.Error as exc:
+            if "no such table" not in str(exc):  # a board with no card yet
+                _warn(f"Tableau kanban illisible : {db.parent.name}", exc)
             continue
         for (body,) in rows:
             match = _PROJECT_LINE_RE.search(body or "")
@@ -196,7 +243,8 @@ def _recover_projects() -> list[str]:
     added = []
     try:
         # Back into the uqac agent's projects (where /uqac newProject puts them), never a copy in another agent.
-        with pdb.connect_closing(db_path=_project_dbs()[0]) as conn:
+        db, view = _project_lists()[0]
+        with pdb.connect_closing(db_path=db, **view) as conn:
             for folder in sorted(_board_project_folders()):
                 root = Path(folder)
                 agents_md = root / "AGENTS.md"
@@ -208,17 +256,18 @@ def _recover_projects() -> list[str]:
                 title = re.search(r"^#\s+(.+?)\s*$", text, re.MULTILINE)
                 name = title.group(1) if title else root.name
                 pid = pdb.create_project(conn, name=name, primary_path=folder,
-                                         description="Projet UQAC (processus LGGRI)")
+                                         description="Projet UQAC (processus LGGRI)", **view)
                 try:  # the agent the project belongs to (a table older Hermes versions lack)
                     with write_txn(conn):
                         conn.execute("INSERT OR IGNORE INTO project_agents (project_id, profile, added_at) "
-                                     "VALUES (?, ?, ?)", (pid, "uqac", int(time.time())))
+                                     "VALUES (?, ?, ?)", (pid, view.get("profile", "uqac"), int(time.time())))
                 except sqlite3.Error:
                     pass
-                log.warning("uqac: project « %s » (%s) was missing from Hermes's projects; added back.", name, folder)
+                _warn(f"Le projet « {name} » ({folder}) manquait dans les projets de Hermes ; il a été remis")
                 added.append(name)
     except Exception as exc:  # the page still lists what Hermes has
-        log.warning("uqac: could not check for lost projects: %s", exc)
+        _last_recover = 0.0  # checked again at the next refresh: the warning stays while the error does
+        _warn("La recherche des projets perdus par Hermes a échoué", exc)
     return added
 
 
@@ -247,16 +296,16 @@ def _safe_rel_path(root: Path, rel: str) -> Path | None:
 def _is_uqac(proj: dict[str, Any]) -> bool:
     """True when the project's AGENTS.md header carries « Type : UQAC »."""
     root = _project_root(proj)
+    made_here = str(proj.get("description") or "").startswith("Projet UQAC") and not proj.get("archived")
     if root is None:
+        if made_here:
+            _warn(f"Le dossier du projet « {proj.get('name')} » est introuvable : {proj.get('primary_path')}. S'il a été "
+                  "déplacé, remettez-le ; s'il a été supprimé, retirez ce projet dans Hermes")
         return False
-    fp = root / "AGENTS.md"
-    if not fp.is_file():
+    if made_here and not (root / "AGENTS.md").is_file():
+        _warn(f"Le projet « {proj.get('name')} » n'est pas affiché : son fichier AGENTS.md manque dans {root}")
         return False
-    try:
-        txt = fp.read_text(encoding="utf-8", errors="replace")
-    except Exception:
-        return False
-    return bool(re.search(r"Type\s*:\s*UQAC", txt))
+    return bool(re.search(r"Type\s*:\s*UQAC", _read_text(root / "AGENTS.md")))
 
 
 def _cq_find_files(root: Path) -> list[Path]:
@@ -268,7 +317,8 @@ def _cq_find_files(root: Path) -> list[Path]:
         d, depth = stack.pop()
         try:
             entries = list(d.iterdir())
-        except Exception:
+        except OSError as exc:
+            _warn(f"Dossier illisible : {d}", exc)
             continue
         for p in entries:
             seen += 1
@@ -357,11 +407,7 @@ def _cq_read_answers(folder: Path, suffix: str, base: str) -> dict[str, dict[str
     if not folder.is_dir():
         return out
     for p in sorted(folder.glob(f"*{suffix}")):
-        try:
-            lines = p.read_text(encoding="utf-8").splitlines()
-        except Exception:
-            continue
-        for line in lines:
+        for line in _read_text(p).splitlines():
             if not _Q_ROW_RE.match(line):
                 continue
             cells = [c.strip() for c in re.split(r"(?<!\\)\|", line.strip().strip("|"))]
@@ -441,6 +487,16 @@ def _home_card(root: Path) -> dict[str, Any]:
     if cached and cached[0] == key:
         return cached[1]
     log.debug("uqac: home card of %s rebuilt", root)
+    with ua.collecting() as found:
+        card = _make_home_card(root, current)
+    if not found:  # with an error, it is made again at each refresh, so the page keeps telling it
+        # Reading a board writes to its WAL: the key is taken again after the reads, so the next call matches it.
+        _HOME_CACHE[str(root)] = (_home_key(root, current), card)
+    return card
+
+
+def _make_home_card(root: Path, current: int) -> dict[str, Any]:
+    ua = _uqac_agent()
     boards = _phase_boards(root, current)
     cards = boards.get(current)
     waiting = next((c for c in cards or [] if c.get("status") == "blocked"), None)
@@ -459,7 +515,7 @@ def _home_card(root: Path) -> dict[str, Any]:
         except OSError:
             last = None
     planned = len(ua._phase_cards(current))
-    card = {
+    return {
         "phase_name": ua._phase_name(current),
         "steps_done": sum(1 for c in cards or [] if c.get("status") == "done"),
         "steps_total": len(cards) if cards else planned,
@@ -470,12 +526,10 @@ def _home_card(root: Path) -> dict[str, Any]:
         "last_activity_ts": last,
         "done": current == len(ua.PHASE_FOLDERS) and bool(cards) and all(c.get("status") == "done" for c in cards),
     }
-    # Reading a board writes to its WAL: the key is taken again after the reads, so the next call matches it.
-    _HOME_CACHE[str(root)] = (_home_key(root, current), card)
-    return card
 
 
 @router.get("/projects")
+@_reports_warnings
 def list_uqac_projects():
     """The UQAC projects for the page's home: id, name, folder, current phase, and what its card shows
     (``_home_card``: phase name, steps done / total, waiting step, latest deliverable, last activity, done)."""
@@ -493,7 +547,7 @@ def list_uqac_projects():
             try:
                 summary.update(_home_card(root))
             except Exception as exc:  # a broken project still lists, with its name and folder
-                log.warning("uqac: home card of %s failed: %s", root, exc)
+                _warn(f"La carte du projet « {proj.get('name')} » est incomplète", exc)
             files = _cq_find_files(root)
             summary["questions_files"] = [
                 {"path": str(f.relative_to(root.resolve())).replace("\\", "/"),
@@ -502,7 +556,7 @@ def list_uqac_projects():
             ]
             if files:
                 latest = files[-1]
-                parsed = _cq_parse(latest.read_text(encoding="utf-8", errors="replace"))
+                parsed = _cq_parse(_read_text(latest))
                 folder, suffix = _cq_answers_target(root, latest)
                 base = _Q_FILE_RE.match(latest.name).group("base")
                 answers = _cq_read_answers(folder, suffix, base)
@@ -528,10 +582,7 @@ def _uqac_agent():
 
 
 def _current_phase(root: Path) -> int:
-    try:
-        text = (root / "AGENTS.md").read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return 0
+    text = _read_text(root / "AGENTS.md")
     m = re.search(r"(?m)^Phase courante\s*:\s*(\d+)", text)
     return int(m.group(1)) if m else 0
 
@@ -555,11 +606,13 @@ def _board_cards(slug: str) -> list[dict[str, Any]] | None:
             sys.modules[name] = module
             spec.loader.exec_module(module)
         cards = sys.modules[name].board(slug)
-    except Exception:
+    except Exception as exc:
+        _warn(f"L'ordre des étapes du tableau « {slug} » est illisible", exc)
         try:
             with kdbc.connect_closing(board=slug) as conn:
                 tasks = kdb.list_tasks(conn, limit=500, order_by="created")
-        except Exception:
+        except Exception as exc:
+            _warn(f"Tableau kanban illisible : {slug}", exc)
             return None
         return [{"id": t.id, "title": t.title, "status": t.status} for t in tasks]
     return [{"id": c["id"], "title": c["title"], "status": c["status"], "key": c["key"],
@@ -594,6 +647,7 @@ def _merge_old_cards(cards: list[dict[str, Any]] | None, steps: list[dict[str, A
 
 
 @router.get("/workspace/{project_id}/phases")
+@_reports_warnings
 def get_phases(project_id: str):
     """The six LGGRI phases of a UQAC project: name, status (done, current, upcoming) and kanban cards.
     Each phase is a tab of the UQAC page; more can be added to it later."""
@@ -607,10 +661,7 @@ def get_phases(project_id: str):
     current = _current_phase(root)
     name = ua._project_name(root)
     state = ua.read_state(root)  # the « ## Reprise » note of AGENTS.md: where the user stopped
-    try:
-        agents_md = (root / "AGENTS.md").read_text(encoding="utf-8")
-    except OSError:
-        agents_md = ""
+    agents_md = _read_text(root / "AGENTS.md")
     phases = []
     for number, folder in enumerate(ua.PHASE_FOLDERS, 1):
         slug = ua._board_slug_for(name, number)
@@ -741,13 +792,17 @@ def update_card(project_id: str, body: dict = Body(...)):
 
 
 @router.post("/workspace/{project_id}/card/comment")
-def comment_card(project_id: str, body: dict = Body(...)):
+def comment_card(project_id: str, request: Request, body: dict = Body(...)):
     """A comment on a card (author « desktop », as on Hermes's Kanban page); the agent reads it on resume."""
     slug, refusal = _card_board(project_id, body.get("phase"))
     if refusal:
         return refusal
     text, task = str(body.get("body") or ""), str(body.get("task") or "")
-    return _kanban_call(lambda k: k.add_comment(task, k.CommentBody(body=text, author="desktop"), board=slug))
+
+    def add(k):  # Hermes 1.1 reads the signed-in user, if any, from the request
+        more = {"request": request} if "request" in inspect.signature(k.add_comment).parameters else {}
+        return k.add_comment(task, k.CommentBody(body=text, author="desktop"), board=slug, **more)
+    return _kanban_call(add)
 
 
 @router.post("/workspace/{project_id}/card/delete")
@@ -845,8 +900,10 @@ def _update_checks(home: Path) -> tuple[dict[str, dict[str, Any]], str | None]:
         for e in json.loads((folder / "results.json").read_text(encoding="utf-8")):
             if isinstance(e, dict) and e.get("name"):
                 entries[str(e["name"])] = e
-    except (OSError, ValueError, TypeError):
+    except FileNotFoundError:
         pass
+    except (OSError, ValueError, TypeError) as exc:
+        _warn("Dernière vérification des mises à jour illisible", exc)
     try:
         ran = _iso(int((folder / "last-run").read_text(encoding="utf-8").strip()))
     except (OSError, ValueError):
@@ -895,6 +952,7 @@ def _setup_job_view() -> dict[str, Any]:
 
 
 @router.get("/setup")
+@_reports_warnings
 def setup_info():
     """Everything « 0 · Installation » shows: Hermes and Hermes Desktop versions, each agent (the UQAC
     ones with their version) and its plugins (version, on or off, source, when installed or updated,
@@ -953,7 +1011,9 @@ def _start_job(kind: str, work) -> dict[str, Any]:
         token = ua._PROGRESS.set(_JobProgress())
         result, updated = "", False
         try:
-            result, updated = work(ua)
+            with ua.collecting() as found:
+                result, updated = work(ua)
+            result = ua.with_warnings(result, found)
         except Exception as exc:
             log.warning("setup %s failed", kind, exc_info=True)
             result = f"✗ Échec : {exc}"
@@ -1046,7 +1106,7 @@ def _doc_tables(path: Path) -> dict[str, Any]:
     try:
         text = _fiche_docx().read(path)
     except Exception as exc:  # Word holds it, or it is not a docx
-        log.debug("uqac: could not read %s: %s", path, exc)
+        _warn(f"Document illisible : {path.name} (ouvert dans Word ?) ; ses chiffres manquent dans la page", exc)
         return {}
     rows: list[tuple[str, list[str]]] = []
     heading, comments = "", 0
@@ -1107,8 +1167,8 @@ def _notebook_sources(nb_id: str) -> int | None:
             sources = base / "plugin-data" / "sourcebook" / "notebooks" / nb_id / "sources"
             if sources.is_dir():
                 return sum(1 for d in sources.iterdir() if d.is_dir())
-    except Exception:
-        pass
+    except Exception as exc:
+        _warn(f"Notebook SourceBook {nb_id} illisible", exc)
     return None
 
 
@@ -1139,10 +1199,7 @@ def _web_refs(root: Path, folder: str, code: str) -> dict[str, Any] | None:
     found = sorted((root / folder / "userreference").glob(f"*_{code}_References-web.md"))
     if not found:
         return None
-    try:
-        count = len(re.findall(r"(?m)^- \[.+?\]\(https?://", found[0].read_text(encoding="utf-8")))
-    except OSError:
-        count = 0
+    count = len(re.findall(r"(?m)^- \[.+?\]\(https?://", _read_text(found[0])))
     return {"name": found[0].name, "path": found[0].relative_to(root).as_posix(), "count": count}
 
 
@@ -1151,10 +1208,7 @@ def _summary(root: Path, fiche: Path | None, dossier: Path | None, affaires: Pat
     and their latest versions, the dossier's key figures, the history of the documents, and per phase how many
     question rounds were saved and how many files the user gave."""
     ua = _uqac_agent()
-    try:
-        agents_md = (root / "AGENTS.md").read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        agents_md = ""
+    agents_md = _read_text(root / "AGENTS.md")
     created = (re.search(r"(?m)^Créé le\s*:\s*(.+)$", agents_md) or [None, ""])[1].strip()
     notebook = _notebook(agents_md)
     identity: dict[str, str] = {}
@@ -1249,10 +1303,7 @@ def _timeline(root: Path, boards: dict[int, list[dict[str, Any]]]) -> list[dict[
                                      f"{labels[m.group(1).upper()][1]} V{m.group(2)}", f.name))
         ref = base / "userreference"
         for f in ref.glob("*Questions-Reponses*.md") if ref.is_dir() else []:
-            try:
-                rounds = re.findall(r"(?m)^## Ronde (\d+)", f.read_text(encoding="utf-8", errors="replace"))
-            except OSError:
-                rounds = []
+            rounds = re.findall(r"(?m)^## Ronde (\d+)", _read_text(f))
             theme = re.sub(r"^.*Questions-Reponses_", "", f.stem).replace("-", " ")
             events.append(_event(f.stat().st_mtime, number, "round",
                                  f"Questions · {theme}" + (f" · ronde {rounds[-1]}" if rounds else ""), f.name))
@@ -1345,10 +1396,7 @@ def _step_questions(root: Path, folder: str, patterns: list[str], number: int) -
     suivante ? » (« ### Étape N · »). Each: name and path (from the project folder)."""
     found = _step_inputs(root, folder, patterns)
     for log in _step_inputs(root, folder, ["userreference/*_Questions-Reponses_Passages-etapes.md"]):
-        try:
-            text = (root / log["path"]).read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError):
-            continue
+        text = _read_text(root / log["path"])
         if re.search(rf"^### Étape {number} ·", text, re.M):
             found.append(log)
     return [{"name": f["name"], "path": f["path"]} for f in found if not f["folder"]]
@@ -1356,10 +1404,7 @@ def _step_questions(root: Path, folder: str, patterns: list[str], number: int) -
 
 def _audio_text(path: Path) -> str:
     """The account a recording reads, without its spoken heading (« Projet … Phase … Étape … »)."""
-    try:
-        text = path.read_text(encoding="utf-8").strip()
-    except OSError:
-        return ""
+    text = _read_text(path).strip()
     head, sep, rest = text.partition("\n\n")
     return (rest if sep and head.startswith("Projet ") else text).strip()[:4000]
 
@@ -1602,6 +1647,7 @@ def _uqac_project_root(project_id: str) -> tuple[Path | None, JSONResponse | Non
 
 
 @router.get("/workspace/{project_id}/delete-plan")
+@_reports_warnings
 def get_delete_plan(project_id: str):
     """What « Supprimer » removes: kanban boards, project entries per agent, chats about this project only,
     and the folder with its file count. Nothing is changed."""
@@ -1610,6 +1656,7 @@ def get_delete_plan(project_id: str):
 
 
 @router.post("/workspace/{project_id}/delete")
+@_reports_warnings
 def delete_uqac_project(project_id: str, body: dict = Body(...)):
     """Delete the project everywhere in this Hermes. The body must repeat the project name (« confirm »)."""
     root, error = _uqac_project_root(project_id)
@@ -1624,6 +1671,7 @@ def delete_uqac_project(project_id: str, body: dict = Body(...)):
 
 
 @router.get("/workspace/{project_id}/cadrage")
+@_reports_warnings
 def get_cadrage(project_id: str):
     proj = _get_project(project_id)
     if not proj:
@@ -1634,10 +1682,7 @@ def get_cadrage(project_id: str):
     files = _cq_find_files(root)
     result: list[dict[str, Any]] = []
     for qf in files:
-        try:
-            parsed = _cq_parse(qf.read_text(encoding="utf-8"))
-        except Exception:
-            continue
+        parsed = _cq_parse(_read_text(qf))
         if not parsed["questions"]:
             continue
         folder, suffix = _cq_answers_target(root, qf)
@@ -1656,6 +1701,7 @@ def get_cadrage(project_id: str):
 
 
 @router.post("/workspace/{project_id}/cadrage/answer")
+@_reports_warnings
 def save_cadrage_answer(project_id: str, body: dict = Body(...)):
     proj = _get_project(project_id)
     if not proj:
@@ -1716,6 +1762,7 @@ def save_cadrage_answer(project_id: str, body: dict = Body(...)):
 
 
 @router.post("/workspace/{project_id}/cadrage/round")
+@_reports_warnings
 def save_cadrage_round(project_id: str, body: dict = Body(...)):
     """Record a grill round: ≤ 5 questions, each 2–4 lettered choices (A–D), one recommended
     letter among them. Writes the round into the project's next version questions file."""

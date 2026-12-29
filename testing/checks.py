@@ -5,7 +5,9 @@ To add one, write a function decorated with ``@check`` that takes the sandbox an
 """
 from __future__ import annotations
 
+import os
 import re
+import sys
 import time
 import traceback
 from pathlib import Path
@@ -297,6 +299,62 @@ def sourcebook(sb: Sandbox) -> None:
     finish_step(sb, project["folder"], "initialisation")
 
 
+@check
+def warnings(sb: Sandbox) -> None:
+    """An error the plugin works around is told: a figure left out, a broken file, board, notebook or project."""
+    project = sb.new_project()
+    base, root = {"project": project["folder"]}, Path(project["folder"])
+    home = Path(sb.info()["hermes_home"])
+    phases_route = f"/workspace/{project['id']}/phases"
+    expect(get(sb, phases_route)["warnings"] == [] and get(sb, "/projects")["warnings"] == [], "nothing to report")
+
+    # Figures: missing, unreadable, misnamed, one year too few; the checks that cannot run say so.
+    wrong = sb.sample("affaires")
+    del wrong["couts"]["execution"]["aleas"]["acquisition"]
+    wrong["couts"]["planification"]["mise_en_oeuvre"] = {"remuneration": "12 à 15", "externes": 3}
+    wrong["risques"][0]["impact"] = 7
+    wrong["montage"]["sources"][0]["depenses"] = [50]
+    wrong["jalons"].append("Fin")
+    has(sb.tool(TOOL, {**base, "action": "write_affaires", "affaires": wrong}), "✓", "Réserve pour aléas",
+        "« 12 à 15 » illisible", "mise_en_oeuvre.externes", "3.2 : Adoption lente", "1 montant(s) pour 2 années",
+        "jalons : 1 ligne(s)", "5.1 : la part des réserves", "5.2 : l'égalité", "5.4 : l'égalité")
+    wrong = sb.sample("dossier")
+    del wrong["budget"]["aleas"]["impartition"]
+    wrong["repartition"]["contributeurs"][0]["depenses"] = 20  # not a list
+    has(sb.tool(TOOL, {**base, "action": "write_dossier", "dossier": wrong}), "✓", "4.3 :", "« 20 » illisible",
+        "4.4 : l'égalité")
+    has(sb.tool(TOOL, {**base, "action": "write_fiche", "fiche": "{"}), "✗", "⚠", "JSON")
+
+    # A Word document, then a board, that cannot be read: in the agent's answer, and on the page at every refresh.
+    fiche = root / sb.agent.PHASE_FOLDERS[0] / "FI_20270115_Labo_V1.docx"
+    fiche.write_bytes(b"not a Word file")
+    has(sb.tool(TOOL, {**base, "action": "resume"}), "⚠", fiche.name, "non lus")
+    has(str(get(sb, phases_route)["warnings"]), fiche.name)
+    fiche.unlink()
+    broken = home / "kanban" / "boards" / "casse"
+    broken.mkdir()
+    (broken / "kanban.db").write_bytes(b"not a database" * 100)
+    recover = next(m for _n, m in list(sys.modules.items()) if "_last_recover" in vars(m))
+    recover._last_recover = -1000.0
+    has(str(get(sb, "/projects")["warnings"]), "casse")
+
+    # An error nothing expected is an answer, not a crash.
+    original = sb.agent.list_projects
+    sb.agent.list_projects = lambda: 1 / 0
+    sb.agent.log.disabled = True  # its details go to the log, not in this report
+    try:
+        has(sb.tool(TOOL, {"action": "list_projects"}), "✗ Erreur imprévue", "ZeroDivisionError")
+    finally:
+        sb.agent.list_projects = original
+        sb.agent.log.disabled = False
+
+    # A project whose folder was moved is told, not just gone from the list.
+    root.rename(root.with_name("ailleurs"))
+    listed = get(sb, "/projects")
+    expect(not listed["projects"], "the project is no longer listed", listed)
+    has(str(listed["warnings"]), "introuvable", "Projet test")
+
+
 # --- The dashboard routes ---------------------------------------------------------------------------------
 
 @check
@@ -360,6 +418,30 @@ def delete_project(sb: Sandbox) -> None:
     expect(report["ok"] and not Path(project["folder"]).exists(), "the folder is deleted", report)
     left = [p["name"] for p in get(sb, "/projects")["projects"]]
     expect(left == ["Autre"] and Path(other["folder"]).is_dir(), "the other project stays", left)
+
+
+@check
+def page_from_another_agent(sb: Sandbox) -> None:
+    """The page opened from the default agent: the uqac agent's project listed once, not « lost », and deletable."""
+    project = sb.new_project()
+    home = Path(sb.info()["hermes_home"])
+    recover = next(m for _n, m in list(sys.modules.items()) if "_last_recover" in vars(m))
+    usual = os.environ["HERMES_HOME"]
+    os.environ["HERMES_HOME"] = str(home)
+    try:
+        recover._last_recover = -1000.0
+        listed = get(sb, "/projects")
+        expect([p["id"] for p in listed["projects"]] == [project["id"]], "the same project, once", listed)
+        expect(listed["warnings"] == [], "nothing was lost", listed["warnings"])
+        entries = get(sb, f"/workspace/{project['id']}/delete-plan")
+        expect(str(entries).count(project["id"]) == 1, "one entry, no copy", entries)
+        expect("'agent': 'uqac'" in str(entries), "the entry is the uqac agent's", entries)
+        report = post(sb, f"/workspace/{project['id']}/delete", {"confirm": "Projet test"})
+        expect(report["ok"], "it is deleted", report)
+    finally:
+        os.environ["HERMES_HOME"] = usual
+    left = [db for db in home.rglob("projects.db") if project["id"] in str(sb.agent._project_paths(db))]
+    expect(not left, "no entry is left in Hermes", left)
 
 
 # --- The harness itself ------------------------------------------------------------------------------------

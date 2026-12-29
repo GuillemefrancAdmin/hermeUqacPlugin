@@ -250,7 +250,8 @@ Rondes `clarify` sur les thèmes suivants (fichiers `<AAAAMMJJ>_DO_Questions-Rep
    "date": <JJ/MM/AAAA>, "contributeur": "agent uqac"}` à la suite des lignes existantes ; l'outil la numérote.
 4. L'outil enregistre `2-dossier-opportunite/DO_<AAAAMMJJ>_<Titre-court>_V<n>.docx` (jamais d'écrasement) et
    répond « ⚠ À revoir selon le guide du SCT » quand quelque chose ne suit pas le guide (aucun critère
-   d'autorisation, pas de statu quo, nombre de jalons, répartition qui ne balance pas) : corrige et réécris,
+   d'autorisation, pas de statu quo, nombre de jalons, répartition qui ne balance pas, chiffre manquant ou
+   illisible, vérification impossible) : corrige et réécris,
    ou, si l'information manque, dis-le à l'usager.
 5. Texte : en français, phrases courtes ; uniquement ce que l'usager a dit ou ce qu'une source dit. La
    situation souhaitée ne nomme pas de solution. Ce qui reste inconnu : « À préciser ».
