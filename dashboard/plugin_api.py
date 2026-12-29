@@ -662,6 +662,8 @@ def get_phases(project_id: str):
     name = ua._project_name(root)
     state = ua.read_state(root)  # the « ## Reprise » note of AGENTS.md: where the user stopped
     agents_md = _read_text(root / "AGENTS.md")
+    if (state.get("pending") or "").strip(" -.").lower() == "aucune":  # what save_state writes when nothing waits
+        state = {k: v for k, v in state.items() if k != "pending"}
     phases = []
     for number, folder in enumerate(ua.PHASE_FOLDERS, 1):
         slug = ua._board_slug_for(name, number)
@@ -911,6 +913,15 @@ def _update_checks(home: Path) -> tuple[dict[str, dict[str, Any]], str | None]:
     return entries, ran
 
 
+def _git_head(folder: Path) -> str:
+    """The commit a plugin installed from git is at, from its last move in .git/logs; "" when unknown."""
+    try:
+        last = (folder / ".git" / "logs" / "HEAD").read_text(encoding="utf-8", errors="replace").strip().splitlines()[-1]
+        return last.split()[1]
+    except (OSError, IndexError):
+        return ""
+
+
 def _agent_plugins(ua, home: Path, checks: dict[str, dict[str, Any]], fresh: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
     cfg = ua._read_yaml(home / "config.yaml").get("plugins") or {}
     enabled = set(cfg.get("enabled") or []) if isinstance(cfg, dict) else set()
@@ -929,6 +940,9 @@ def _agent_plugins(ua, home: Path, checks: dict[str, dict[str, Any]], fresh: dic
         url, git_when = _git_updated(d)
         check = fresh.get(d.name) or checks.get(d.name) or {}
         current, latest = str(check.get("current") or catalog.get("sha") or ""), str(check.get("latest") or "")
+        head = "" if catalog else _git_head(d)
+        if check and head and current and not head.startswith(current):  # updated since Hermes's last check
+            current, check = head, {**check, "update_available": False} if latest and head.startswith(latest) else {}
         plugins.append({
             "name": d.name,
             "label": meta.get("label") or meta.get("display_name") or meta.get("name") or d.name,
@@ -1781,21 +1795,23 @@ def save_cadrage_round(project_id: str, body: dict = Body(...)):
     for item in raw:
         if not isinstance(item, dict):
             return JSONResponse({"error": {"code": "bad_round", "message": "Each question must be an object"}}, status_code=400)
-        text = str(item.get("text") or "").strip()
+        text = " ".join(str(item.get("text") or "").replace("**", "").split())  # one line, in bold in the file
         if not text:
             return JSONResponse({"error": {"code": "bad_round", "message": "Question text is required"}}, status_code=400)
         choices = item.get("choices") or []
         if not isinstance(choices, list):
             choices = [choices]
         letters: list[str] = []
+        kept: list[dict[str, str]] = []
         for c in choices:
             if not isinstance(c, dict):
                 return JSONResponse({"error": {"code": "bad_choice", "message": "Each choice must be an object"}}, status_code=400)
             letter = str(c.get("letter") or "").strip().upper()
-            label = str(c.get("label") or "").strip()
+            label = " ".join(str(c.get("label") or "").split())
             if not letter or letter not in LETTERS or not label:
                 return JSONResponse({"error": {"code": "bad_choice", "message": "Choice needs a letter A–D and a label"}}, status_code=400)
             letters.append(letter)
+            kept.append({"letter": letter, "label": label})
         if len(set(letters)) != len(letters):
             return JSONResponse({"error": {"code": "bad_choice", "message": "Duplicate letter in choices"}}, status_code=400)
         if len(letters) < MIN_CHOICES or len(letters) > MAX_CHOICES:
@@ -1803,23 +1819,27 @@ def save_cadrage_round(project_id: str, body: dict = Body(...)):
         rec = str(item.get("recommended") or "").strip().upper()
         if not rec or rec not in letters:
             return JSONResponse({"error": {"code": "bad_rec", "message": "Recommended letter must be among the choices"}}, status_code=400)
-        cleaned.append({"num": len(cleaned) + 1, "text": text, "choices": choices, "recommended": rec,
-                        "section": str(item.get("section") or "").strip()})
-    # Next version file: increment the version of the latest questions file (or start V0.1).
+        cleaned.append({"text": text, "choices": kept, "recommended": rec,
+                        "section": " ".join(str(item.get("section") or "").split())})
+    # Next version file, beside the latest one: its last version number + 1 (or start V0.1). The numbers of the
+    # questions go on from there: an answer is kept by number, so a second Q1 would get the first one's answer.
     files = _cq_find_files(root)
+    folder, target_name, first = root, "cadrageQuestionsV0.1.md", 1
     if files:
         latest = files[-1]
-        ver = tuple(int(x) for x in _Q_FILE_RE.match(latest.name).group("ver").split("."))
-        base = _Q_FILE_RE.match(latest.name).group("base")
-        new_ver = ver + (0, 1) if len(ver) >= 2 else (ver[0] + 1, 0)
-        ver_str = ".".join(str(x) for x in new_ver)
-        target_name = f"{base}CadrageQuestionsV{ver_str}.md"
-    else:
-        target_name = "cadrageQuestionsV0.1.md"
-    target = root / target_name
+        match = _Q_FILE_RE.match(latest.name)
+        ver = [int(x) for x in match.group("ver").split(".")]
+        ver[-1] += 1
+        folder, target_name = latest.parent, f"{match.group('base')}V{'.'.join(map(str, ver))}.md"
+        first = max((int(q["id"][1:]) for q in _cq_parse(_read_text(latest))["questions"]), default=0) + 1
+    target = folder / target_name
     lines: list[str] = [f"# Cadrage — round {len(cleaned)} questions", ""]
-    for q in cleaned:
-        lines.append(f"**Q{q['num']}. {q['text']}**")
+    section = ""
+    for number, q in enumerate(sorted(cleaned, key=lambda q: bool(q["section"])), first):  # without a section first
+        if q["section"] != section:
+            section = q["section"]
+            lines += [f"## {section}", ""]
+        lines.append(f"**Q{number}. {q['text']}**")
         for c in q["choices"]:
             lines.append(f"{c['letter']}. {c['label']}")
         lines.append(f"➡️ Recommandation : {q['recommended']}")

@@ -232,6 +232,14 @@ def done(slug: str, key: str, summary: str = "") -> str:
             + (f" Current step: « {nxt['title']} » ({nxt['key']})." if nxt else " Every step of the phase is done."))
 
 
+def _not_yet(chain: list[dict[str, Any]], card: dict[str, Any]) -> str:
+    """The refusal when *card* comes after the current step, or "" when it is the current one."""
+    now = next((c for c in chain if c["status"] not in ("done", "archived")), None)
+    if now is None or now["id"] == card["id"]:
+        return ""
+    return f"✗ « {card['title']} » is a later step: the current step is « {now['title']} » ({now['key']}). Nothing changed."
+
+
 def wait(slug: str, key: str, reason: str) -> str:
     """The current step waits for the user (a pause, a Word review): blocked, kind needs_input."""
     kdb, _ = _api()
@@ -241,6 +249,9 @@ def wait(slug: str, key: str, reason: str) -> str:
             return _missing(chain, key)
         if card["status"] == "done":
             return f"✗ « {card['title']} » is done: reopen it first (card_reopen) to wait on it."
+        later = _not_yet(chain, card)
+        if later:
+            return later
         if card["status"] == "blocked":
             kdb.add_comment(conn, card["id"], AUTHOR, f"En attente de l'usager : {reason}")
             return f"✓ « {card['title']} » already waits for the user; reason added."
@@ -257,10 +268,15 @@ def start(slug: str, key: str, note: str = "") -> str:
         chain, card = _find(conn, slug, key)
         if card is None:
             return _missing(chain, key)
+        if card["status"] == "done":
+            return f"✗ « {card['title']} » is done: to do it again, reopen it (card_reopen)."
+        later = _not_yet(chain, card)
+        if later:
+            return later
         if card["status"] == "blocked":
             kdb.unblock_task(conn, card["id"])
-        elif card["status"] == "done":
-            return f"✗ « {card['title']} » is done: to do it again, reopen it (card_reopen)."
+        elif card["status"] == "todo":
+            _set_status(conn, card["id"], "ready")
         if note:
             kdb.add_comment(conn, card["id"], AUTHOR, note)
     return f"✓ « {card['title']} » is the current step."

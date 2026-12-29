@@ -35,7 +35,11 @@ A confirmed deletion SHALL remove, in this order, every kanban board of the proj
 - **THEN** its line starts with ✗, the other steps still run, and the response has `"ok": false`
 
 ### Requirement: Chats shared with another project kept
-A chat SHALL be deleted only when it names this project's folder and names no other UQAC project's folder; a chat that also names another UQAC project SHALL be kept.
+A chat SHALL be deleted only when it names this project's folder and names no other UQAC project's folder; a chat that also names another UQAC project SHALL be kept, and so SHALL a chat that may name one. Paths SHALL be compared without regard to capitals, accented ones included, to the kind of slash, or to the JSON escapes of tool calls.
+
+#### Scenario: Accented capital in the path
+- **WHEN** a chat names the folder of « Évaluation VMware », as text or inside a tool call
+- **THEN** the delete plan lists that chat
 
 #### Scenario: Chat naming two projects
 - **WHEN** a chat mentions the folders of « Test DO » and « Ventoux »

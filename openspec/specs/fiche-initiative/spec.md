@@ -55,7 +55,7 @@ The agent SHALL write the fiche only with `write_fiche`, which saves `1-fiche-in
 - **THEN** a new file ending in `_V2.docx` is saved and `_V1.docx` is unchanged
 
 ### Requirement: Fields fill the Word template
-`write_fiche` SHALL fill `templates/fiche-initiative.docx` from the `fiche` object. A text with line breaks SHALL become one paragraph per line, `benefices` and `parties_prenantes` SHALL become one bullet per item, and a missing or empty field SHALL read « À préciser ».
+`write_fiche` SHALL fill `templates/fiche-initiative.docx` from the `fiche` object. A text with line breaks SHALL become one paragraph per line, `benefices` and `parties_prenantes` SHALL become one bullet per item, and a missing or empty field SHALL read « À préciser ». Control characters (text pasted from a PDF) SHALL be left out, in the three Word documents, so that the file opens.
 
 #### Scenario: Missing field
 - **WHEN** the `fiche` object has no `cartographie`
@@ -81,6 +81,13 @@ The « Historique du flux » table SHALL have the columns Version, Acteur, Actio
 #### Scenario: Latest version with comments
 - **WHEN** the user has commented the fiche in Word and saved it
 - **THEN** the report lists each comment with the text it points at, and marks comments marked resolved as « oui »
+
+### Requirement: A document's path may start from the project
+`read_fiche`, `read_dossier`, `read_affaires` and `open_file` SHALL accept a full path or a path from the project's folder. A path that exists as written SHALL be used as is, even when it holds `%NAME%`.
+
+#### Scenario: Path from the project's folder
+- **WHEN** `read_fiche` gets `1-fiche-initiative/FI_20261229_Labo_V1.docx`
+- **THEN** that file of the project is read
 
 ### Requirement: read_fiche warns about unsaved or locked files
 When Word holds the fiche open, `read_fiche` SHALL warn that unsaved changes are not in the report. When Word has the file locked, it SHALL answer ✗ and ask the user to save and close the document.

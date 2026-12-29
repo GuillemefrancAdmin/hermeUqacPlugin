@@ -27,7 +27,11 @@ The board SHALL have at most one current step: the first card not done. It SHALL
 - **THEN** that card is blocked as waiting for the user, the later cards stay `todo`, and `resume` reports it as « en attente de l'usager »
 
 ### Requirement: Done, wait and start
-`card_done` SHALL mark the card done with its summary as result and report the next current step, or « Every step of the phase is done ». `card_wait` SHALL block a card that is not done, with the reason. `card_start` SHALL unblock a blocked card and SHALL refuse a done card.
+`card_done` SHALL mark the card done with its summary as result and report the next current step, or « Every step of the phase is done ». `card_wait` SHALL block a card that is not done, with the reason. `card_start` SHALL unblock a blocked card and SHALL refuse a done card. Both SHALL refuse a step that comes after the current one, name the current step and change nothing.
+
+#### Scenario: A later step started
+- **WHEN** `card_start` or `card_wait` is called for a step after the current one
+- **THEN** the reply starts with ✗ and names the current step, and the board does not change
 
 #### Scenario: Last step done
 - **WHEN** the last card of a phase is finished with `card_done`

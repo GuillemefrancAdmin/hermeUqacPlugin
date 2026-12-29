@@ -18,7 +18,6 @@ import re
 import zipfile
 from pathlib import Path
 from typing import Any
-from xml.sax.saxutils import escape
 
 from . import fiche_docx as fd
 
@@ -238,7 +237,7 @@ def _text_cell(text: Any, width: int, *, bold: bool = False, fill: str = "", rig
         jc = '<w:jc w:val="right"/>' if right else ""
         ppr = f'<w:pPr><w:spacing w:before="0" w:after="0"/>{jc}</w:pPr>'
         rpr = fd._rpr(bold=bold, color=fd.INK if bold else fd.TEXT, size=19)
-        paras.append(f'<w:p>{ppr}<w:r>{rpr}<w:t xml:space="preserve">{escape(("• " if bullets else "") + line)}'
+        paras.append(f'<w:p>{ppr}<w:r>{rpr}<w:t xml:space="preserve">{fd.escape(("• " if bullets else "") + line)}'
                      f'</w:t></w:r></w:p>')
     return fd._cell("".join(paras), width, fill)
 

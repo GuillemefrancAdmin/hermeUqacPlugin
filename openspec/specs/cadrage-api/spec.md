@@ -44,7 +44,11 @@ In the clarity report, a fixed point is « clair » when every question of its s
 - 2 to 4 choices with distinct letters A–D and labels;
 - a recommended letter among its choices.
 
-The round SHALL be written to the project's next-version questions file (`cadrageQuestionsV0.1.md` when none exists), with « ➡️ Recommandation : X » under each question.
+The round SHALL be written to the project's next-version questions file (`cadrageQuestionsV0.1.md` when none exists; then `V0.2`, `V0.3`… beside the latest one), with its section as a « ## » heading and « ➡️ Recommandation : X » under each question. The question numbers SHALL go on from the latest file, so that no question gets the answer of an earlier round.
+
+#### Scenario: Second round
+- **WHEN** a round is recorded after `cadrageQuestionsV0.1.md`, which ends at Q5
+- **THEN** it is written to `cadrageQuestionsV0.2.md` and starts at Q6
 
 #### Scenario: Too many questions
 - **WHEN** a round has 6 questions

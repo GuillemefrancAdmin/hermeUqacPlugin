@@ -97,7 +97,7 @@ Hermes's `clarify` tool accepts at most 5 questions per call, and this limit is 
 - **THEN** `uqac_setup list` returns "Form 1 of 2" with 5 items and "Form 2 of 2" with 2 items, and the agent makes one `clarify` call per form
 
 ### Requirement: The tool installs only approved, pending items
-`uqac_setup install` SHALL refuse any name that is not a currently pending UQAC item. It SHALL install the agents first, then the plugins. It SHALL return what was done, followed by what is still missing or, when nothing is missing, a reminder to restart Hermes Desktop.
+`uqac_setup install` SHALL refuse any name that is not a currently pending UQAC item. It SHALL install the agents first, then the plugins. It SHALL return what was done, followed by what is still missing or, when nothing is missing, a reminder to restart Hermes Desktop. The schema of `uqac_setup` SHALL list every action and parameter that its answers ask the agent to use, `backup_folder` and `name` included.
 
 #### Scenario: Name that is not a UQAC item
 - **WHEN** the agent passes a plugin name that is not pending

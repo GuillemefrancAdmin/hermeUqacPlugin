@@ -56,7 +56,7 @@ A copy SHALL never overwrite an existing file or folder: a taken name SHALL beco
 - **THEN** no copy is made and the answer says « ✓ Already in the project »
 
 ### Requirement: Files attached in the chat saved
-Action `save_file` with `path` (and `phase`, default 1) SHALL copy the file or folder the user attached into `userfileinput/` under the same rules; a relative path SHALL be read from the current working folder, and a path that does not exist SHALL be refused with « ✗ No file or folder ».
+Action `save_file` with `path` (and `phase`, default 1) SHALL copy the file or folder the user attached into `userfileinput/` under the same rules; a relative path SHALL be read from the current working folder, and an empty path or a path that does not exist SHALL be refused with « ✗ No file or folder ».
 
 #### Scenario: Attachment that does not exist
 - **WHEN** `save_file` gets a path that is not on disk

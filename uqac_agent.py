@@ -1498,15 +1498,18 @@ SETUP_TOOL_SCHEMA = {
     "name": SETUP_TOOL,
     "description": ("UQAC setup, started by /uqac init. action « list »: the missing UQAC agents and plugins, "
                     "with how to ask the user about them. action « install »: install the items the user "
-                    "answered Yes to (only missing UQAC items are accepted). action « restart »: only after the user "
+                    "answered Yes to (only missing UQAC items are accepted). action « backup_folder »: save the name the "
+                    "user gave for their folder in the skills repository. action « restart »: only after the user "
                     "answered Yes to restarting Hermes Desktop. action « update »: started by /uqac update, updates the "
                     "UQAC plugin from its GitHub repository."),
     "parameters": {
         "type": "object",
         "properties": {
-            "action": {"type": "string", "enum": ["list", "install", "restart", "update"]},
+            "action": {"type": "string", "enum": ["list", "install", "backup_folder", "restart", "update"]},
             "items": {"type": "array", "items": {"type": "string"},
                       "description": "For install: the item names the user answered Yes to."},
+            "name": {"type": "string",
+                     "description": "For backup_folder: the name the user chose for their folder in the skills repository."},
         },
         "required": ["action"],
     },
@@ -1844,6 +1847,14 @@ FOLDER_COPY_MAX_FILES = 2000
 FOLDER_COPY_MAX_BYTES = 1024 ** 3  # 1 GB: a folder of documents, not a disk
 
 
+def _given_path(text: Any) -> Path:
+    """A path the user or the agent gave: quotes removed, « ~ » and %VARIABLES% read, unless that very name exists
+    (a folder can be called « Budget %TEMP% »)."""
+    raw = str(text or "").strip().strip('"')
+    path = Path(raw).expanduser()
+    return path if os.path.lexists(path) else Path(os.path.expandvars(raw)).expanduser()
+
+
 def _free_target(folder: Path, name: str, is_dir: bool) -> Path:
     """folder/name, or « name (2) », « name (3) »… when taken: nothing is ever overwritten."""
     target, stem, suffix = folder / name, (name if is_dir else Path(name).stem), ("" if is_dir else Path(name).suffix)
@@ -1857,7 +1868,9 @@ def _free_target(folder: Path, name: str, is_dir: bool) -> Path:
 def save_file(root: Path, phase: int, source: str) -> str:
     """Copy a file or a folder the user gave (chosen in the dialog or attached in the chat) into the phase's
     ``userfileinput/`` folder of the project at *root*. Never overwrites: a taken name gets « (2) », « (3) »…"""
-    src = Path(os.path.expandvars(str(source or "").strip().strip('"'))).expanduser()
+    if not str(source or "").strip().strip('"').strip():  # an empty path would be the current folder
+        return "✗ No file or folder given: « path » is empty. Give the full path of what the user chose or attached."
+    src = _given_path(source)
     if not src.is_absolute():
         src = Path.cwd() / src
     folder = root / PHASE_FOLDERS[phase - 1] / USER_FILES
@@ -1935,6 +1948,18 @@ def _first_qa_log(name: str, parent: str) -> str:
             + entry(1, ASK_NAME, name) + "\n" + entry(2, ASK_PARENT, parent))
 
 
+def _board_name_taken(name: str, root: Path) -> str:
+    """What already uses the kanban boards that a project called *name* would get, or "". Two projects on the same
+    boards would share their steps, and deleting one would delete the other's boards."""
+    slug = _slug(name)
+    for other in _other_uqac_roots(root):
+        if Path(other).is_dir() and _slug(_project_name(Path(other))) == slug:
+            return f"the project « {_project_name(Path(other))} » ({other})"
+    boards = _root_home() / "kanban" / "boards"
+    left = next((b for b in (f"{slug}-{phase}" for phase in PHASE_FOLDERS) if (boards / b).is_dir()), "")
+    return f"the existing board « {left} »" if left else ""
+
+
 def create_project(name: str, parent: str) -> str:
     """Create <parent>/<name>/ with AGENTS.md (« Type : UQAC »), 0Commun/correspondance and one folder per
     phase, then register it in this agent's Hermes projects. Returns what was done, or why nothing was."""
@@ -1945,7 +1970,7 @@ def create_project(name: str, parent: str) -> str:
     raw = str(parent or "").strip().strip('"')
     if not raw:
         return "Nothing created: give the full path of the folder in which to create the project."
-    base = Path(os.path.expandvars(raw)).expanduser()
+    base = _given_path(raw)
     if not base.is_absolute():
         return f"Nothing created: « {raw} » is not a full path (for example C:\\Users\\me\\Documents\\UQAC-Projets)."
     if not base.is_dir():
@@ -1953,6 +1978,10 @@ def create_project(name: str, parent: str) -> str:
     root = base / folder
     if root.exists():
         return f"Nothing created: « {root} » already exists. Choose another name or folder."
+    taken = _board_name_taken(name, root)
+    if taken:
+        return (f"Nothing created: « {name} » would share its kanban boards with {taken}. Choose a name that differs "
+                f"in its first {SLUG_MAX} characters (accents and capitals do not count).")
     try:
         (root / "0Commun" / "correspondance").mkdir(parents=True)
         for phase in PHASE_FOLDERS:
@@ -2046,36 +2075,53 @@ def _other_uqac_roots(root: Path) -> list[str]:
     return sorted(roots)
 
 
-def _path_needles(path: str | Path) -> list[str]:
-    """How a folder path can appear in a chat: as is, JSON-escaped (tool calls) and with forward slashes."""
-    raw = str(path)
-    return sorted({raw.lower(), raw.replace("\\", "\\\\").lower(), raw.replace("\\", "/").lower()})
+def _plain_path(text: str) -> str:
+    """*text* in lower case with one « / » for each run of slashes: a path reads the same as written by the user,
+    with forward slashes, or escaped once or more in the JSON of a tool call."""
+    return re.sub(r"[\\/]+", "/", text.lower())
 
 
-def _mentions(text: str, needles: list[str]) -> bool:
-    """True when *text* names one of these folder paths itself, not a longer one (« Alpha » is not « Alpha 2 »)."""
-    for needle in needles:
-        for match in re.finditer(re.escape(needle), text):
-            rest = text[match.end():match.end() + 2]
-            if not rest or not (rest[0].isalnum() or rest[0] in "-_" or (rest[0] == " " and rest[1:2].isalnum())):
-                return True
+def _message_forms(text: str) -> list[str]:
+    """*text* as is and with its JSON escapes read (« \\u00c9 » is « É »), both ready for ``_mentions``."""
+    # three backslashes or more: a folder separator stands before the escaped letter
+    decoded = re.sub(r"(\\+)u([0-9a-fA-F]{4})",
+                     lambda m: ("/" if len(m.group(1)) > 2 else "") + chr(int(m.group(2), 16)), text)
+    return [_plain_path(t) for t in dict.fromkeys((text, decoded))]
+
+
+def _mentions(text: str, needle: str, loose: bool = False) -> bool:
+    """True when *text* names this folder path itself, not a longer one (« Alpha » is not « Alpha 2 »). « Alpha et »
+    could be either; it counts only when *loose*."""
+    for match in re.finditer(re.escape(needle), text):
+        rest = text[match.end():match.end() + 2]
+        if not rest or not (rest[0].isalnum() or rest[0] in "-_"
+                            or (not loose and rest[0] == " " and rest[1:2].isalnum())):
+            return True
     return False
+
+
+def _names_other(text: str, mine: str, others: list[str]) -> bool:
+    """True when *text* may name another project: in doubt the chat is kept. This project's own path does not
+    count (« Alpha 2 » is not a chat about « Alpha »)."""
+    own = [o for o in others if mine.startswith(o + " ")]
+    return any(_mentions(text.replace(mine, "") if o in own else text, o, loose=True) for o in others)
 
 
 def _project_chats(root: Path) -> list[tuple[HermesAgent, str, str, int]]:
     """(agent, session id, title, messages) of each chat that mentions *root* and no other UQAC project."""
-    mine, others = _path_needles(root), [n for r in _other_uqac_roots(root) for n in _path_needles(r)]
-    prefilter = " OR ".join("instr(lower(coalesce(content, '') || ' ' || coalesce(tool_calls, '')), ?) > 0" for _ in mine)
+    mine, others = _plain_path(str(root)), [_plain_path(r) for r in _other_uqac_roots(root)]
+    # SQLite knows the capitals of ASCII letters only: it narrows the search, the comparison is made here.
+    like = "%" + re.sub(r"[^a-z0-9 .-]+", "%", mine) + "%"
     found = []
     for agent in existing_agents():
         db = agent.home / "state.db"
         texts: dict[str, list[str]] = {}
-        for sid, text in _read_db(db, "SELECT session_id, lower(coalesce(content, '') || ' ' || coalesce(tool_calls, '')) "
-                                      f"FROM messages WHERE session_id IN (SELECT session_id FROM messages WHERE {prefilter})",
-                                  tuple(mine)):
-            texts.setdefault(sid, []).append(text)
+        for sid, text in _read_db(db, "SELECT session_id, coalesce(content, '') || ' ' || coalesce(tool_calls, '') "
+                                      "FROM messages WHERE session_id IN (SELECT session_id FROM messages WHERE "
+                                      "coalesce(content, '') || ' ' || coalesce(tool_calls, '') LIKE ?)", (like,)):
+            texts.setdefault(sid, []).extend(_message_forms(text))
         for sid, msgs in texts.items():
-            if not any(_mentions(t, mine) for t in msgs) or any(_mentions(t, others) for t in msgs):
+            if not any(_mentions(t, mine) for t in msgs) or any(_names_other(t, mine, others) for t in msgs):
                 continue
             row = _read_db(db, "SELECT coalesce(display_name, ''), message_count FROM sessions WHERE id = ?", (sid,))
             title, count = row[0] if row else ("", 0)
@@ -2186,9 +2232,12 @@ def _phase_cards(phase: int) -> list[dict[str, Any]]:
     return cards
 
 
+SLUG_MAX = 40  # characters of the project name kept in a board name
+
+
 def _slug(text: str) -> str:
     ascii_text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
-    return re.sub(r"[^a-z0-9]+", "-", ascii_text.lower()).strip("-")[:40].strip("-") or "projet"
+    return re.sub(r"[^a-z0-9]+", "-", ascii_text.lower()).strip("-")[:SLUG_MAX].strip("-") or "projet"
 
 
 def _board_slug_for(project_name: str, phase: int) -> str:
@@ -2749,7 +2798,7 @@ def web_refs(root: Path, phase: int) -> list[tuple[str, str, str]]:
         return []
     text = _read_text(path)
     return [(t.strip(), u.strip(), (n or "").strip())
-            for t, u, n in re.findall(r"(?m)^- \[(.+?)\]\((https?://[^\s)]+)\)(?:\s*—\s*(.*))?$", text)]
+            for t, u, n in re.findall(r"(?m)^- \[(.+?)\]\((https?://\S+)\)(?:\s*—\s*(.*))?$", text)]
 
 
 def add_web_refs(root: Path, phase: int, refs: Any) -> str:
@@ -3017,10 +3066,13 @@ def read_state(root: Path) -> dict[str, str]:
 
 def save_state(root: Path, phase: int, values: dict[str, Any]) -> str:
     """Write where the work stands in the « ## Reprise » section of AGENTS.md (replaced each time)."""
+    labels = "|".join(re.escape(label) for label in (*(label for _key, label in RESUME_FIELDS), "Mis à jour", "Phase"))
+
     def text(value: Any) -> str:
         if isinstance(value, (list, tuple)):
-            return "\n".join(f"- {str(v).strip()}" for v in value if str(v or "").strip()) or "aucune"
-        return str(value or "").strip()
+            value = "\n".join(f"- {str(v).strip()}" for v in value if str(v or "").strip()) or "aucune"
+        value = re.sub(r"(?m)^\s*#+\s*", "", str(value or "").strip())  # a heading would end the section
+        return re.sub(rf"(?m)^(?=(?:{labels})\s*:)", "- ", value)  # one of the note's own labels would start a field
     if not text(values.get("step")) or not text(values.get("next")):
         return "✗ save_state needs at least « step » (where the work stands) and « next » (the next action)."
     lines = [RESUME_HEADING, "", f"Mis à jour : {datetime.now():%Y-%m-%d %H:%M}",
@@ -3240,12 +3292,18 @@ def _latest_affaires(root: Path) -> Path | None:
     return max(found)[1] if found else None
 
 
+def _project_path(root: Path, path: str) -> Path:
+    """A document's path as given: full, or from the project's folder."""
+    inside = root / str(path or "").strip().strip('"')
+    return inside if os.path.lexists(inside) else root / _given_path(path)
+
+
 def read_fiche(root: Path, path: str = "", phase: int = 1) -> str:
     """The fiche (phase 1), the dossier d'opportunité (phase 2) or the dossier d'affaires (phase 3) as the user left it in Word: its text,
     their comments and their tracked changes."""
     from . import fiche_docx
     latest = {2: _latest_dossier, 3: _latest_affaires}.get(phase, _latest_fiche)
-    target = Path(path.strip().strip('"')) if path.strip() else latest(root)
+    target = _project_path(root, path) if path.strip() else latest(root)
     if target is None or not target.is_file():
         where = f"{PHASE_FOLDERS[phase - 1 if phase in (2, 3) else 0]}/"
         return f"✗ No Word document found{f' at {target}' if target else ' in ' + where}."
@@ -3263,9 +3321,7 @@ def read_fiche(root: Path, path: str = "", phase: int = 1) -> str:
 
 def open_file(root: Path, path: str) -> str:
     """Open a document of the project with its default app (Word for a .docx), on this computer."""
-    target = Path(os.path.expandvars(str(path or "").strip().strip('"'))).expanduser()
-    if not target.is_absolute():
-        target = root / target
+    target = _project_path(root, path)
     try:
         target = target.resolve(strict=True)
         target.relative_to(root.resolve())
@@ -3307,12 +3363,12 @@ def card_action(root: Path, phase: int, action: str, key: str, text: str = "", t
 
 def _project_name(root: Path) -> str:
     """The project name: the « # » title of its AGENTS.md, else the folder name."""
-    first = next(iter(_read_text(root / "AGENTS.md").splitlines()), "")
+    first = next(iter(_read_text(root / "AGENTS.md").lstrip("\ufeff").splitlines()), "")  # Notepad may add a BOM
     return first[2:].strip() if first.startswith("# ") else root.name
 
 
 def _uqac_root(path: str) -> Path | None:
-    root = Path(os.path.expandvars(str(path or "").strip().strip('"'))).expanduser()
+    root = _given_path(path)
     text = _read_text(root / "AGENTS.md")
     return root if root.is_absolute() and "Type : UQAC" in text else None
 
@@ -3323,7 +3379,10 @@ def start_phase(root: Path, phase: int) -> str:
     text = path.read_text(encoding="utf-8")
     current = f"Phase courante : {phase} · {_phase_name(phase)}"
     board = f"Tableau kanban : {_board_slug_for(_project_name(root), phase)}"
-    text = re.sub(r"(?m)^Phase courante : .*$", current, text, count=1)
+    if re.search(r"(?m)^Phase courante : ", text):
+        text = re.sub(r"(?m)^Phase courante : .*$", current, text, count=1)
+    else:  # the line was removed by hand
+        text = text.replace("Type : UQAC", f"Type : UQAC\n{current}", 1)
     text = (re.sub(r"(?m)^Tableau kanban : .*$", board, text, count=1) if re.search(r"(?m)^Tableau kanban : ", text)
             else text.replace(current, f"{current}\n{board}", 1))
     path.write_text(text, encoding="utf-8")
@@ -3341,7 +3400,10 @@ def restart_phase(root: Path, phase: int) -> str:
     if phase > current:
         return (f"✗ La phase {phase} · {_phase_name(phase)} n'a pas commencé (le projet est en phase {current}) : "
                 "rien à recommencer.")
-    stamp = datetime.now().strftime("%Y%m%d-%H%M")
+    first_stamp = stamp = datetime.now().strftime("%Y%m%d-%H%M")
+    again = 2
+    while any((root / f / "_archive" / stamp).exists() for f in PHASE_FOLDERS):  # restarted twice in one minute
+        stamp, again = f"{first_stamp}-{again}", again + 1
     name = _project_name(root)
     lines = [f"✓ Phase {phase} · {_phase_name(phase)} de « {name} » recommencée à zéro."]
     for p in range(phase, len(PHASE_FOLDERS) + 1):

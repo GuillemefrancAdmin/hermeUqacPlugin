@@ -45,7 +45,7 @@ The `resume` action SHALL return, for a project: its current phase, the SourceBo
 - **THEN** the resume state lists it under « Étapes terminées sans résumé audio »
 
 ### Requirement: Resume note
-`save_state` SHALL require `step` and `next`, else it SHALL refuse and write nothing. It SHALL write the « ## Reprise » section of `AGENTS.md`, replacing any previous one, with the step, summary, pending questions (or « aucune ») and next action, and SHALL add the same text as a comment on the current card.
+`save_state` SHALL require `step` and `next`, else it SHALL refuse and write nothing. It SHALL write the « ## Reprise » section of `AGENTS.md`, replacing any previous one, with the step, summary, pending questions (or « aucune ») and next action, and SHALL add the same text as a comment on the current card. Headings and labels inside these texts SHALL be neutralized, so that the note is read back whole and replaced whole. The page SHALL NOT show « aucune » as a question that waits.
 
 #### Scenario: Pause requested
 - **WHEN** `save_state` is called with `pause` true
@@ -66,7 +66,11 @@ When a project is resumed, the agent SHALL continue from the current step and SH
 - **THEN** the reply shows the usage « Tapez /uqac recommencer <phase> <dossier> »
 
 ### Requirement: Restart archives the phase's work
-`restart_phase` SHALL refuse a phase out of range or later than the project's current phase. For that phase and each later one, it SHALL move the files and folders of the phase folder, except `userfileinput/` and `_archive/`, into `<phase folder>/_archive/<yyyymmdd-hhmm>/`, and SHALL keep `userreference/`.
+`restart_phase` SHALL refuse a phase out of range or later than the project's current phase. For that phase and each later one, it SHALL move the files and folders of the phase folder, except `userfileinput/` and `_archive/`, into `<phase folder>/_archive/<yyyymmdd-hhmm>/`, and SHALL keep `userreference/`. An archive folder that already exists SHALL NOT be used again: the next is `<yyyymmdd-hhmm>-2`.
+
+#### Scenario: Restarted twice in the same minute
+- **WHEN** `restart_phase` is called twice within a minute
+- **THEN** each set of files has its own archive folder and none is overwritten
 
 #### Scenario: Phase 2 restarted
 - **WHEN** `restart_phase` is called for phase 2 of a project in phase 3

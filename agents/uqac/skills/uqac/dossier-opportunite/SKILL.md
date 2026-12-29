@@ -181,6 +181,31 @@ demander s'il en faut une autre. Enregistre chaque ronde tout de suite (même fo
 du fichier avec `execute_code` (`open(chemin, "a", encoding="utf-8")`). Mets à jour l'analyse (section « Ce qui
 manque ») et la note de reprise (`save_state`) après chaque ronde.
 
+Déroulement qui marche :
+
+1. **Avant la ronde 1, trouve toutes les analyses** : en plus de `<AAAAMMJJ>_DO_Analyse.md`, des analyses
+   détaillées et une synthèse peuvent exister ailleurs dans le projet (par exemple un dossier `faisabilite/` à la
+   racine, avec `synthese_faisabilite.md` et ses « Hypothèses ouvertes ») ; `resume` ne les liste pas. Cherche-les
+   (`find <projet> -iname "*faisabilite*" -o -iname "*synthese*"`) et pars de leur liste d'hypothèses décisives
+   autant que de « Ce qui manque ».
+2. Numérote les questions **à la suite d'une ronde à l'autre** (Q1, Q2…), un thème après l'autre (1-Contexte,
+   2-Besoins, 3-Portee). Cite dans la question l'identifiant de l'hypothèse (HF-A, HO2…) et l'enjeu chiffré
+   (« la plus grande part des bénéfices », « le seuil de rentabilité ») : l'usager voit pourquoi la question compte.
+3. **Après chaque formulaire, recalcule l'effet des réponses** sur les bénéfices, le seuil de rentabilité et
+   l'échéancier (déduit, en une ligne), et dis-le avant la ronde suivante. Une réponse qui fait tomber la
+   rentabilité ouvre aussitôt la question du critère de no-go (le promoteur accepte-t-il une justification
+   surtout non financière ?).
+4. **Une réponse qui contredit l'analyse** (ex. refus du découpage en lots, approvisionnement plus long) : ne
+   l'accepte pas en silence ; la ronde suivante en montre les conséquences (calendrier déduit) et demande le plan
+   en cas d'échec et la cible réaliste. Quand une réponse plus récente en rend d'autres caduques, écris-le sous la
+   ronde (« Qx remplace Qy ») et pose une ronde courte pour accorder ce qui dépendait de l'ancienne réponse
+   (date de go/no-go, découpage).
+5. Fichiers : un fichier de thème qui existe déjà garde sa date et reçoit les rondes à la fin ; un thème nouveau
+   prend la date du jour.
+6. À la fin, ajoute à l'analyse une section « Validation de l'analyse (étape 3, <date>) » : ce qui est établi
+   (avec les numéros de question), ce qui remplace les hypothèses de la synthèse, et ce qui reste « À préciser ».
+   Le modèle financier ne se recalcule pas ici : note-le pour l'étape 5.
+
 ## 4. Proposer les options (carte `options`)
 
 1. **Initiatives comparables (2.1)** : des projets semblables d'autres universités ou organismes publics

@@ -122,11 +122,19 @@ function backendMessage(error) {
 
 async function backendFetch(path, options = {}) {
   if (!pluginCtx?.rest) return null
+  const call = (where) => pluginCtx.rest(where, { timeoutMs: 12000, ...options })
   let res
   try {
-    res = await pluginCtx.rest(path, { timeoutMs: 12000, ...options })
+    res = await call(path)
   } catch (e) {
-    throw new Error(backendMessage(e))
+    // Hermes 1.1.1 cannot start the plugins of an agent other than the default one: the request never reached
+    // the plugin, so it is safe to send it again, to the default agent's copy, which reads every agent's projects.
+    if (!backendMessage(e).includes("could not run in this profile's plugin host")) throw new Error(backendMessage(e))
+    try {
+      res = await call(`${path}${path.includes('?') ? '&' : '?'}profile=current`)
+    } catch (again) {
+      throw new Error(backendMessage(again))
+    }
   }
   if (res?.error) throw new Error(res.error.message || String(res.error))
   return res

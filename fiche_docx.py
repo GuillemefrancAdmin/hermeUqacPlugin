@@ -24,7 +24,7 @@ import re
 import zipfile
 from pathlib import Path
 from typing import Any
-from xml.sax.saxutils import escape
+from xml.sax.saxutils import escape as _xml_escape
 
 TEMPLATE = Path(__file__).resolve().parent / "agents" / "uqac" / "templates" / "fiche-initiative.docx"
 UNKNOWN = "À préciser"
@@ -271,6 +271,12 @@ _ROW = re.compile(r"<w:tr(?:\s[^>]*?)?(?<!/)>.*?</w:tr>", re.S)
 _TEXT = re.compile(r"<w:t(?:\s[^>]*)?>([^<]*)</w:t>")
 _RUN = re.compile(r"<w:r(?:\s[^>]*?)?(?<!/)>.*?</w:r>", re.S)
 _PLACEHOLDER = re.compile(r"\{\{\s*([\w.]+)\s*\}\}")
+
+
+def escape(text: str) -> str:
+    """*text* for the XML of a Word file, without the control characters that XML forbids (they come with text
+    pasted from a PDF, and Word then refuses to open the file)."""
+    return _xml_escape(re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]", "", text))
 
 
 def _unescape(text: str) -> str:

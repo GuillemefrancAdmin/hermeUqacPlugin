@@ -27,5 +27,5 @@ Every web page the agent finds or reads during a phase (web search, page read, s
 - **THEN** the page is listed in `2-dossier-opportunite/userreference/<date>_DO_References-web.md` and is a source of the phase 2 notebook
 
 #### Scenario: Same page given twice
-- **WHEN** the agent records a URL already listed
+- **WHEN** the agent records a URL already listed, with or without parentheses in it
 - **THEN** nothing is added and the answer says it was already there

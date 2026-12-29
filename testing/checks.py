@@ -5,6 +5,7 @@ To add one, write a function decorated with ``@check`` that takes the sandbox an
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import sys
@@ -136,6 +137,18 @@ def setup(sb: Sandbox) -> None:
     has(sb.command("/uqac newProject")["answer"], "agent uqac")
     page = get(sb, "/setup")
     expect(any(a["name"] == "uqac" and a.get("missing") for a in page["agents"]), "the page shows the agent missing", page)
+
+    # Hermes checked before the plugin was updated: the page goes by the commit installed now.
+    home, old, new = Path(sb.info()["hermes_home"]), "a" * 40, "b" * 40
+    log = home / "plugins" / "uqac-project-management" / ".git" / "logs" / "HEAD"
+    log.parent.mkdir(parents=True)
+    (home / "plugin-update-checks").mkdir()
+    for installed, latest, wanted in ((old, new, True), (new, new, False), (new, "c" * 40, None)):
+        log.write_text(f"{old} {installed} Labo <labo@example.org> 1798570000 -0500\treset: moving\n", encoding="utf-8")
+        (home / "plugin-update-checks" / "results.json").write_text(json.dumps([{
+            "name": "uqac-project-management", "current": old, "latest": latest, "update_available": True}]), encoding="utf-8")
+        plugin = next(p for a in get(sb, "/setup")["agents"] for p in a["plugins"] if p["uqac"])
+        expect((plugin["revision"], plugin["update_available"]) == (installed[:7], wanted), "the update shown", plugin)
 
 
 # --- A project from its creation to its deletion -------------------------------------------------------------
@@ -353,6 +366,157 @@ def warnings(sb: Sandbox) -> None:
     listed = get(sb, "/projects")
     expect(not listed["projects"], "the project is no longer listed", listed)
     has(str(listed["warnings"]), "introuvable", "Projet test")
+
+
+# --- Bugs found by reading the code (0.0.73): each stays fixed ----------------------------------------------
+
+@check
+def look_alike_names(sb: Sandbox) -> None:
+    """Two projects whose names give the same kanban board: the second is refused, the first keeps its board."""
+    long = "Remplacement de la solution de gestion des laboratoires"
+    first = sb.new_project(long + " A")
+    boards = {p.name for p in (Path(sb.info()["hermes_home"]) / "kanban" / "boards").iterdir()}
+    answer = sb.tool(TOOL, {"action": "create", "name": long + " B", "parent": str(sb.work)})
+    has(answer, "Nothing created", "board")
+    expect(not (sb.work / (long + " B")).exists(), "no folder is left", answer)
+    post(sb, f"/workspace/{first['id']}/delete", {"confirm": long + " A"})
+    expect(boards, "the first project had a board")
+    ok(sb.tool(TOOL, {"action": "create", "name": long + " B", "parent": str(sb.work)}))
+
+
+@check
+def later_steps_wait_their_turn(sb: Sandbox) -> None:
+    """card_start and card_wait on a later step say no, instead of ✓, and the board keeps one open step."""
+    project = sb.new_project()
+    for action in ("card_start", "card_wait"):
+        has(sb.tool(TOOL, {"action": action, "project": project["folder"], "card": "besoin", "summary": "x"}), "✗")
+        board = cards(sb, project, 1)
+        expect([c["status"] for c in board[1:]] == ["todo"] * (len(board) - 1), "the later steps stay to do", board)
+
+
+@check
+def chats_with_accents(sb: Sandbox) -> None:
+    """« Supprimer » finds the chats of a project whose path has capital accents, and keeps those it shares."""
+    import sqlite3
+    first, other = sb.new_project("Évaluation VMware"), sb.new_project("École numérique")
+    db = Path(sb.info()["hermes_home"]) / "profiles" / "uqac" / "state.db"
+    texts = {"mine": first["folder"], "json": json.dumps({"project": first["folder"]}),
+             "tool-call": json.dumps([{"arguments": json.dumps({"path": first["folder"] + "\\\\AGENTS.md"})}]),
+             "shared": f"{first['folder']}, puis {other['folder']}",
+             "shared-text": f"{other['folder']} et {first['folder']}",
+             "shared-json": json.dumps([first["folder"], other["folder"]]), "none": "bonjour"}
+    conn = sqlite3.connect(db)
+    conn.execute("CREATE TABLE IF NOT EXISTS sessions (id TEXT PRIMARY KEY, display_name TEXT, message_count INTEGER)")
+    conn.execute("CREATE TABLE IF NOT EXISTS messages (session_id TEXT, content TEXT, tool_calls TEXT)")
+    for sid, text in texts.items():
+        conn.execute("INSERT INTO sessions (id, display_name, message_count) VALUES (?, ?, 1)", (sid, sid))
+        conn.execute("INSERT INTO messages (session_id, content) VALUES (?, ?)", (sid, text))
+    conn.commit()
+    conn.close()
+    found = {c["id"] for c in get(sb, f"/workspace/{first['id']}/delete-plan")["chats"]}
+    expect(found == {"mine", "json", "tool-call"}, "the chats about this project only", found)
+
+
+@check
+def small_inputs(sb: Sandbox) -> None:
+    """An empty path copies nothing; a URL with parentheses is kept; a control character leaves Word files readable."""
+    from xml.etree import ElementTree
+    import zipfile
+    project = sb.new_project()
+    base, root = {"project": project["folder"]}, Path(project["folder"])
+    here = os.getcwd()
+    os.chdir(sb.write("ailleurs/secret.txt", "x").rsplit("secret.txt", 1)[0])  # what an empty path would copy
+    try:
+        has(sb.tool(TOOL, {**base, "action": "save_file"}), "✗")
+    finally:
+        os.chdir(here)
+    expect(not list((root / sb.agent.PHASE_FOLDERS[0] / "userfileinput").iterdir()), "nothing is copied")
+    url = "https://fr.wikipedia.org/wiki/LIMS_(logiciel)"
+    for _ in range(2):
+        sb.tool(TOOL, {**base, "action": "web_refs", "refs": [{"url": url, "title": "LIMS", "note": "définition (courte)"}]})
+    expect(sb.agent.web_refs(root, 1) == [("LIMS", url, "définition (courte)")], "the page, once", sb.agent.web_refs(root, 1))
+    ok(sb.tool(TOOL, {**base, "action": "write_fiche", "fiche": {**sb.sample("fiche"), "difficultes": "Collé\x02 du PDF"}}))
+    with zipfile.ZipFile(next((root / sb.agent.PHASE_FOLDERS[0]).glob("FI_*.docx"))) as z:
+        ElementTree.fromstring(z.read("word/document.xml"))
+    ok(sb.tool(TOOL, {**base, "action": "save_state", "step": "1a", "next": "Continuer"}))
+    note = get(sb, f"/workspace/{project['id']}/phases")["phases"][0]["resume"]
+    expect(not note.get("pending"), "no question waits for the user", note)
+
+
+@check
+def restart_twice(sb: Sandbox) -> None:
+    """A phase restarted twice in the same minute: both sets of files are archived, none replaces the other."""
+    project = sb.new_project()
+    base, root = {"project": project["folder"]}, Path(project["folder"])
+    for title in ("Un", "Deux"):
+        ok(sb.tool(TOOL, {**base, "action": "write_fiche", "fiche": {**sb.sample("fiche"), "titre": title}, "short_title": "Labo"}))
+        ok(sb.tool(TOOL, {**base, "action": "restart_phase", "phase": 1}))
+    kept = list((root / sb.agent.PHASE_FOLDERS[0] / "_archive").glob("*/FI_*.docx"))
+    expect(len(kept) == 2, "both versions are in the archives", kept)
+
+
+@check
+def question_rounds_follow(sb: Sandbox) -> None:
+    """Rounds of questions keep one file name and rising versions; the page reads the last one, letters and section."""
+    project = sb.new_project()
+    base = f"/workspace/{project['id']}/cadrage"
+    question = {"text": "Pour quand ?", "recommended": "a", "section": "Échéance",
+                "choices": [{"letter": "a", "label": "Automne"}, {"letter": "b", "label": "Hiver"}]}
+    names = [post(sb, base + "/round", {"questions": [{**question, "text": f"Ronde {n} ?"}]})["file"] for n in range(1, 13)]
+    expect(names == [f"cadrageQuestionsV0.{n}.md" for n in range(1, 13)], "the file names", names)
+    first = get(sb, base)["files"][0]
+    post(sb, base + "/answer", {"path": names[-1], "qid": first["questions"][0]["id"], "letter": "B"})
+    names.append(post(sb, base + "/round", {"questions": [{**question, "text": "Ronde **13** ?"}]})["file"])
+    files = get(sb, base)["files"]
+    expect(files[0]["clarity"]["answered"] == 0, "the new round does not get an earlier round's answer", files)
+    expect([f["path"] for f in files] == [names[-1]], "only the last version", files)
+    seen = files[0]["questions"][0]
+    expect((seen["text"], seen["section"], len(seen["choices"]), seen["recommended"]) == ("Ronde 13 ?", "Échéance", 2, "A"),
+           "the question read back", seen)
+
+
+@check
+def resume_note_whole(sb: Sandbox) -> None:
+    """A resume note whose text has headings or the note's own labels is read back whole, and leaves nothing behind."""
+    project = sb.new_project()
+    root = Path(project["folder"])
+    note = {"action": "save_state", "project": project["folder"], "step": "1a", "next": "Rédiger", "pending": ["Quand ?"],
+            "summary": "Vu :\n## Besoin\nÉtape : autre chose\n# Fin"}
+    ok(sb.tool(TOOL, note))
+    before = (root / "AGENTS.md").read_text(encoding="utf-8")
+    ok(sb.tool(TOOL, note))
+    after = (root / "AGENTS.md").read_text(encoding="utf-8")
+    expect(len(after.splitlines()) == len(before.splitlines()), "saving again replaces the note", after)
+    state = sb.agent.read_state(root)
+    expect((state["step"], state["next"], state["pending"]) == ("1a", "Rédiger", "- Quand ?"), "every field", state)
+    has(state["summary"], "Besoin", "autre chose", "Fin")
+
+
+@check
+def project_paths(sb: Sandbox) -> None:
+    """A document read by its path in the project; a folder named like a Windows variable; a phase line that is gone."""
+    project = sb.new_project("Budget %TEMP% 2027")
+    base, root = {"project": project["folder"]}, Path(project["folder"])
+    ok(sb.tool(TOOL, {**base, "action": "write_fiche", "fiche": sb.sample("fiche"), "short_title": "Labo"}))
+    path = next((root / sb.agent.PHASE_FOLDERS[0]).glob("FI_*.docx")).relative_to(root).as_posix()
+    has(sb.tool(TOOL, {**base, "action": "read_fiche", "path": path}), "Texte actuel du document")
+    agents_md = root / "AGENTS.md"
+    lines = agents_md.read_text(encoding="utf-8").splitlines()
+    agents_md.write_text("\n".join(l for l in lines if not l.startswith(("Phase courante", "Tableau kanban"))), encoding="utf-8")
+    ok(sb.tool(TOOL, {**base, "action": "start_phase", "phase": 2}))
+    expect(get(sb, f"/workspace/{project['id']}/phases")["current"] == 2, "the project is in phase 2",
+           agents_md.read_text(encoding="utf-8"))
+    agents_md.write_text("\ufeff# Autre titre\n" + agents_md.read_text(encoding="utf-8").split("\n", 1)[1], encoding="utf-8")
+    expect(sb.agent._project_name(root) == "Autre titre", "the title is read after a BOM", sb.agent._project_name(root))
+    reply = post(sb, f"/workspace/{project['id']}/delete", {"confirm": "Autre titre"})
+    expect(reply["ok"] and not root.exists(), "the project is deleted", reply)
+
+
+@check
+def setup_tool_schema(sb: Sandbox) -> None:
+    """Every action the setup tool asks the agent to call is in the schema the model receives."""
+    fields = sb.context.tools["uqac_setup"]["schema"]["parameters"]["properties"]
+    expect("backup_folder" in fields["action"]["enum"] and "name" in fields, "backup_folder and its name", fields)
 
 
 # --- The dashboard routes ---------------------------------------------------------------------------------

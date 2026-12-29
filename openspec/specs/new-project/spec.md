@@ -48,7 +48,11 @@ Each phase's `userreference/` folder SHALL hold the questions asked to the user 
 - **THEN** its `1-fiche-initiative/userreference/` holds `<yyyymmdd>_FI_Questions-Reponses_1-Projet.md` with the name and folder questions and the user's answers
 
 ### Requirement: Nothing is created on a bad request
-The tool SHALL create nothing, and say why, when the name is empty, the folder is not a full path, the folder does not exist, or `<parent>/<name>` already exists.
+The tool SHALL create nothing, and say why, when the name is empty, the folder is not a full path, the folder does not exist, `<parent>/<name>` already exists, or the name gives kanban boards that already exist or belong to another UQAC project (a board name keeps the first 40 characters of the project name, without accents or capitals).
+
+#### Scenario: Look-alike names
+- **WHEN** a project has the same first 40 characters as an existing one, in any folder
+- **THEN** the tool answers « Nothing created », names the project or the board, and asks for another name
 
 #### Scenario: Folder already exists
 - **WHEN** `<parent>/<name>` already exists
@@ -80,7 +84,7 @@ At the start of each LGGRI phase, the plugin SHALL create a Hermes kanban board 
 - **THEN** the board `evaluation-vmware-1-fiche-initiative` exists with one card per phase-1 step, the first card `initialisation` the current step (the agent finishes it once the reference documents are in), and `AGENTS.md` names it
 
 ### Requirement: Moving to the next phase
-`uqac_project` `start_phase` (`project`, `phase`) SHALL set « Phase courante » and « Tableau kanban » in `AGENTS.md` and create that phase's board; the agent SHALL call it when the user approves the previous phase. `card_done` (`project`, `phase`, `card`, `summary`) SHALL move a card to Done (capability `phase-kanban`).
+`uqac_project` `start_phase` (`project`, `phase`) SHALL set « Phase courante » and « Tableau kanban » in `AGENTS.md` (adding the lines when they are missing) and create that phase's board; the agent SHALL call it when the user approves the previous phase. `card_done` (`project`, `phase`, `card`, `summary`) SHALL move a card to Done (capability `phase-kanban`).
 
 #### Scenario: Fiche d'initiative approved
 - **WHEN** the user approves the fiche d'initiative
