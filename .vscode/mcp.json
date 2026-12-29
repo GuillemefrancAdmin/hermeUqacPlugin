@@ -1,0 +1,9 @@
+{
+  "servers": {
+    "uqac-plugin-test": {
+      "type": "stdio",
+      "command": "python",
+      "args": ["${workspaceFolder}/testing/launch.py", "mcp"]
+    }
+  }
+}

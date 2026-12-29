@@ -1,0 +1,416 @@
+"""The automatic checks: ``python testing/launch.py check [name…]``. Each runs in a new empty sandbox.
+
+To add one, write a function decorated with ``@check`` that takes the sandbox and uses ``expect``. Its name is what
+``check <name>`` runs, its docstring what the report says it proves.
+"""
+from __future__ import annotations
+
+import re
+import time
+import traceback
+from pathlib import Path
+from typing import Any, Callable
+
+import guard
+from sandbox import API_PREFIX, REPO, Sandbox
+
+CHECKS: dict[str, Callable[[Sandbox], None]] = {}
+TOOL = "uqac_project"
+
+
+def check(function: Callable[[Sandbox], None]) -> Callable[[Sandbox], None]:
+    CHECKS[function.__name__] = function
+    return function
+
+
+def expect(condition: Any, message: str, seen: Any = "") -> None:
+    if not condition:
+        raise AssertionError(f"{message}\n--- got ---\n{str(seen)[:3000]}" if seen != "" else message)
+
+
+def has(text: str, *wanted: str) -> str:
+    for part in wanted:
+        expect(part in text, f"missing « {part} »", text)
+    return text
+
+
+def ok(answer: str) -> str:
+    """A tool answer in which nothing failed: the tools mark each failed line with ✗."""
+    expect(not any(line.lstrip().startswith("✗") for line in answer.splitlines()), "the answer has a ✗ line", answer)
+    expect("✓" in answer, "the answer has no ✓ line", answer)
+    return answer
+
+
+def get(sb: Sandbox, path: str, /, **query: Any) -> dict[str, Any]:
+    reply = sb.api("GET", path, query=query or None)
+    expect(reply["status"] == 200, f"GET {path} answered {reply['status']}", reply["body"])
+    return reply["body"]
+
+
+def post(sb: Sandbox, path: str, body: dict[str, Any], status: int = 200, code: str = "") -> dict[str, Any]:
+    reply = sb.api("POST", path, body=body)
+    expect(reply["status"] == status, f"POST {path} answered {reply['status']}, not {status}", reply["body"])
+    if code:
+        expect(reply["body"]["error"]["code"] == code, f"the error code is not {code}", reply["body"])
+    return reply["body"]
+
+
+def cards(sb: Sandbox, project: dict[str, Any], phase: int) -> list[dict[str, Any]]:
+    return get(sb, f"/workspace/{project['id']}/phases")["phases"][phase - 1]["cards"]
+
+
+def finish_step(sb: Sandbox, folder: str, card: str) -> str:
+    """A step done as the agent does it: its summaries, then the user's two answers."""
+    ok(sb.tool(TOOL, {"action": "step_summary", "project": folder, "card": card, "summary": "Fait.", "audio": "C'est fait."}))
+    return ok(sb.tool(TOOL, {"action": "card_done", "project": folder, "card": card, "summary": "Fait.",
+                             "review": sb.agent.REVIEW_OK, "gate": sb.agent.GATE_ACCEPT}))
+
+
+# --- The plugin as Hermes loads it ------------------------------------------------------------------------
+
+@check
+def registration(sb: Sandbox) -> None:
+    """The plugin registers /uqac and its two tools, every declared action is handled, one version everywhere."""
+    expect(set(sb.context.commands) == {"uqac"}, "commands", sb.context.commands)
+    expect(set(sb.context.tools) == {"uqac_setup", TOOL}, "tools", list(sb.context.tools))
+    for action in sb.context.tools[TOOL]["schema"]["parameters"]["properties"]["action"]["enum"]:
+        answer = sb.tool(TOOL, {"action": action, "project": "nowhere"})
+        expect(isinstance(answer, str) and not answer.startswith("Unknown action"), f"action {action}", answer)
+    has(sb.tool(TOOL, {"action": "nonsense"}), "Unknown action")
+    versions = {name: re.search(r'(?m)^\s*"?version"?\s*:\s*"?([\d.]+)', (REPO / name).read_text(encoding="utf-8")).group(1)
+                for name in ("plugin.yaml", "dashboard/manifest.json", "agents/uqac/distribution.yaml")}
+    expect(len(set(versions.values())) == 1, "the plugin and its agent must have one version", versions)
+
+
+@check
+def isolation(sb: Sandbox) -> None:
+    """Writing outside the sandbox, starting a program and reaching the network are refused."""
+    import socket
+    import sqlite3
+    import subprocess
+    import sys
+    outside = REPO / "must-not-exist.tmp"
+    attempts = {"write": lambda: outside.write_text("x"), "folder": lambda: outside.mkdir(),
+                "database": lambda: sqlite3.connect(outside),
+                "program": lambda: subprocess.run([sys.executable, "--version"]),
+                "network": lambda: socket.create_connection(("example.com", 80), timeout=2)}
+    for name, attempt in attempts.items():
+        try:
+            attempt()
+        except PermissionError:
+            continue
+        raise AssertionError(f"{name} was not refused")
+    expect(not outside.exists(), "a file was written in the repository")
+
+
+@check
+def commands(sb: Sandbox) -> None:
+    """/uqac: help, chats refused, and the agent replies that newProject, resume and init start."""
+    has(sb.command("/uqac help")["answer"], "/uqac init", "/uqac newProject", "/uqac resume")
+    refused = sb.command("/uqac init", platform="telegram")
+    expect(not refused["agent_prompts"] and "seulement" in refused["answer"], "a messaging chat must be refused", refused)
+    for word in ("newProject", "nouveau"):
+        started = sb.command(f"/uqac {word}")
+        expect(len(started["agent_prompts"]) == 1, f"/uqac {word} starts one agent reply", started)
+    elsewhere = sb.command("/uqac newProject", agent="default")
+    expect(not elsewhere["agent_prompts"], "newProject works only with the uqac agent", elsewhere)
+    project = sb.new_project()
+    has(sb.command(f"/uqac resume {project['folder']}")["agent_prompts"][0], '"action": "resume"', "Projet test")
+    has(sb.command("/uqac resume C:\\nowhere")["answer"], "n'est pas un dossier de projet UQAC")
+    has(sb.command("/uqac status")["answer"], "uqac-project-management", "memory-wiki")
+
+
+@check
+def setup(sb: Sandbox) -> None:
+    """/uqac init on a Hermes without the agent: the missing items are listed, others and failures are reported."""
+    sb.reset(agent_installed=False)
+    started = sb.command("/uqac init")
+    expect(started["agent_prompts"] and "uqac_setup" in started["agent_prompts"][0], "init starts the setup", started)
+    listing = has(sb.tool("uqac_setup", {"action": "list"}), "item « uqac »", "memory-wiki", "sourcebook", "clarify")
+    form = listing.split("Instructions:")[0]
+    expect(form.count("- item «") <= sb.agent.CLARIFY_MAX or "Form 2" in form, "at most 5 questions per form", listing)
+    has(sb.tool("uqac_setup", {"action": "install", "items": ["some-other-plugin"]}), "Refused", "Nothing was installed")
+    has(sb.tool("uqac_setup", {"action": "install", "items": []}), "Nothing to install")
+    has(sb.command("/uqac newProject")["answer"], "agent uqac")
+    page = get(sb, "/setup")
+    expect(any(a["name"] == "uqac" and a.get("missing") for a in page["agents"]), "the page shows the agent missing", page)
+
+
+# --- A project from its creation to its deletion -------------------------------------------------------------
+
+@check
+def new_project(sb: Sandbox) -> None:
+    """create: folders, AGENTS.md, the phase 1 board, the projects list; bad names and folders create nothing."""
+    project = sb.new_project("Labo : été")
+    ok(project["report"])
+    root = Path(project["folder"])
+    has((root / "AGENTS.md").read_text(encoding="utf-8"), "# Labo : été", "Type : UQAC", "Phase courante : 1")
+    for folder in sb.agent.PHASE_FOLDERS:
+        expect((root / folder / "userreference").is_dir() and (root / folder / "userfileinput").is_dir(), folder)
+    board = cards(sb, project, 1)
+    expect([c["key"] for c in board] == [c["key"] for c in sb.agent._phase_cards(1)], "the board follows phases.yaml", board)
+    expect(board[0]["current"] and board[1]["status"] == "todo", "the first step is the current one", board)
+    has(sb.tool(TOOL, {"action": "list_projects"}), "Labo : été")
+    for name, parent in (("Labo : été", str(sb.work)), ("", str(sb.work)), ("X", ""), ("X", "relative"),
+                         ("X", str(sb.work / "missing"))):
+        has(sb.tool(TOOL, {"action": "create", "name": name, "parent": parent}), "Nothing created")
+    has(sb.tool(TOOL, {"action": "resume", "project": str(sb.work)}), "✗")
+
+
+@check
+def step_gate(sb: Sandbox) -> None:
+    """A step ends only with its summaries and the user's two answers; then the next one becomes current."""
+    project = sb.new_project()
+    folder, agent = project["folder"], sb.agent
+    done = {"action": "card_done", "project": folder, "card": "initialisation", "summary": "Fait."}
+    has(sb.tool(TOOL, {**done, "gate": agent.GATE_ACCEPT, "review": agent.REVIEW_OK}), "✗", "step_summary")
+    ok(sb.tool(TOOL, {"action": "step_summary", "project": folder, "card": "initialisation", "summary": "Fait.",
+                      "audio": "C'est fait."}))
+    has(sb.tool(TOOL, {**done, "gate": agent.GATE_ACCEPT}), "✗ Étape non terminée")
+    has(sb.tool(TOOL, {**done, "review": agent.REVIEW_OK, "gate": agent.GATE_PAUSE}), "✗ Étape non terminée")
+    expect(cards(sb, project, 1)[0]["status"] != "done", "the step must still be open")
+    ok(sb.tool(TOOL, {"action": "card_gate", "project": folder, "card": "initialisation", "gate": agent.GATE_BACK,
+                      "summary": "Ajouter un document"}))
+    finish_step(sb, folder, "initialisation")
+    board = cards(sb, project, 1)
+    expect(board[0]["status"] == "done" and board[1]["current"], "the next step is current", board)
+    log = next((Path(folder) / "1-fiche-initiative" / "userreference").glob("*Passages-etapes.md"))
+    has(log.read_text(encoding="utf-8"), agent.GATE_BACK, agent.GATE_ACCEPT)
+    audio = get(sb, f"/workspace/{project['id']}/audio", phase=1, number=1, card="initialisation")
+    expect(audio["mime"] == "audio/mpeg" and audio["size"] > 0, "the recording plays", audio)
+
+
+@check
+def board_steps(sb: Sandbox) -> None:
+    """card_wait, card_start, card_note, card_add, card_reopen move the steps as the process says."""
+    project = sb.new_project()
+    base = {"project": project["folder"]}
+    ok(sb.tool(TOOL, {**base, "action": "card_wait", "card": "initialisation", "summary": "Pause"}))
+    expect(cards(sb, project, 1)[0]["status"] == "blocked", "the step waits for the user")
+    home = get(sb, "/projects")["projects"][0]
+    expect(home["waiting"] is True, "the home card shows the wait", home)
+    ok(sb.tool(TOOL, {**base, "action": "card_start", "card": "initialisation"}))
+    ok(sb.tool(TOOL, {**base, "action": "card_note", "card": "initialisation", "summary": "Une note"}))
+    ok(sb.tool(TOOL, {**base, "action": "card_add", "card": "revision", "title": "Révision"}))
+    finish_step(sb, project["folder"], "initialisation")
+    # finishing a card makes Hermes load its plugins: the plugin's own modules must still be found
+    ok(sb.tool(TOOL, {**base, "action": "write_fiche", "fiche": sb.sample("fiche")}))
+    ok(sb.tool(TOOL, {**base, "action": "card_reopen", "card": "initialisation", "summary": "À refaire"}))
+    board = cards(sb, project, 1)
+    expect(board[0]["current"] and board[1]["status"] == "todo" and board[-1]["key"] == "revision", "after reopen", board)
+    has(sb.tool(TOOL, {**base, "action": "card_note", "card": "inconnue", "summary": "x"}), "✗")
+
+
+@check
+def user_files(sb: Sandbox) -> None:
+    """Documents: the dialog chosen or closed, copies that never overwrite, the list the agent reviews."""
+    project = sb.new_project()
+    base = {"project": project["folder"]}
+    first, second = sb.write("a/note.txt", "un"), sb.write("b/note.txt", "deux")
+    sb.answer_dialog(first)
+    ok(sb.tool(TOOL, {**base, "action": "pick_file"}))
+    sb.answer_dialog("")
+    has(sb.tool(TOOL, {**base, "action": "pick_file"}), "✗", "without choosing")
+    ok(sb.tool(TOOL, {**base, "action": "save_file", "path": second}))
+    has(sb.tool(TOOL, {**base, "action": "save_file", "path": second}), "✓")
+    ok(sb.tool(TOOL, {**base, "action": "save_file", "path": str(sb.work / "b")}))
+    has(sb.tool(TOOL, {**base, "action": "save_file", "path": str(sb.work)}), "✗", "contains the project")
+    has(sb.tool(TOOL, {**base, "action": "list_references"}), "note.txt", "note (2).txt")
+    inputs = Path(project["folder"]) / "1-fiche-initiative" / "userfileinput"
+    expect((inputs / "note.txt").read_text(encoding="utf-8") == "un", "the first file is not overwritten")
+
+
+@check
+def pause_and_resume(sb: Sandbox) -> None:
+    """save_state, then resume in a new chat: the note, the pending questions and the board come back."""
+    project = sb.new_project()
+    base = {"project": project["folder"]}
+    ok(sb.tool(TOOL, {**base, "action": "save_state", "step": "1a", "summary": "Nom choisi", "pause": True,
+                      "pending": ["Quel laboratoire ?"], "next": "Demander les documents"}))
+    has(sb.tool(TOOL, {**base, "action": "resume"}), "Nom choisi", "Quel laboratoire ?", "Demander les documents",
+        "initialisation")
+    phase = get(sb, f"/workspace/{project['id']}/phases")["phases"][0]
+    expect(phase["resume"] and phase["cards"][0]["status"] == "blocked", "the page shows the pause", phase)
+
+
+@check
+def word_documents(sb: Sandbox) -> None:
+    """The fiche, dossier d'opportunité and dossier d'affaires: versions, totals, guide checks, reading back."""
+    project = sb.new_project()
+    base, root = {"project": project["folder"]}, Path(project["folder"])
+    kinds = (("fiche", "FI", 0, "read_fiche", "Moins de pertes"), ("dossier", "DO", 1, "read_dossier", "120,0"),
+             ("affaires", "DA", 2, "read_affaires", "590,0"))
+    for kind, code, folder, read, expected in kinds:
+        for version in (1, 2):
+            answer = ok(sb.tool(TOOL, {**base, "action": f"write_{kind}", kind: sb.sample(kind), "short_title": "Labo"}))
+            expect("⚠" not in answer, f"the {kind} sample follows the guide", answer)
+            found = list((root / sb.agent.PHASE_FOLDERS[folder]).glob(f"{code}_*_Labo_V{version}.docx"))
+            expect(len(found) == 1, f"{code} V{version} written once", answer)
+        text = has(sb.tool(TOOL, {**base, "action": read}), sb.sample(kind)["titre"], expected)
+        if kind != "fiche":  # computed by the plugin from the parts of the sample
+            expect(any("Grand total" in line and expected in line for line in text.splitlines()), "the grand total", text)
+        expect("{{" not in text, "a placeholder of the template is left", text)
+    bad = {**sb.sample("affaires"), "montage": {"annees": ["A"], "sources": [{"nom": "X", "investissements": [0], "depenses": [1]}]}, "zzz": 1}
+    has(sb.tool(TOOL, {**base, "action": "write_affaires", "affaires": bad}), "⚠", "5.4", "zzz")
+    has(sb.tool(TOOL, {**base, "action": "write_fiche", "fiche": {}}), "✗")
+    ok(sb.tool(TOOL, {**base, "action": "open_file", "path": found[0].relative_to(root).as_posix()}))
+    expect(any(c["kind"] == "open" for c in guard.calls), "open_file opens the document", guard.calls)
+    has(sb.tool(TOOL, {**base, "action": "open_file", "path": str(REPO / "README.md")}), "✗")
+
+
+@check
+def phases(sb: Sandbox) -> None:
+    """start_phase makes each phase's board; restart_phase archives the work and keeps the user's documents."""
+    project = sb.new_project()
+    base, root = {"project": project["folder"]}, Path(project["folder"])
+    for phase in (2, 3):
+        ok(sb.tool(TOOL, {**base, "action": "start_phase", "phase": phase}))
+        expect(cards(sb, project, phase)[0]["current"], f"phase {phase} starts at its first step")
+    ok(sb.tool(TOOL, {**base, "action": "write_dossier", "dossier": sb.sample("dossier")}))
+    ok(sb.tool(TOOL, {**base, "action": "save_file", "phase": 2, "path": sb.write("prix.txt", "100")}))
+    has(sb.tool(TOOL, {**base, "action": "restart_phase", "phase": 5}), "✗")
+    ok(sb.tool(TOOL, {**base, "action": "restart_phase", "phase": 2}))
+    folder = root / sb.agent.PHASE_FOLDERS[1]
+    expect(not list(folder.glob("DO_*")) and list(folder.glob("_archive/*/DO_*")), "the dossier is archived")
+    expect((folder / "userfileinput" / "prix.txt").is_file(), "the user's document stays")
+    page = get(sb, f"/workspace/{project['id']}/phases")
+    expect(page["current"] == 2 and page["phases"][2]["status"] == "upcoming", "the project is back at phase 2", page)
+    has(sb.tool(TOOL, {**base, "action": "start_phase", "phase": 9}), "✗")
+
+
+@check
+def sourcebook(sb: Sandbox) -> None:
+    """The project, solution and phase notebooks are made once and filled; without SourceBook the work goes on."""
+    project = sb.new_project()
+    base, root = {"project": project["folder"]}, Path(project["folder"])
+    ok(sb.tool(TOOL, {**base, "action": "write_fiche", "fiche": sb.sample("fiche")}))
+    has(sb.tool(TOOL, {**base, "action": "create_sourcebook"}), "✓ SourceBook notebook created", "objective")
+    has(sb.tool(TOOL, {**base, "action": "create_sourcebook"}), "✓ SourceBook notebook kept")
+    ok(sb.tool(TOOL, {**base, "action": "create_sourcebook", "solution": "Logiciel du marché"}))
+    ok(sb.tool(TOOL, {**base, "action": "web_refs", "refs": [{"url": "https://example.com/a", "title": "Exemple"}]}))
+    ok(sb.tool(TOOL, {**base, "action": "phase_sourcebook"}))
+    has((root / "AGENTS.md").read_text(encoding="utf-8"), "Notebook SourceBook :", "Notebook SourceBook solution",
+        "Notebook SourceBook phase 1")
+    sb.reset(sourcebook=False)
+    project = sb.new_project()
+    has(sb.tool(TOOL, {"action": "create_sourcebook", "project": project["folder"]}), "✗", "not loaded")
+    finish_step(sb, project["folder"], "initialisation")
+
+
+# --- The dashboard routes ---------------------------------------------------------------------------------
+
+@check
+def cadrage_routes(sb: Sandbox) -> None:
+    """The question rounds and answers: saved, read back, replaced; each bad input has its error code."""
+    project = sb.new_project()
+    base = f"/workspace/{project['id']}/cadrage"
+    question = {"text": "Pour quand ?", "recommended": "A",
+                "choices": [{"letter": "A", "label": "Automne"}, {"letter": "B", "label": "Hiver"}]}
+    post(sb, base + "/round", {"questions": [question] * 6}, 400, "too_many")
+    post(sb, base + "/round", {"questions": [{**question, "recommended": "D"}]}, 400, "bad_rec")
+    post(sb, base + "/round", {"questions": [{**question, "choices": question["choices"][:1]}]}, 400, "bad_choice")
+    path = post(sb, base + "/round", {"questions": [question]})["file"]
+    answer = {"path": path, "qid": "Q1"}
+    post(sb, base + "/answer", {**answer, "letter": "C"}, 400, "bad_choice")
+    post(sb, base + "/answer", answer, 400, "empty")
+    post(sb, base + "/answer", {**answer, "qid": "Q9", "letter": "A"}, 400, "bad_question")
+    post(sb, base + "/answer", {**answer, "path": "../AGENTS.md", "letter": "A"}, 400, "bad_path")
+    post(sb, base + "/answer", {**answer, "other": "x" * 2001}, 400, "too_long")
+    post(sb, base + "/answer", {**answer, "letter": "A"})
+    post(sb, base + "/answer", {**answer, "letter": "B", "other": "ou plus tard"})
+    state = get(sb, base)["files"][0]
+    expect(state["answers"]["Q1"]["answer"] == "B. Hiver ; Autre : ou plus tard", "the last answer counts", state)
+    expect(state["clarity"]["answered"] == 1, "the clarity report", state)
+    expect(sb.api("GET", "/workspace/unknown/cadrage")["status"] == 404, "an unknown project")
+
+
+@check
+def page_routes(sb: Sandbox) -> None:
+    """What the UQAC Projets page calls: cards, comments, documents, opening files; nothing outside the project."""
+    project = sb.new_project()
+    base = f"/workspace/{project['id']}"
+    card = cards(sb, project, 1)[0]
+    post(sb, base + "/card", {"phase": 1, "task": card["id"]}, 400, "empty")
+    post(sb, base + "/card", {"phase": 9, "task": card["id"], "title": "x"}, 400, "bad_phase")
+    post(sb, base + "/card/comment", {"phase": 1, "task": card["id"], "body": "Bonjour"})
+    post(sb, base + "/card", {"phase": 1, "task": card["id"], "title": "Nouveau titre"})
+    detail = get(sb, base + "/card", phase=1, task=card["id"])
+    has(str(detail), "Bonjour", "Nouveau titre")
+    post(sb, base + "/card", {"phase": 1, "task": card["id"], "status": "done"})
+    expect(cards(sb, project, 1)[1]["current"], "a step finished in the page makes the next one current")
+    expect("Projet test" in get(sb, base + "/document", path="AGENTS.md")["text"], "a document is shown")
+    expect(sb.api("GET", base + "/document", query={"path": "../../secret.md"})["status"] == 404, "outside is refused")
+    post(sb, base + "/open", {"what": "folder"})
+    expect(guard.calls[-1]["kind"] == "open", "the folder is opened", guard.calls)
+    post(sb, base + "/open", {"what": "file", "path": "../.."}, 404, "not_found")
+    post(sb, base + "/open", {"what": "fiche"}, 404, "not_found")
+    expect(sb.api("GET", base + "/audio", query={"phase": 1, "number": 1, "card": "../x"})["status"] == 404, "bad key")
+
+
+@check
+def delete_project(sb: Sandbox) -> None:
+    """« Supprimer » needs the exact name, then removes the folder, boards and entry of that project only."""
+    other, project = sb.new_project("Autre"), sb.new_project("À supprimer")
+    base = f"/workspace/{project['id']}"
+    plan = get(sb, base + "/delete-plan")
+    has(str(plan), "a-supprimer")
+    post(sb, base + "/delete", {"confirm": "autre chose"}, 400, "not_confirmed")
+    expect(Path(project["folder"]).is_dir(), "nothing is deleted without the name")
+    report = post(sb, base + "/delete", {"confirm": "À supprimer"})
+    expect(report["ok"] and not Path(project["folder"]).exists(), "the folder is deleted", report)
+    left = [p["name"] for p in get(sb, "/projects")["projects"]]
+    expect(left == ["Autre"] and Path(other["folder"]).is_dir(), "the other project stays", left)
+
+
+# --- The harness itself ------------------------------------------------------------------------------------
+
+@check
+def ai_interfaces(sb: Sandbox) -> None:
+    """The MCP server and the HTTP API of the harness answer, and the HTTP API refuses other sites."""
+    import anyio
+    from starlette.testclient import TestClient
+    import http_api
+    import mcp_api
+
+    async def talk() -> tuple[set[str], str, str]:
+        from mcp import Client
+        async with Client(mcp_api.build(sb)) as client:
+            listed = {t.name for t in (await client.list_tools()).tools}
+            reply = await client.call_tool("call_plugin_tool", {"name": TOOL, "arguments": {"action": "list_projects"}})
+            wrong = await client.call_tool("read_file", {"path": str(REPO / "README.md")})
+            return listed, str(reply.content), str(wrong.content)
+
+    names, reply, error = anyio.run(talk)
+    has(error, "PermissionError", "outside the sandbox")
+    expect({"guide", "reset", "call_plugin_tool", "uqac_command", "dashboard_api", "run_checks"} <= names, "tools", names)
+    direct = sb.tool(TOOL, {"action": "list_projects"})
+    expect(direct.splitlines()[0][:40] in reply, "the MCP answer is the tool's", reply)
+
+    client = TestClient(http_api.build(sb), base_url="http://127.0.0.1:8765")
+    expect(client.get("/test/info").json()["work_folder"] == str(sb.work), "info")
+    made = client.post("/test/project", json={"name": "Par HTTP"}).json()
+    listed = client.get(API_PREFIX + "/projects").json()["projects"]
+    expect([p["id"] for p in listed] == [made["id"]], "the plugin's own routes are served", listed)
+    expect(client.post("/test/tool/none", json={}).status_code == 400, "an unknown tool is a 400")
+    expect(client.get("/test/info", headers={"Host": "evil.example"}).status_code == 400, "another host is refused")
+    expect(client.post("/test/reset", json={}, headers={"Origin": "https://evil.example"}).status_code == 403,
+           "another site is refused")
+
+
+# --- Running -------------------------------------------------------------------------------------------------
+
+def run(sandbox: Sandbox, names: list[str]) -> list[dict[str, Any]]:
+    results = []
+    for name in names:
+        start = time.perf_counter()
+        result: dict[str, Any] = {"check": name, "proves": (CHECKS[name].__doc__ or "").strip(), "ok": True}
+        try:
+            sandbox.reset()
+            CHECKS[name](sandbox)
+        except Exception as exc:  # noqa: BLE001 — every failure is reported
+            where = [f for f in traceback.extract_tb(exc.__traceback__)][-6:]
+            result.update(ok=False, error=f"{type(exc).__name__}: {exc}",
+                          where=[f"{Path(f.filename).name}:{f.lineno} {f.line}" for f in where])
+        result["seconds"] = round(time.perf_counter() - start, 2)
+        results.append(result)
+    return results

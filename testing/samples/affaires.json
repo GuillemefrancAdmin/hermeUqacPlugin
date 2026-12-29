@@ -1,0 +1,53 @@
+{
+  "titre": "Gestion des échantillons de laboratoire",
+  "contexte": "Les laboratoires suivent leurs échantillons dans des chiffriers.",
+  "problematique": ["Des échantillons se perdent"],
+  "besoins": ["Un registre unique des échantillons"],
+  "portee_inclus": ["Registre des échantillons"],
+  "benefices": ["Moins de pertes"],
+  "criteres": {"loi": "Non", "benefices": "Oui — moins de pertes", "desuetude": "Non"},
+  "historique": [{"version": "", "description": "Rédaction", "date": "15/09/2027", "contributeur": "agent uqac"}],
+  "debut_execution": "Octobre 2027",
+  "duree_planification_mois": 6,
+  "duree_execution_mois": 12,
+  "jalons": [
+    {"description": "Contrat signé", "debut": "2027-10-01", "fin": "2027-12-15"},
+    {"description": "Système configuré", "debut": "2028-01-05", "fin": "2028-04-30"},
+    {"description": "Laboratoire pilote en service", "debut": "2028-05-01", "fin": "2028-06-30"},
+    {"description": "Tous les laboratoires en service", "debut": "2028-07-01", "fin": "2028-09-30"}
+  ],
+  "solutions": [
+    {"nom": "Statu quo", "adequation": "Faible", "recurrence_k": 10, "avantages": "Aucun coût", "inconvenients": "Pertes"},
+    {"nom": "Logiciel du marché", "adequation": "Bonne", "cout_k": 590, "recurrence_k": 40, "duree_mois": 12,
+     "externes_pct": 25, "avantages": "Éprouvé", "inconvenients": "Licence annuelle", "recommandee": true}
+  ],
+  "solution_recommandee": "Logiciel du marché",
+  "risques": [
+    {"titre": "Adoption lente", "probabilite": 3, "impact": 4, "mesures": "Formation",
+     "probabilite_residuelle": 1, "impact_residuel": 3}
+  ],
+  "efforts": {
+    "planification": {"mise_en_oeuvre": {"internes": 60, "externes": 20}, "gestion_projet": {"internes": 20, "externes": 0},
+                      "gestion_risques": {"internes": 5, "externes": 0}},
+    "execution": {"mise_en_oeuvre": {"internes": 200, "externes": 80}, "gestion_projet": {"internes": 50, "externes": 0},
+                  "gestion_risques": {"internes": 15, "externes": 0}, "gestion_changement": {"internes": 30, "externes": 0}}
+  },
+  "couts": {
+    "planification": {"mise_en_oeuvre": {"remuneration": 80, "ressources_externes": 0, "impartition": 0, "acquisition": 0}, "gestion_projet": {"remuneration": 30, "ressources_externes": 0, "impartition": 0, "acquisition": 0},
+                      "gestion_risques": {"remuneration": 10, "ressources_externes": 0, "impartition": 0, "acquisition": 0}},
+    "execution": {"mise_en_oeuvre": {"remuneration": 150, "ressources_externes": 80, "impartition": 0, "acquisition": 70},
+                  "gestion_projet": {"remuneration": 50, "ressources_externes": 0, "impartition": 0, "acquisition": 0}, "gestion_risques": {"remuneration": 20, "ressources_externes": 0, "impartition": 0, "acquisition": 0},
+                  "gestion_changement": {"remuneration": 30, "ressources_externes": 0, "impartition": 0, "acquisition": 0}, "aleas": {"remuneration": 50, "ressources_externes": 0, "impartition": 0, "acquisition": 0},
+                  "imprevus": {"remuneration": 20, "ressources_externes": 0, "impartition": 0, "acquisition": 0}}
+  },
+  "repartition": {
+    "annees": ["2027-2028", "2028-2029"],
+    "planification": [{"nom": "UQAC", "investissements": [100, 0], "depenses": [20, 0]}],
+    "execution": [{"nom": "UQAC", "investissements": [200, 200], "depenses": [30, 40]}]
+  },
+  "incidence": {"annees": ["2028-2029"], "amortissement_nouvelle": [100], "recurrence_nouvelle": [40]},
+  "montage": {
+    "annees": ["2027-2028", "2028-2029"],
+    "sources": [{"nom": "UQAC", "groupe": "gouvernement", "investissements": [300, 200], "depenses": [50, 40]}]
+  }
+}

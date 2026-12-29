@@ -64,6 +64,10 @@ Every UQAC command is under `/uqac`. Each runs only when you type it. Everything
 - `desktop_panes/restart.cjs` — the helper `/uqac init restart` starts: closes Hermes Desktop, turns on the plugins' panes, opens the app again. `desktop_panes/clear-panes.cjs` forgets those choices (used by the reset script). Both run with the app's own executable as Node and use the bundled `desktop_panes/node_modules/classic-level` (Windows x64 build only).
 - `scripts/reset-hermes.ps1` — for testing: resets the local Hermes Desktop to a fresh state, keeping only the model setup (`model:` and `providers:` in `config.yaml` and the `.env` keys they name). Chats and the app storage are backed up first. Run `powershell -ExecutionPolicy Bypass -File scripts\reset-hermes.ps1`.
 
+## Testing
+
+`python testing/launch.py check` tests the plugin in about 10 seconds, in a throwaway Hermes that cannot touch the real one. The same harness is an MCP server (`.mcp.json`, for Claude Code and other AI agents) and a local HTTP API (`python testing/launch.py serve`). See [docs/TESTING.md](docs/TESTING.md); [AGENTS.md](AGENTS.md) is the short guide for AI agents working on this repository.
+
 ## Versions
 
 The plugin and the agents it ships share one version number: `version` in `plugin.yaml`, `dashboard/manifest.json` and each `agents/<folder>/distribution.yaml`. Raise all of them together, at each change. Once pushed, Hermes updates the plugin on its own (plugin auto-update, daily) or with `/uqac update`, and the agents follow it on their own: nobody has to type `/uqac init`.

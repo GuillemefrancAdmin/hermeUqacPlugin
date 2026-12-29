@@ -1,0 +1,40 @@
+{
+  "titre": "Gestion des échantillons de laboratoire",
+  "contexte": "Les laboratoires suivent leurs échantillons dans des chiffriers.",
+  "problematique": "Des échantillons se perdent.",
+  "besoins": "Un registre unique des échantillons.",
+  "situation_souhaitee": "Un seul système pour tous les laboratoires.",
+  "portee_inclus": ["Registre des échantillons", "Étiquettes à code-barres"],
+  "portee_exclus": ["Gestion financière"],
+  "benefices": ["Moins de pertes"],
+  "criteres": {"loi": "Non", "benefices": "Oui — moins de pertes", "desuetude": "Non"},
+  "historique": [{"version": "", "description": "Rédaction", "date": "15/01/2027", "contributeur": "agent uqac"}],
+  "scenarios": [
+    {"nom": "Statu quo", "description": "Garder les chiffriers", "retenu": "Oui (référence)"},
+    {"nom": "Logiciel du marché", "description": "Acquérir un logiciel de laboratoire", "retenu": "Oui"}
+  ],
+  "debut_planification": "Mars 2027",
+  "duree_planification_mois": 6,
+  "duree_execution_mois": [12, 18],
+  "budget_execution_k": [400, 500],
+  "jalons": [
+    {"description": "Besoins validés", "debut": "2027-03-01", "fin": "2027-05-31"},
+    {"description": "Dossier d'affaires approuvé", "debut": "2027-06-01", "fin": "2027-08-31"}
+  ],
+  "efforts": {
+    "mise_en_oeuvre": {"internes": 60, "externes": 20},
+    "gestion_projet": {"internes": 20, "externes": 0},
+    "gestion_risques": {"internes": 5, "externes": 0}
+  },
+  "budget": {
+    "mise_en_oeuvre": {"remuneration": 60, "ressources_externes": 20, "impartition": 0, "acquisition": 0},
+    "gestion_projet": {"remuneration": 20, "ressources_externes": 0, "impartition": 0, "acquisition": 0},
+    "gestion_risques": {"remuneration": 5, "ressources_externes": 0, "impartition": 0, "acquisition": 0},
+    "aleas": {"remuneration": 10, "ressources_externes": 0, "impartition": 0, "acquisition": 0},
+    "imprevus": {"remuneration": 5, "ressources_externes": 0, "impartition": 0, "acquisition": 0}
+  },
+  "repartition": {
+    "annees": ["2026-2027", "2027-2028"],
+    "contributeurs": [{"nom": "UQAC", "investissements": [20, 80], "depenses": [5, 15]}]
+  }
+}

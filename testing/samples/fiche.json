@@ -1,0 +1,22 @@
+{
+  "date": "15/01/2027",
+  "numero": "À attribuer",
+  "titre": "Gestion des échantillons de laboratoire",
+  "statut": "Brouillon",
+  "promotrice_nom": "Camille Exemple",
+  "promotrice_courriel": "camille@example.com",
+  "promotrice_service": "Service des laboratoires",
+  "mandataire_nom": "Dominique Exemple",
+  "mandataire_courriel": "dominique@example.com",
+  "initiatrice_nom": "Claude Exemple",
+  "initiatrice_courriel": "claude@example.com",
+  "situation_actuelle": "Les échantillons sont suivis dans des chiffriers.\nChaque laboratoire a le sien.",
+  "difficultes": "Des échantillons se perdent et les recherches sont longues.",
+  "situation_souhaitee": "Un seul système pour tous les laboratoires.",
+  "benefices": ["Moins de pertes", "Recherche en moins d'une minute"],
+  "parties_prenantes": ["Laboratoires", "Service des technologies de l'information"],
+  "cartographie": "Oui",
+  "actif_informationnel": "Partiellement",
+  "obligation_legale": "Non",
+  "historique": [{"version": "", "acteur": "agent uqac", "action": "Rédaction", "date": "15/01/2027"}]
+}

@@ -1,0 +1,38 @@
+# UQAC Hermes plugin: for AI agents working on this repository
+
+A Hermes plugin that runs UQAC projects through the LGGRI phases. [README.md](README.md) says what it does,
+[openspec/specs/](openspec/specs/) what it must do.
+
+## Test every change
+
+```
+python testing/launch.py check
+```
+
+About 10 seconds, in a throwaway Hermes: it cannot touch the user's Hermes, projects or screen. Run it before and
+after a change. To try something by hand, use the MCP server `uqac-plugin-test` ([.mcp.json](.mcp.json)) or the HTTP
+API (`python testing/launch.py serve`). [docs/TESTING.md](docs/TESTING.md) explains all three.
+
+Never test on the user's real Hermes: no `hermes` command, no `scripts/reset-hermes.ps1`, unless the user asks.
+
+## Where things are
+
+| Path | What |
+|---|---|
+| `uqac_agent.py` | the `/uqac` commands and the tools `uqac_setup` and `uqac_project` |
+| `uqac_kanban.py` | the steps of a phase on its kanban board |
+| `fiche_docx.py`, `dossier_docx.py`, `affaires_docx.py` | the Word documents of phases 1, 2 and 3 |
+| `step_audio.py` | the spoken summary of a step |
+| `dashboard/plugin_api.py` | the routes of the UQAC Projets page |
+| `desktop/plugin.js` | the UQAC Projets page |
+| `agents/` | the `uqac` agent, its skills, the phases and their steps |
+| `testing/` | the test harness |
+
+## Rules
+
+- `/uqac init` is protected: a change must not break it.
+- One version, raised together at each change: `plugin.yaml`, `dashboard/manifest.json`,
+  `agents/uqac/distribution.yaml`.
+- What the user reads is in French; code, specs and documentation are in English.
+- A new behaviour gets a check in `testing/checks.py`, and its requirement in `openspec/specs/`.
+- Commit or push only when the user asks.

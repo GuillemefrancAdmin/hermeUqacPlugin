@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "uqac-plugin-test": {
+      "command": "python",
+      "args": ["testing/launch.py", "mcp"]
+    }
+  }
+}
