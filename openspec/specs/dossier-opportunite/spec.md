@@ -73,7 +73,7 @@ Each round of questions in phase 2 SHALL be appended, after the round, to `2-dos
 - **THEN** the tool saves a `_V2.docx` file and the reply gives its link
 
 ### Requirement: Totals computed by the tool
-The tool SHALL compute every total, sub-total, grand total and percentage of the dossier's tables: the efforts, the planning budget with its reserves for aléas and imprévus, the annual split and the sum of the planning budget. The agent SHALL give only the parts.
+The tool SHALL compute every total, sub-total, grand total and percentage of the dossier's tables: the efforts, the planning budget with its reserves for aléas and imprévus, the annual split and the sum of the planning budget. The agent SHALL give only the parts. A total that is not known SHALL have « À préciser » as its percentage, never « 100 % »; the same holds in the dossier d'affaires.
 
 #### Scenario: Planning budget with reserves
 - **WHEN** the planning budget has rows and reserves

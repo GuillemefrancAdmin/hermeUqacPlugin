@@ -287,7 +287,7 @@ def _table_risques(fields: dict) -> str:
                       _jp(p1), _jp(i1), _gravity(p1, i1)], ""))
     return _grid(["N°", "Titre du risque", "Prob.", "Impact", "Gravité initiale", "Mesure d'atténuation",
                   "Prob. rés.", "Impact rés.", "Gravité résiduelle"],
-                 [450, 2000, 650, 750, 1050, 3024, 650, 750, 1100],
+                 [450, 1800, 700, 880, 1050, 2644, 700, 880, 1120],
                  rows or [(["1", UNKNOWN, UNKNOWN, UNKNOWN, UNKNOWN, UNKNOWN, UNKNOWN, UNKNOWN, UNKNOWN], "")])
 
 
@@ -309,10 +309,10 @@ def _table_efforts(fields: dict) -> str:
     grand = [_total([a, b]) for a, b in zip(plan_t, run_t)]
     rows = [_section("Étape de réalisation — phase de planification", 5)]
     rows += [([f"Efforts réels — {label}", _jp(i), _jp(e), _jp(t), _pct(t, plan_t[2])], "") for label, i, e, t in plan]
-    rows.append((["Total — phase de planification", *(_jp(v) for v in plan_t), "100 %"], "total"))
+    rows.append((["Total — phase de planification", *(_jp(v) for v in plan_t), _pct(plan_t[2], plan_t[2])], "total"))
     rows.append(_section("Étape de réalisation — phase d'exécution", 5))
     rows += [([label, _jp(i), _jp(e), _jp(t), _pct(t, run_t[2])], "") for label, i, e, t in run]
-    rows.append((["Total — phase d'exécution", *(_jp(v) for v in run_t), "100 %"], "total"))
+    rows.append((["Total — phase d'exécution", *(_jp(v) for v in run_t), _pct(run_t[2], run_t[2])], "total"))
     rows.append((["Grand total", *(_jp(v) for v in grand), ""], "total"))
     rows.append((["Ratios internes — externes (selon jours-personnes)", _pct(grand[0], grand[2]),
                   _pct(grand[1], grand[2]), "", ""], "total"))
@@ -359,7 +359,7 @@ def _table_couts(fields: dict) -> str:
 
     def cells(label: str, values: list[float | None], whole: float | None) -> list[str]:
         t = _total(values)
-        return [label, *(_k(v) for v in values), _k(t), _pct(t, whole) if whole is not None else ""]
+        return [label, *(_k(v) for v in values), _k(t), _pct(t, whole)]
 
     rows = [_section("Étape de réalisation — phase de planification (montants réels)", n + 3)]
     rows += [(cells(label, plan_lines[k], plan_t), "") for k, label in PLAN_ROWS]
@@ -370,9 +370,9 @@ def _table_couts(fields: dict) -> str:
     rows += [(cells(label, reserves[k], run_t), "") for k, label in RESERVE_ROWS]
     rows.append((cells("Sous-total — réserves", res_cols, run_t), "total"))
     rows.append((cells("Total — phase d'exécution", run_cols, run_t), "total"))
-    rows.append((cells("Grand total", grand_cols, None), "total"))
+    rows.append((cells("Grand total", grand_cols, None)[:-1] + [""], "total"))
     return _grid(["Catégorie", *(c for _k2, c in COST_COLUMNS), "Total k$", "%"],
-                 [2324, 1450, 1300, 1250, 1500, 1400, 1000], rows, numeric_from=1)
+                 [2174, 1450, 1300, 1250, 1500, 1400, 1150], rows, numeric_from=1)
 
 
 def _repartition_totals(fields: dict) -> dict[str, float | None]:
@@ -417,8 +417,8 @@ def _table_repartition(fields: dict) -> str:
     rows.append((cells("Total — investissements du projet", by_year(all_inv), grand), "total"))
     rows.append((cells("Total — dépenses du projet", by_year(all_dep), grand), "total"))
     rows.append((cells("Grand total", grand_years, grand), "total"))
-    first = WIDTH - 1050 * n - 1150 - 800
-    return _grid(["Catégorie / contributeur", *years, "Total k$", "%"], [first, *([1050] * n), 1150, 800], rows,
+    first = WIDTH - 1050 * n - 1150 - 1150
+    return _grid(["Catégorie / contributeur", *years, "Total k$", "%"], [first, *([1050] * n), 1150, 1150], rows,
                  numeric_from=1)
 
 

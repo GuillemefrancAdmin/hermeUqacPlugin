@@ -232,14 +232,17 @@ def _span(low: float | None, high: float | None, unit: str, fmt) -> str:
 
 def _text_cell(text: Any, width: int, *, bold: bool = False, fill: str = "", right: bool = False) -> str:
     lines, bullets = ([""], False) if text == "" else fd._lines(text)  # « » is a cell left empty on purpose
+    # « À préciser » in a narrow column: smaller margins and letters, so that Word never cuts « préciser ».
+    narrow = width < 1100 and text == UNKNOWN
+    size, side = (min(19, (width - 80) // 42), 40) if narrow else (19, None)
     paras = []
     for line in lines:
         jc = '<w:jc w:val="right"/>' if right else ""
         ppr = f'<w:pPr><w:spacing w:before="0" w:after="0"/>{jc}</w:pPr>'
-        rpr = fd._rpr(bold=bold, color=fd.INK if bold else fd.TEXT, size=19)
-        paras.append(f'<w:p>{ppr}<w:r>{rpr}<w:t xml:space="preserve">{fd.escape(("• " if bullets else "") + line)}'
+        rpr = fd._rpr(bold=bold, color=fd.INK if bold else fd.TEXT, size=size)
+        paras.append(f'<w:p>{ppr}<w:r>{rpr}<w:t xml:space="preserve">{fd.escape(fd.french(("• " if bullets else "") + line))}'
                      f'</w:t></w:r></w:p>')
-    return fd._cell("".join(paras), width, fill)
+    return fd._cell("".join(paras), width, fill, side)
 
 
 def _grid(titles: list[str], widths: list[int], rows: list[tuple[list[Any], str]], numeric_from: int = 99) -> str:
@@ -297,7 +300,7 @@ def _table_initiatives(fields: dict) -> str:
     rows = [([r.get("nom") or "", r.get("description") or "", r.get("cout") or UNKNOWN, r.get("duree") or UNKNOWN], "")
             for r in _dicts(fields.get("initiatives"))]
     return _grid(["Initiative (organisme)", "Description et potentiel de mutualisation", "Coût approx.", "Durée"],
-                 [2400, 5224, 1300, 1300], rows or [([UNKNOWN, UNKNOWN, "", ""], "")])
+                 [2200, 4624, 2000, 1400], rows or [([UNKNOWN, UNKNOWN, "", ""], "")])
 
 
 def _table_scenarios(fields: dict) -> str:
@@ -360,7 +363,7 @@ def _table_efforts(fields: dict) -> str:
     external_all = _total([l[2] for l in lines])
     grand = _total([internal_all, external_all])
     rows = [([label, _jp(i), _jp(e), _jp(t), _pct(t, grand)], "") for label, i, e, t in lines]
-    rows.append((["Grand total — phase de planification", _jp(internal_all), _jp(external_all), _jp(grand), "100 %"],
+    rows.append((["Grand total — phase de planification", _jp(internal_all), _jp(external_all), _jp(grand), _pct(grand, grand)],
                  "total"))
     rows.append((["Ratios internes — externes", _pct(internal_all, grand), _pct(external_all, grand), "", ""], "total"))
     return _grid(["Catégorie", "Internes (j-p)", "Externes (j-p)", "Total (j-p)", "%"], [4224, 1600, 1600, 1600, 1200],
@@ -392,7 +395,7 @@ def _table_budget(fields: dict) -> str:
     rows.append((cells("Sous-total — réserves", sub_res), "total"))
     rows.append((cells("Grand total — phase de planification", grand_cols), "total"))
     return _grid(["Catégorie", *(c for _k2, c in BUDGET_COLUMNS), "Total k$", "%"],
-                 [2224, 1500, 1300, 1300, 1500, 1400, 1000], rows, numeric_from=1)
+                 [2074, 1500, 1300, 1300, 1500, 1400, 1150], rows, numeric_from=1)
 
 
 def _table_repartition(fields: dict) -> str:
@@ -420,8 +423,8 @@ def _table_repartition(fields: dict) -> str:
     rows.append((cells("Total — investissements", inv_year), "total"))
     rows.append((cells("Total — dépenses", dep_year), "total"))
     rows.append((cells("Grand total — phase de planification", all_year), "total"))
-    first = 10224 - 1150 * n - 1150 - 800
-    return _grid(["Catégorie / contributeur", *years, "Total k$", "%"], [first, *([1150] * n), 1150, 800], rows,
+    first = WIDTH - 1150 * n - 1150 - 1150
+    return _grid(["Catégorie / contributeur", *years, "Total k$", "%"], [first, *([1150] * n), 1150, 1150], rows,
                  numeric_from=1)
 
 

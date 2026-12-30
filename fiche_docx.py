@@ -62,13 +62,16 @@ def _p(text: str = "", *, style: str = "", bold: bool = False, color: str = "", 
         f'<w:shd w:val="clear" w:color="auto" w:fill="{para_shade}"/>' if para_shade else "",
         f'<w:spacing w:before="0" w:after="{after}"/>' if after is not None else "",
     ])
-    run = f'<w:r>{_rpr(bold, color, size, shade)}<w:t xml:space="preserve">{escape(text)}</w:t></w:r>' if text else ""
+    run = f'<w:r>{_rpr(bold, color, size, shade)}<w:t xml:space="preserve">{escape(french(text))}</w:t></w:r>' if text else ""
     return f"<w:p>{f'<w:pPr>{ppr}</w:pPr>' if ppr else ''}{run}</w:p>"
 
 
-def _cell(content: str, width: int, fill: str = "") -> str:
+def _cell(content: str, width: int, fill: str = "", side: int | None = None) -> str:
+    """A table cell; *side* replaces the left and right margins of the table's style."""
     shd = f'<w:shd w:val="clear" w:color="auto" w:fill="{fill}"/>' if fill else ""
-    return (f'<w:tc><w:tcPr><w:tcW w:w="{width}" w:type="dxa"/>{shd}<w:vAlign w:val="center"/></w:tcPr>'
+    mar = "" if side is None else (f'<w:tcMar><w:left w:w="{side}" w:type="dxa"/><w:right w:w="{side}" w:type="dxa"/>'
+                                   "</w:tcMar>")
+    return (f'<w:tc><w:tcPr><w:tcW w:w="{width}" w:type="dxa"/>{shd}{mar}<w:vAlign w:val="center"/></w:tcPr>'
             f"{content}</w:tc>")
 
 
@@ -96,7 +99,8 @@ def _value(placeholder: str, highlighted: bool = False) -> str:
 
 
 def _header_row(titles: list[str], widths: list[int]) -> str:
-    return _row([_cell(_p(t, bold=True, color="FFFFFF", size=19, after=0), w, NAVY)
+    # keep_next: the header row stays on the page of the first row below it.
+    return _row([_cell(_p(t, bold=True, color="FFFFFF", size=19, after=0, keep_next=True), w, NAVY)
                  for t, w in zip(titles, widths)], header=True)
 
 
@@ -279,6 +283,15 @@ def escape(text: str) -> str:
     return _xml_escape(re.sub(r"[\x00-\x08\x0b\x0c\x0e-\x1f\ud800-\udfff\ufffe\uffff]", "", text))
 
 
+_BEFORE_SIGN = re.compile(r" (?=(?:[;:!?»%€$]|k\$)(?:[\s).,;]|$))")
+_THOUSANDS = re.compile(r"\b(\d{1,3}) (?=\d{3}\b)")
+
+
+def french(text: str) -> str:
+    """*text* with the no-break spaces of French, so that no line starts with « ; », « : », « % » or « $ »."""
+    return _THOUSANDS.sub("\\1\u00a0", _BEFORE_SIGN.sub("\u00a0", text)).replace("« ", "«\u00a0")
+
+
 def _unescape(text: str) -> str:
     return (text.replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", '"')
             .replace("&apos;", "'").replace("&amp;", "&"))
@@ -322,7 +335,7 @@ def _fill_paragraph(para: str, values: dict[str, Any]) -> str:
             p_props = (p_props.replace("</w:pPr>", indent + "</w:pPr>") if p_props
                        else f"<w:pPr>{indent}</w:pPr>")
             line = f"• {line}"
-        out.append(f'{open_tag}{p_props}<w:r>{rpr}<w:t xml:space="preserve">{escape(line)}</w:t></w:r></w:p>')
+        out.append(f'{open_tag}{p_props}<w:r>{rpr}<w:t xml:space="preserve">{escape(french(line))}</w:t></w:r></w:p>')
     return "".join(out)
 
 
@@ -390,7 +403,7 @@ def _document_lines(xml: str) -> tuple[list[str], dict[str, tuple[int, str]], li
         self_closing = attrs.rstrip().endswith("/")
         if tag in ("t", "delText") and not closing:
             end = xml.find("<", m.end())
-            text = _unescape(xml[m.end():end])
+            text = _unescape(xml[m.end():end]).replace("\u00a0", " ")  # see french()
             if change is not None:
                 change[2].append(text)
             if tag == "t":

@@ -11,6 +11,7 @@ import re
 import sys
 import time
 import traceback
+import zipfile
 from pathlib import Path
 from typing import Any, Callable
 
@@ -274,6 +275,34 @@ def word_documents(sb: Sandbox) -> None:
 
 
 @check
+def word_layout(sb: Sandbox) -> None:
+    """Word documents without figures: no false « 100 % », headers kept with their rows, French no-break spaces."""
+    project = sb.new_project()
+    base, root = {"project": project["folder"]}, Path(project["folder"])
+    text = "Coût connu (à confirmer) ; hausse de 30 % : 1 000 $ « environ » ?"
+    fields = {"fiche": ("FI", 0, {"titre": "T", "difficultes": text}),
+              "dossier": ("DO", 1, {"titre": "T", "problematique": text, "clientele": [{"categorie": "X", "precisions": text}]}),
+              "affaires": ("DA", 2, {"titre": "T", "problematique": text})}
+    for kind, (code, folder, given) in fields.items():
+        ok(sb.tool(TOOL, {**base, "action": f"write_{kind}", kind: given, "short_title": "Vide"}))
+        path = next((root / sb.agent.PHASE_FOLDERS[folder]).glob(f"{code}_*_Vide_V1.docx"))
+        with zipfile.ZipFile(path) as z:
+            xml = z.read("word/document.xml").decode("utf-8")
+        expect("100 %" not in xml.replace("\u00a0", " "), f"{code}: no « 100 % » without figures")
+        headers = re.findall(r"<w:tr><w:trPr><w:tblHeader/>.*?</w:tr>", xml, re.S)
+        expect(headers and all(h.count("<w:keepNext/>") == h.count("<w:tc>") for h in headers),
+               f"{code}: each header row stays with the next row")
+        expect("Coût connu (à confirmer)\u00a0; hausse de 30\u00a0%\u00a0: 1\u00a0000\u00a0$ «\u00a0environ\u00a0»\u00a0?" in xml,
+               f"{code}: French no-break spaces")
+        has(sb.tool(TOOL, {**base, "action": f"read_{kind}"}), text)
+        for width, cell in re.findall(r'<w:tc><w:tcPr><w:tcW w:w="(\d+)"(.*?)</w:tc>', xml, re.S):
+            if int(width) < 1100 and "À préciser" in cell:  # « préciser » in bold: about 41 twentieths per half-point
+                size = int(re.search(r'<w:sz w:val="(\d+)"', cell).group(1))
+                side = int((re.search(r'<w:tcMar><w:left w:w="(\d+)"', cell) or [0, 110])[1])
+                expect(41 * size <= int(width) - 2 * side, f"{code}: « préciser » fits in a column of {width}")
+
+
+@check
 def phases(sb: Sandbox) -> None:
     """start_phase makes each phase's board; restart_phase archives the work and keeps the user's documents."""
     project = sb.new_project()
@@ -421,7 +450,6 @@ def chats_with_accents(sb: Sandbox) -> None:
 def small_inputs(sb: Sandbox) -> None:
     """An empty path copies nothing; a URL with parentheses is kept; a control character leaves Word files readable."""
     from xml.etree import ElementTree
-    import zipfile
     project = sb.new_project()
     base, root = {"project": project["folder"]}, Path(project["folder"])
     here = os.getcwd()
