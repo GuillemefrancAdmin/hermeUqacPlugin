@@ -201,7 +201,7 @@ The dashboard SHALL have in « Détails » a « Résumés audio » card listing 
 
 #### Scenario: Project with recordings
 - **WHEN** phase 1 of a project has eight steps done with a recording
-- **THEN** « Résumés audio » shows « Phase 1 · Fiche d'initiative · 9 étapes » and nine rows, each playable in the page
+- **THEN** « Résumés audio » shows « Phase 1 · Fiche d'initiative · 8 étapes » and eight rows, each playable in the page
 
 #### Scenario: No recording yet
 - **WHEN** no step has a recording
