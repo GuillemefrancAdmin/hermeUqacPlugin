@@ -64,6 +64,8 @@ The agent SHALL write the fiche only with `write_fiche`, which saves `1-fiche-in
 ### Requirement: Layout of the Word documents
 The three Word documents SHALL use the no-break spaces of French, so that no line starts with « ; », « : », « ! », « ? », « » », « % » or « $ » and no number is cut at its thousands; `read_*` SHALL report them as plain spaces. A table's header row SHALL stay on the page of the first row below it. « À préciser » SHALL never be cut inside a word in a narrow column. The fiche SHALL NOT end with a blank page: the paragraph Word needs after its last table is 1 point high.
 
+Each document SHALL open on a navy band with the university, the document's name and, on it, the date (fiche) or the project's title (dossiers), underlined in the colour its phase has on the UQAC Projets page; its text SHALL stay readable in a program that does not draw the band. In the dossiers d'opportunité and d'affaires the band and the identity table SHALL make a cover page without a footer; the fiche, a two-page form (FO-STI-001), SHALL have the band but no cover page. The order and the titles of the official templates' sections SHALL NOT change. Tables SHALL have a dark header, light horizontal lines and rows shaded one in two.
+
 #### Scenario: Semicolon in a long paragraph
 - **WHEN** a field contains « (hypothèse à confirmer) ; ampleur : À préciser »
 - **THEN** the spaces before « ; » and « : » are no-break spaces in the Word file, and `read_fiche` gives the text as it was written
@@ -71,6 +73,10 @@ The three Word documents SHALL use the no-break spaces of French, so that no lin
 #### Scenario: The history table ends at the bottom of a page
 - **WHEN** the last row of « Historique du flux » fills page 2
 - **THEN** the document has 2 pages, not a blank third one
+
+#### Scenario: Cover of a dossier
+- **WHEN** a dossier d'affaires is written
+- **THEN** page 1 has the band, the title and the identity table only, and « Historique des versions » starts page 2
 
 ### Requirement: History table has a Version column
 The « Historique du flux » table SHALL have the columns Version, Acteur, Action and Date, with one row per entry of `historique`. A row without a version SHALL show « — ». The rows of a fiche from the STI system SHALL become V1, and the agent's own row SHALL carry the version that `write_fiche` writes.

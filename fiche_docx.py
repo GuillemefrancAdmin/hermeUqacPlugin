@@ -39,7 +39,12 @@ FIELDS = (
 HISTORY_FIELDS = ("version", "acteur", "action", "date")
 
 NAVY, INK, TEXT, PALE, VALUE_INK, GREY = "2C3E6B", "111111", "333333", "EEF2F7", "1A3060", "888888"
+ZEBRA, RULE = "F7F9FC", "D5DCE8"
+# Each document's accent is its phase's colour on the UQAC Projets page (PHASE_LOOK in desktop/plugin.js).
+ACCENT = "6366F1"
+UNIVERSITY = "Université du Québec à Chicoutimi"
 
+V_NS = "urn:schemas-microsoft-com:vml"
 W_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 R_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 
@@ -65,6 +70,30 @@ def _p(text: str = "", *, style: str = "", bold: bool = False, color: str = "", 
     run = f'<w:r>{_rpr(bold, color, size, shade)}<w:t xml:space="preserve">{escape(french(text))}</w:t></w:r>' if text else ""
     return f"<w:p>{f'<w:pPr>{ppr}</w:pPr>' if ppr else ''}{run}</w:p>"
 
+
+def band(title: str, subtitle: str, accent: str, height: int, before: int, gap: int) -> str:
+    """The colour band at the top of the first page, *height* points high, with an accent line under it, and on it the
+    university, the title and *subtitle*. The band is drawn behind the text; each paragraph is shaded too, so the white
+    text stays readable in a program that does not draw it. *before*: the space above the title, *gap*:
+    under the band, in points."""
+    def rect(name: str, top: int, high: int, color: str) -> str:
+        return (f'<w:r><w:pict><v:rect id="{name}" style="position:absolute;margin-left:0;margin-top:{top}pt;width:612pt;'
+                f'height:{high}pt;z-index:-1;mso-position-horizontal-relative:page;mso-position-vertical-relative:page" '
+                f'fillcolor="#{color}" stroked="f"/></w:pict></w:r>')
+
+    def line(text: str, size: int, color: str, above: int, below: int, style: str = "", drawing: str = "") -> str:
+        name = f'<w:pStyle w:val="{style}"/>' if style else ""
+        return (f'<w:p><w:pPr>{name}<w:shd w:val="clear" w:color="auto" w:fill="{NAVY}"/>'
+                f'<w:spacing w:before="{above * 20}" w:after="{below * 20}"/></w:pPr>{drawing}'
+                f'<w:r>{_rpr(bool(style), color, size)}<w:t xml:space="preserve">{escape(french(text))}</w:t></w:r></w:p>')
+
+    drawing = rect("bande", 0, height, NAVY) + rect("filet", height, 6, accent)
+    return (line(UNIVERSITY, 20, "D5DEF0", 0, 0, drawing=drawing) + line(title, 60 if before > 40 else 44, "FFFFFF", before, 4, "Title")
+            + line(subtitle, 28 if before > 40 else 21, "FFFFFF", 0, 0) + _p(after=gap * 20))
+
+
+PAGE_BREAK = ('<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/></w:pPr>'
+              '<w:r><w:br w:type="page"/></w:r></w:p>')
 
 # Word wants a paragraph after a table that ends the document: 1 point high, so it never makes a blank last page.
 LAST_P = ('<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/><w:rPr><w:sz w:val="2"/>'
@@ -115,8 +144,7 @@ def _document_xml() -> str:
     q = [7200, 3000]
     hist = [1200, 2800, 4200, 2000]
     body = [
-        _p("Fiche d'initiative", style="Title", para_shade=PALE),
-        _p("{{date}}", color=NAVY, size=20, para_shade=PALE, after=300),
+        band("Fiche d'initiative", "{{date}}", ACCENT, 132, 8, 30),
         _table(two, [
             _row([_cell(_label("Numéro"), two[0], PALE), _cell(_value("{{numero}}"), two[1])]),
             _row([_cell(_label("Titre"), two[0], PALE), _cell(_value("{{titre}}"), two[1])]),
@@ -175,12 +203,12 @@ def _document_xml() -> str:
             '<w:pgMar w:top="1080" w:right="1008" w:bottom="1080" w:left="1008" w:header="567" w:footer="567" '
             'w:gutter="0"/></w:sectPr>')
     return (f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
-            f'<w:document xmlns:w="{W_NS}" xmlns:r="{R_NS}"><w:body>{"".join(body)}{sect}</w:body></w:document>')
+            f'<w:document xmlns:w="{W_NS}" xmlns:r="{R_NS}" xmlns:v="{V_NS}"><w:body>{"".join(body)}{sect}</w:body></w:document>')
 
 
-def _styles_xml() -> str:
+def _styles_xml(accent: str = ACCENT) -> str:
     def heading(sid: str, name: str, size: int, before: int, border: bool, level: int) -> str:
-        bdr = (f'<w:pBdr><w:bottom w:val="single" w:sz="8" w:space="2" w:color="{NAVY}"/></w:pBdr>'
+        bdr = (f'<w:pBdr><w:bottom w:val="single" w:sz="12" w:space="4" w:color="{accent}"/></w:pBdr>'
                if border else "")
         return (f'<w:style w:type="paragraph" w:styleId="{sid}"><w:name w:val="{name}"/><w:basedOn w:val="Normal"/>'
                 f'<w:next w:val="Normal"/><w:uiPriority w:val="9"/><w:qFormat/>'
@@ -198,7 +226,7 @@ def _styles_xml() -> str:
         f'<w:rPr><w:color w:val="{TEXT}"/></w:rPr></w:style>'
         '<w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/>'
         '<w:next w:val="Normal"/><w:uiPriority w:val="10"/><w:qFormat/><w:pPr><w:spacing w:before="0" '
-        f'w:after="60"/></w:pPr><w:rPr><w:b/><w:color w:val="{NAVY}"/><w:sz w:val="44"/><w:szCs w:val="44"/>'
+        f'w:after="60" w:line="240" w:lineRule="auto"/></w:pPr><w:rPr><w:b/><w:color w:val="{NAVY}"/><w:sz w:val="44"/><w:szCs w:val="44"/>'
         '</w:rPr></w:style>'
         + heading("Heading1", "heading 1", 30, 360, True, 0)
         + heading("Heading2", "heading 2", 22, 200, False, 1)
@@ -209,17 +237,21 @@ def _styles_xml() -> str:
         '<w:left w:w="108" w:type="dxa"/><w:bottom w:w="0" w:type="dxa"/><w:right w:w="108" w:type="dxa"/>'
         '</w:tblCellMar></w:tblPr></w:style>'
         '<w:style w:type="table" w:styleId="FicheTable"><w:name w:val="Fiche Table"/><w:basedOn w:val="TableNormal"/>'
-        '<w:tblPr><w:tblBorders>'
-        + "".join(f'<w:{side} w:val="single" w:sz="4" w:space="0" w:color="C9D3E3"/>'
-                  for side in ("top", "left", "bottom", "right", "insideH", "insideV"))
-        + '</w:tblBorders><w:tblCellMar><w:top w:w="70" w:type="dxa"/><w:left w:w="110" w:type="dxa"/>'
-        '<w:bottom w:w="70" w:type="dxa"/><w:right w:w="110" w:type="dxa"/></w:tblCellMar></w:tblPr></w:style>'
+        '<w:tblPr><w:tblStyleRowBandSize w:val="1"/><w:tblInd w:w="110" w:type="dxa"/><w:tblBorders>'
+        + "".join(f'<w:{side} w:val="{kind}" w:sz="{size}" w:space="0" w:color="{color}"/>'
+                  for side, kind, size, color in (
+                      ("top", "single", 8, NAVY), ("left", "nil", 0, "auto"), ("bottom", "single", 8, NAVY),
+                      ("right", "nil", 0, "auto"), ("insideH", "single", 4, RULE), ("insideV", "single", 4, "E8ECF3")))
+        + '</w:tblBorders><w:tblCellMar><w:top w:w="80" w:type="dxa"/><w:left w:w="110" w:type="dxa"/>'
+        '<w:bottom w:w="80" w:type="dxa"/><w:right w:w="110" w:type="dxa"/></w:tblCellMar></w:tblPr>'
+        f'<w:tblStylePr w:type="band2Horz"><w:tcPr><w:shd w:val="clear" w:color="auto" w:fill="{ZEBRA}"/></w:tcPr>'
+        '</w:tblStylePr></w:style>'
         '</w:styles>')
 
 
 def _footer_xml() -> str:
     return (f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<w:ftr xmlns:w="{W_NS}" xmlns:r="{R_NS}">'
-            '<w:p><w:pPr><w:pStyle w:val="Footer"/><w:tabs><w:tab w:val="right" w:pos="10224"/></w:tabs></w:pPr>'
+            '<w:p><w:pPr><w:pStyle w:val="Footer"/><w:pBdr><w:top w:val="single" w:sz="6" w:space="6" w:color="D5DCE8"/></w:pBdr><w:tabs><w:tab w:val="right" w:pos="10224"/></w:tabs></w:pPr>'
             '<w:r><w:t>FO-STI-001 · Fiche d\'initiative</w:t></w:r><w:r><w:tab/><w:t xml:space="preserve">Page </w:t></w:r>'
             '<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> PAGE </w:instrText>'
             '</w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r><w:r><w:t>1</w:t></w:r>'

@@ -516,19 +516,28 @@ def _make_home_card(root: Path, current: int) -> dict[str, Any]:
             last = None
     planned = len(ua._phase_cards(current))
     unknown, due = _home_document(root)
+    requests = [r for r in _page_requests(root) if r["open"]]
+    # What the page's banner shows too (« nextAction » of plugin.js): what waits, else the current step.
+    step = waiting or next((c for c in cards or [] if c.get("current")), None) or next(
+        (c for c in cards or [] if c.get("status") == "ready"), None)
+    written = {phase: kind for phase, _prefix, kind, _label in DELIVERABLES}.get(current)
     return {
         "phase_name": ua._phase_name(current),
         "steps_done": sum(1 for c in cards or [] if c.get("status") == "done"),
         "steps_total": len(cards) if cards else planned,
         "waiting": waiting is not None,
         "waiting_step": waiting.get("title") if waiting else None,
+        "next_step": step.get("title") if step else None,
+        # its document is to be read and approved, and the user has not decided yet
+        "approve": bool(step and str(step.get("key") or "").startswith("approbation") and deliverable
+                        and deliverable["kind"] == written and not any(r["phase"] == current for r in requests)),
         "deliverable": deliverable,
         "last_activity": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(last)) if last else None,
         "last_activity_ts": last,
         "missing": unknown,
         "deadline": due,
         "phase_spans": _phase_spans(timeline),
-        "requests": sum(1 for r in _page_requests(root) if r["open"]),
+        "requests": len(requests),
         "done": current == len(ua.PHASE_FOLDERS) and bool(cards) and all(c.get("status") == "done" for c in cards),
     }
 

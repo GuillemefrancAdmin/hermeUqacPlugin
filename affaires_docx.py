@@ -53,20 +53,23 @@ _num, _total, _k, _jp, _pct, _dicts, _grid = dd._num, dd._total, dd._k, dd._jp, 
 _obj, _amounts, _years = dd._obj, dd._amounts, dd._years
 
 
+ACCENT = "9333EA"  # the colour of phase 3 (see fiche_docx.ACCENT)
+
+
 # --- Building the template ------------------------------------------------------------------------
 
 def _document_xml() -> str:
     two = [3400, 6824]
     h, hint, p = dd._h, dd._hint, fd._p
     body = [
-        p("Dossier d'affaires", style="Title", para_shade=fd.PALE),
-        p("{{titre}}", color=fd.NAVY, size=24, para_shade=fd.PALE, after=300),
+        fd.band("Dossier d'affaires", "{{titre}}", ACCENT, 400, 150, 150),
         fd._table(two, [fd._row([fd._cell(fd._label(label), two[0], fd.PALE), fd._cell(fd._value(ph, bold), two[1])])
                         for label, ph, bold in (
                             ("Projet", "{{titre}}", True), ("Code du projet", "{{code_projet}}", False),
                             ("Date", "{{date}}", False), ("Version", "{{version}}", True),
                             ("Statut", "{{statut}}", True), ("Organisme", "{{organisme}}", False),
                             ("Approuvé par", "{{approuve_par}}", False), ("Approuvé le", "{{approuve_le}}", False))]),
+        fd.PAGE_BREAK,  # the cover ends here
         h("Historique des versions", 1),
         p("{{tableau.historique}}"),
         h("Acronymes et abréviations", 1),
@@ -156,16 +159,16 @@ def _document_xml() -> str:
     sect = ('<w:sectPr><w:footerReference w:type="default" r:id="rIdFooter"/>'
             '<w:pgSz w:w="12240" w:h="15840"/>'
             '<w:pgMar w:top="1080" w:right="1008" w:bottom="1080" w:left="1008" w:header="567" w:footer="567" '
-            'w:gutter="0"/></w:sectPr>')
+            'w:gutter="0"/><w:titlePg/></w:sectPr>')
     return (f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
-            f'<w:document xmlns:w="{fd.W_NS}" xmlns:r="{fd.R_NS}"><w:body>{"".join(body)}{sect}</w:body></w:document>')
+            f'<w:document xmlns:w="{fd.W_NS}" xmlns:r="{fd.R_NS}" xmlns:v="{fd.V_NS}"><w:body>{"".join(body)}{sect}</w:body></w:document>')
 
 
 def build_template(path: Path = TEMPLATE) -> Path:
     """Write the Word template of the dossier d'affaires."""
     path.parent.mkdir(parents=True, exist_ok=True)
     footer = dd._footer_xml().replace("Dossier d'opportunité", "Dossier d'affaires")
-    parts = dict(fd._PARTS, **{"word/document.xml": _document_xml(), "word/styles.xml": dd._styles_xml(),
+    parts = dict(fd._PARTS, **{"word/document.xml": _document_xml(), "word/styles.xml": dd._styles_xml(ACCENT),
                                "word/footer1.xml": footer})
     parts["docProps/core.xml"] = parts["docProps/core.xml"].replace("Fiche d'initiative (FO-STI-001)",
                                                                     "Dossier d'affaires")

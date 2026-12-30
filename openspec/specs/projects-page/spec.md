@@ -12,12 +12,17 @@ The plugin SHALL add a « UQAC Projets » page to the Hermes Desktop sidebar (ro
 - **THEN** the page opens on the projects home, in the app's current theme
 
 ### Requirement: Projects home
-The page SHALL open on a projects home: a header (title, number of projects, number waiting for the user, « + Nouveau projet ») and the projects, as one card per project or, when the user chooses « Liste », as a table with one row per project (Projet, Phase, Avancement, En attente, Livrable, Activité, « Reprendre »), or as a portfolio (« Portefeuille »). The choice SHALL be kept between visits. A card SHALL show the project's name, its current phase number and name, a phase stepper, the steps done out of the steps of the current phase, the time of its last activity, and « Reprendre ». A project with a step « En attente de vous » SHALL be marked on its card or row. A click on a column title « Projet », « Phase » or « Activité » SHALL sort by it.
+The page SHALL open on a projects home: a header (title, number of projects, number waiting for the user, « + Nouveau projet ») and the projects, as one card per project or, when the user chooses « Liste », as a table with one row per project (Projet, Phase, Avancement, En attente, Livrable, Activité, « Reprendre »), or as a portfolio (« Portefeuille »). The choice SHALL be kept between visits. A card SHALL show the project's name, its current phase number and name, a phase stepper, the steps done out of the steps of the current phase, the time of its last activity, and « Reprendre »; the steps done as a ring around the phase's emblem, its next action (the step waiting for the user, else the current step), how many values its latest deliverable leaves « À préciser », and that deliverable. Above the projects, unless a search or a filter is on, « À faire aujourd'hui » SHALL list what waits for the user in every project: a document to read and approve first (« Relire » opens it), then a step waiting (« Répondre »), a request to pass on to the agent, and a last milestone within 14 days; when nothing waits it SHALL say so and give the next step of the last active project. A project with a step « En attente de vous » SHALL be marked on its card or row. A click on a column title « Projet », « Phase » or « Activité » SHALL sort by it.
 
 #### Scenario: Two projects, one waiting
 - **GIVEN** « Test DO » in phase 3 with 2 of 8 steps done, and « Ventoux » in phase 1 with a step waiting for the user
 - **WHEN** the user opens the page
 - **THEN** the header says « 2 projets · 1 en attente de vous », the card of « Ventoux » carries the « En attente de vous » marker, and the card of « Test DO » reads « Phase 3 · Dossier d'affaires » and « 2 / 8 étapes »
+
+#### Scenario: What to do today
+- **GIVEN** one project whose dossier d'affaires is ready to approve and another with a step waiting for the user
+- **WHEN** the user opens the page
+- **THEN** « À faire aujourd'hui » lists both, the dossier first, and « Relire » opens that project on « Relecture »
 
 #### Scenario: No project
 - **WHEN** no UQAC project exists
@@ -39,7 +44,7 @@ The home SHALL offer a search field (matching the project's name or folder, acce
 - **THEN** only the projects with a step waiting for the user remain, and an empty result says so with a way back to « Tous »
 
 ### Requirement: Project view
-Clicking a project's card or row SHALL open its view: a back link « ← Projets », the project's name, a status badge (En cours, En attente de vous or Projet terminé), a badge with its current phase, a line of facts (promoteur and service, creation date, last activity, latest deliverable with its version and status, each left out until it exists), « Reprendre », and a « ⋯ » menu with Ouvrir le dossier, Ouvrir the latest deliverable (when one exists), Recommencer la phase and Supprimer. One tab bar SHALL let the user switch between « Tableau de bord » and the phase stepper (0 · Installation, then phases 1 to 6; done ✓, waiting for the user !, current or to come), the selected tab underlined. The view SHALL open on the dashboard.
+Clicking a project's card or row SHALL open its view: a back link « ← Projets », the project's name, a status badge (En cours, En attente de vous or Projet terminé), a line of facts (promoteur and service, creation date, last activity, latest deliverable with its version and status, each left out until it exists), « Reprendre » (only where the phase's banner does not already show it), and a « ⋯ » menu with Ouvrir le dossier, Ouvrir the latest deliverable (when one exists), Recommencer la phase and Supprimer. One tab bar SHALL let the user switch between « Tableau de bord » and the phase stepper (0 · Installation, then phases 1 to 6; done ✓, waiting for the user !, current or to come), the selected tab underlined. The view SHALL open on the dashboard.
 
 #### Scenario: Opening a project
 - **WHEN** the user clicks the card of « Test DO »
@@ -61,20 +66,20 @@ Clicking a project's card or row SHALL open its view: a back link « ← Projets
 - **THEN** both buttons are disabled, the update's steps show as they happen, the result lists each agent's update, and « Redémarrer Hermes Desktop » appears; nothing restarts until the user confirms it
 
 ### Requirement: À faire maintenant
-The project view SHALL show what to do now, as its first card: the step waiting for the user first, else the current step of the current phase (with its number in the phase), with the agent's next action from the resume note when there is one, and a « Reprendre » button (« Répondre à l'agent » when the step waits for the user) that opens the chat as the header's does.
+« Résumé » and the view of the current phase SHALL open on a large banner in the phase's colour, the one place that tells the current phase: its emblem, number and name, its steps done, and what to do now: the step waiting for the user first, else the current step of the current phase (with its number in the phase), with the agent's next action from the resume note when there is one, « Relire et approuver » when its document is ready to approve, and one « Reprendre » button (« Répondre à l'agent » when the step waits for the user) that opens the chat as the header's does. The view of another phase SHALL open on the same banner with its name, state and what it is for, without a button.
 
 #### Scenario: A step waits for the user
 - **GIVEN** the current phase has a card « En attente de vous »
 - **WHEN** the project view opens
-- **THEN** « À faire maintenant » names that step and its last comment, marked as waiting for the user
+- **THEN** the banner, under « À faire maintenant », names that step and its last comment, marked as waiting for the user
 
 ### Requirement: Dashboard key-figure tiles
-The dashboard SHALL open with a row of key-figure tiles: current phase, steps done, steps waiting for the user, latest deliverable with its version, and the total cost when a dossier gives one.
+The dashboard SHALL open with under its banner, with a row of key-figure tiles: steps waiting for the user, values still « À préciser » (a click opens that view), latest deliverable with its version, and the total cost when a dossier gives one.
 
 #### Scenario: Project in phase 1 without a dossier
 - **GIVEN** a project in phase 1 with only a fiche d'initiative V2
 - **WHEN** its dashboard opens
-- **THEN** the tiles show the phase, the steps, what waits and « Fiche d'initiative V2 », and no cost tile
+- **THEN** the tiles show what waits, the values « À préciser » and « Fiche d'initiative V2 », and no cost tile
 
 ### Requirement: Dashboard sections
 The dashboard SHALL show, in « Résumé » or « Détails », as grouped rows and never a card inside a card: the progress of every phase, who the project is for (from the fiche), the deliverables with version, status, Word comments and « Ouvrir », the dossier's key figures, the SourceBook notebooks and the documents' history. Until its data arrives it SHALL show placeholders shaped like its content.
@@ -85,7 +90,7 @@ The dashboard SHALL show, in « Résumé » or « Détails », as grouped rows a
 - **THEN** a tile reads « Coût total 2 664,2 k$ » and the deliverables list the dossier d'affaires with its version and an « Ouvrir » action
 
 ### Requirement: Views of the dashboard
-Under the tab bar, a project's dashboard SHALL offer five views, the chosen one kept while the app is open: « Résumé » (what to do now, the tiles, the requests to the agent, « Avancement », what waits, the deliverables, the key figures), « À préciser », « Relecture », « Solutions » and « Détails » (« Activité récente », « Résumés audio », the SourceBook card, « Le projet » and « Historique »). « À préciser » SHALL show in its name how many values the latest deliverable still misses.
+Under the tab bar, a project's dashboard SHALL offer five views, the chosen one kept while the app is open: « Résumé » (the banner with what to do now, the tiles, the requests to the agent, « Avancement », what waits, the deliverables, the key figures), « À préciser », « Relecture », « Solutions » and « Détails » (« Activité récente », « Résumés audio », the SourceBook card, « Le projet » and « Historique »). « À préciser » SHALL show in its name how many values the latest deliverable still misses.
 
 #### Scenario: Opening a project
 - **WHEN** the user opens a project in phase 3 whose dossier d'affaires has 89 unknown values
@@ -267,22 +272,27 @@ The cards of a phase board SHALL work as on Hermes's Kanban page. A click (or En
 
 ### Requirement: One dashboard for the project and its phases
 The project's dashboard and each phase's view SHALL be built from the same sections, in the same grid, the phase view showing them scoped to its phase:
-- the tiles: the phase, its steps, what waits for the user, its deliverable, and the phase notebook's sources (the project: the current phase, its steps, everything waiting, the latest deliverable, the total cost);
-- « Avancement »: the six phases for the project, « Avancement de la phase » (its steps) for a phase;
+- the banner: the phase, its steps and, for the current one, what to do now;
+- the tiles: what waits for the user, its deliverable, and the phase notebook's sources (the project: everything waiting, the values « À préciser », the latest deliverable, the total cost);
+- « Avancement »: for the project, the installation and the six phases as stops on one line, the phases done in their colour with a check mark, the current one ringed, the later ones faded, one under the other when the page is narrow (a click on a stop opens it); « Avancement de la phase » (its steps) for a phase;
 - the SourceBook card: « SourceBook du projet » or « SourceBook de la phase »;
 - « En attente de vous », « Activité récente », the deliverables (« Livrable de la phase »), the key figures (shown in the phase whose dossier they come from) and « Historique », each filtered to the phase.
-The dashboard SHALL lay its sections out as: the tiles; « Avancement » across the full width (the project only); the main work in a left column two thirds wide (« Avancement de la phase », « En attente de vous », the deliverables, « Activité récente », « Résumés audio ») and the context in a right column one third wide (the resume note, the SourceBook card, the key figures, « Le projet »), one column when the page is narrow (the project's dashboard splits them between « Résumé » and « Détails »); then « Historique » and « Recommencer cette phase à zéro », folded until the user opens them. « Le projet » SHALL start folded too. A folded card SHALL remember whether the user opened it. The phase view SHALL leave out « Résumés audio » (each step plays its own) and « Le projet ». A phase still in construction SHALL show its banner first.
+The dashboard SHALL lay its sections out as: the banner; the tiles; « Avancement » across the full width (the project only); the main work in a left column two thirds wide (« Avancement de la phase », « En attente de vous », the deliverables, « Activité récente », « Résumés audio ») and the context in a right column one third wide (the resume note, the SourceBook card, the key figures, « Le projet »), one column when the page is narrow (the project's dashboard splits them between « Résumé » and « Détails »); then « Historique » and « Recommencer cette phase à zéro », folded until the user opens them. « Le projet » SHALL start folded too. A folded card SHALL remember whether the user opened it. The phase view SHALL leave out « Résumés audio » (each step plays its own) and « Le projet ». A phase still in construction SHALL show its banner first.
 
 #### Scenario: Phase 2 of a project in phase 3
 - **WHEN** the user opens phase 2
 - **THEN** its tiles, « Avancement de la phase », « SourceBook de la phase », activity, « Livrable de la phase » (the dossier d'opportunité) and history are those of phase 2 only, laid out like the dashboard, its steps shown as a checklist or, with « Tableau », as its kanban board
 
 ### Requirement: One visual system
-The page SHALL draw every icon from one set of line icons, in the text's colour, never with emoji or text symbols. The states SHALL take their colours from the Hermes theme (done, current, waiting for the user, to come), so the page reads the same in the light and the dark theme. Colour SHALL also mark identity, never replacing the state: each phase SHALL have its own unique emblem — a shape no other phase has, filled with a gradient of its colour, with a white icon (0 · Installation slate circle with a package, 1 · Fiche d'initiative indigo rounded square with a bulb, 2 · Dossier d'opportunité teal hexagon with a compass, 3 · Dossier d'affaires purple shield with a briefcase, 4 · Planification amber octagon with a calendar, 5 · Réalisation blue diamond with a rocket, 6 · Clôture et bilan rose seal with an award), its number in a pip when large, glowing for the current phase and greyed while in construction — shown in « Avancement », the « Phase » tile, the project cards and table, and large in the header that opens each phase view (with the phase's number, name, state and what it is for); its colour SHALL underline its tab; each project SHALL have a badge of its initials on a colour drawn from its name, the same everywhere; each file SHALL show its type as a small coloured label (DOCX, PDF, MD, XLSX…); each section's title and each tile SHALL carry a tinted icon badge, and the status chips a light fill. A section with nothing to show SHALL say so in a dashed box with an icon and a sentence. Long names SHALL be cut with an ellipsis and shown whole in a tooltip. Switching tabs or the home's layout SHALL fade the new content in, and no animation SHALL run when the system asks for reduced motion.
+The page SHALL draw every icon from one set of line icons, in the text's colour, never with emoji or text symbols. The states SHALL take their colours from the Hermes theme (done, current, waiting for the user, to come), so the page reads the same in the light and the dark theme. Colour SHALL also mark identity, never replacing the state: each phase SHALL have its own unique emblem — a shape no other phase has, filled with a gradient of its colour, with a white icon (0 · Installation slate circle with a package, 1 · Fiche d'initiative indigo rounded square with a bulb, 2 · Dossier d'opportunité teal hexagon with a compass, 3 · Dossier d'affaires purple shield with a briefcase, 4 · Planification amber octagon with a calendar, 5 · Réalisation blue diamond with a rocket, 6 · Clôture et bilan rose seal with an award), its number in a pip when large, greyed for the phases to come — shown in « Avancement », the project cards and table, and large in the banner; its colour SHALL underline its tab and tint its banner, progress bars and main buttons; each project SHALL have a badge of its initials on a colour drawn from its name, the same everywhere; each file SHALL show its type as a small coloured label (DOCX, PDF, MD, XLSX…); each section's title and each tile SHALL carry a tinted icon badge, and the status chips a light fill. A section with nothing to show SHALL say so in a dashed box with an icon and a sentence. Long names SHALL be cut with an ellipsis and shown whole in a tooltip. The cards SHALL stand out from the page by a soft shadow, light on light and dark on dark. Switching tabs or the home's layout SHALL fade the new content in, and progress bars and rings SHALL fill. When a phase was finished since the user last saw the project, the page SHALL celebrate it once for a few seconds, naming the phase and the next one. No animation SHALL run when the system asks for reduced motion: the celebration is then a still card.
 
 #### Scenario: Dark theme
 - **WHEN** the user switches Hermes to the dark theme with a project's dashboard open
 - **THEN** the phase boxes, chips, checklist and tiles take the dark theme's colours, with no light pastel box left
+
+#### Scenario: A phase is approved
+- **WHEN** the agent closes phase 3 while the user looks at the project, or before their next visit
+- **THEN** « Phase 3 terminée ! » shows once with « La suite : 4 · Planification », then goes away by itself
 
 #### Scenario: Project list
 - **WHEN** the user chooses « Liste » on the home, then clicks « Phase »

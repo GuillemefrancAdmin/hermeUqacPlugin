@@ -51,6 +51,7 @@ BUDGET_ROWS = (("mise_en_oeuvre", "Travaux de mise en œuvre"), ("gestion_projet
                ("gestion_risques", "Gestion des risques"))
 RESERVE_ROWS = (("aleas", "Réserve pour aléas (risques connus)"), ("imprevus", "Réserve pour imprévus (risques inconnus)"))
 
+ACCENT = "0D9488"  # the colour of phase 2 (see fiche_docx.ACCENT)
 WIDTH = 10224  # the text width of a letter page with the fiche's margins, in twentieths of a point
 
 
@@ -67,14 +68,14 @@ def _hint(text: str) -> str:
 def _document_xml() -> str:
     two = [3400, 6824]
     body = [
-        fd._p("Dossier d'opportunité", style="Title", para_shade=fd.PALE),
-        fd._p("{{titre}}", color=fd.NAVY, size=24, para_shade=fd.PALE, after=300),
+        fd.band("Dossier d'opportunité", "{{titre}}", ACCENT, 400, 150, 150),
         fd._table(two, [fd._row([fd._cell(fd._label(label), two[0], fd.PALE), fd._cell(fd._value(ph, bold), two[1])])
                         for label, ph, bold in (
                             ("Projet", "{{titre}}", True), ("Code du projet", "{{code_projet}}", False),
                             ("Date", "{{date}}", False), ("Version", "{{version}}", True),
                             ("Statut", "{{statut}}", True), ("Organisme", "{{organisme}}", False),
                             ("Approuvé par", "{{approuve_par}}", False), ("Approuvé le", "{{approuve_le}}", False))]),
+        fd.PAGE_BREAK,  # the cover ends here
         _h("Historique des versions", 1),
         fd._p("{{tableau.historique}}"),
         _h("1. Description des besoins d'affaires", 1),
@@ -136,14 +137,14 @@ def _document_xml() -> str:
     sect = ('<w:sectPr><w:footerReference w:type="default" r:id="rIdFooter"/>'
             '<w:pgSz w:w="12240" w:h="15840"/>'
             '<w:pgMar w:top="1080" w:right="1008" w:bottom="1080" w:left="1008" w:header="567" w:footer="567" '
-            'w:gutter="0"/></w:sectPr>')
+            'w:gutter="0"/><w:titlePg/></w:sectPr>')
     return (f'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n'
-            f'<w:document xmlns:w="{fd.W_NS}" xmlns:r="{fd.R_NS}"><w:body>{"".join(body)}{sect}</w:body></w:document>')
+            f'<w:document xmlns:w="{fd.W_NS}" xmlns:r="{fd.R_NS}" xmlns:v="{fd.V_NS}"><w:body>{"".join(body)}{sect}</w:body></w:document>')
 
 
-def _styles_xml() -> str:
-    """The fiche's styles, plus a third heading level."""
-    styles = fd._styles_xml()
+def _styles_xml(accent: str = ACCENT) -> str:
+    """The fiche's styles with the document's *accent*, plus a third heading level."""
+    styles = fd._styles_xml(accent)
     heading3 = ('<w:style w:type="paragraph" w:styleId="Heading3"><w:name w:val="heading 3"/><w:basedOn w:val="Normal"/>'
                 '<w:next w:val="Normal"/><w:uiPriority w:val="9"/><w:qFormat/><w:pPr><w:keepNext/><w:keepLines/>'
                 '<w:spacing w:before="140" w:after="80"/><w:outlineLvl w:val="2"/></w:pPr>'

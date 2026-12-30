@@ -338,6 +338,10 @@ def word_layout(sb: Sandbox) -> None:
         if code == "FI":  # the paragraph after the last table is 1 point high: no blank last page
             expect(re.search(r'</w:tbl><w:p><w:pPr><w:spacing [^>]*w:line="20" w:lineRule="exact"/>.*?</w:p><w:sectPr', xml),
                    "FI: no blank last page", xml[-900:])
+        band = xml[:xml.index("<w:tbl>")]
+        expect(band.count("<v:rect ") == 2 and band.count('w:fill="2C3E6B"') == 3, f"{code}: the colour band, its text shaded too", band)
+        expect((xml.count('<w:br w:type="page"/>') == 1 and "<w:titlePg/>" in xml) is (code != "FI"),
+               f"{code}: a cover page for the two dossiers, none for the form")
         plain = xml.replace("\u00a0", " ")
         expect("100 %" not in plain, f"{code}: no « 100 % » without figures")
         expect(">0,0<" not in plain and "À préciser k$" not in plain, f"{code}: an unknown amount is « À préciser » alone")
@@ -681,6 +685,8 @@ def page_routes(sb: Sandbox) -> None:
     project = sb.new_project()
     base = f"/workspace/{project['id']}"
     card = cards(sb, project, 1)[0]
+    home = next(p for p in get(sb, "/projects")["projects"] if p["id"] == project["id"])
+    expect(home["next_step"] == card["title"] and home["approve"] is False, "the home gives the next action", home)
     post(sb, base + "/card", {"phase": 1, "task": card["id"]}, 400, "empty")
     post(sb, base + "/card", {"phase": 9, "task": card["id"], "title": "x"}, 400, "bad_phase")
     post(sb, base + "/card/comment", {"phase": 1, "task": card["id"], "body": "Bonjour"})
@@ -784,6 +790,8 @@ def page_review(sb: Sandbox) -> None:
             break
         finish_step(sb, folder, card["key"])
     expect(get(sb, base + "/review", kind="fiche")["document"]["approval"]["can"], "the approval step is the current one")
+    listed = next(p for p in get(sb, "/projects")["projects"] if p["id"] == project["id"])
+    expect(listed["approve"] and listed["next_step"] == card["title"], "« À faire aujourd'hui » offers the approval", listed)
     first = post(sb, base + "/request", {**ask, "kind": "approval"})["request"]
     post(sb, base + "/request", {**ask, "kind": "approval"}, 409, "not_now")  # once is enough
     post(sb, base + "/request/cancel", {"path": first["path"]})
@@ -793,6 +801,7 @@ def page_review(sb: Sandbox) -> None:
     has(sb.tool(TOOL, {"action": "resume", "project": folder}), "a changé depuis cette demande", "N'enregistre PAS")
     post(sb, base + "/request", {**ask, "kind": "values", "items": [{"label": "a", "value": "b"}]}, 409, "changed")
     home = next(p for p in get(sb, "/projects")["projects"] if p["id"] == project["id"])
+    expect(not home["approve"], "decided in the page: the approval is no longer offered", home)
     expect(home["requests"] == 1 and home["missing"] and home["phase_spans"][0]["phase"] == 1, "the home's card", home)
 
 
