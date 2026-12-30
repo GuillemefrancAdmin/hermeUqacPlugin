@@ -80,22 +80,30 @@ def E(id, lane, text, outline="standard", symbol="general", row="mid"):
 
 
 def GATE(n, pause="Pause (page 3)"):
-    """The step gate at the end of a band, three columns: the agent writes and records the step's summaries
-    (step_summary, id gate<n>); the user says whether they are right (rev<n>); then gives the go (go<n>)."""
+    """The step gate at the end of a band, two columns: the agent writes and records the step's summaries
+    (step_summary, id gate<n>); the user says, in one question, whether they are right and gives the go (go<n>)."""
     return [[T(f"gate{n}", "sys", "Résumé écrit et résumé audio de l'étape (step_summary), montrés à l'usager", "service")],
-            [{"id": f"rev{n}", "lane": "user", "kind": "gate", "text": "Résumés écrit et audio justes ?", "row": "top",
-              "below": True}],
-            [{"id": f"go{n}", "lane": "user", "kind": "gate", "text": "Passer à l'étape suivante ?", "row": "top",
-              "below": True},
+            [{"id": f"go{n}", "lane": "user", "kind": "gate", "text": "Résumés justes, on continue ?", "row": "top",
+              "below": True, "dx": -30},
              {**E(f"pz{n}", "user", pause, "throwing", "link", row="bottom"), "dx": 55}]]
 
 
 def GATE_FLOWS(n, back, nxt, above=12):
-    return [(f"gate{n}", f"rev{n}", ""), (f"rev{n}", f"go{n}", "Justes"),
-            (f"rev{n}", f"gate{n}", "Corriger le résumé", {"below": 16, "lane": "sys"}),
-            (f"rev{n}", back, "Revenir sur cette étape", {"above": above, "drop": 16}),
-            (f"go{n}", nxt, "Accepter"), (f"go{n}", f"pz{n}", "Pause"),
-            (f"rev{n}", f"pz{n}", "Pause", {"corner": True})]
+    return [(f"gate{n}", f"go{n}", ""), (f"go{n}", nxt, "Accepter"),
+            (f"go{n}", f"gate{n}", "Corriger le résumé", {"below": 16, "lane": "sys"}),
+            (f"go{n}", back, "Revenir sur cette étape", {"above": above, "drop": 16}),
+            (f"go{n}", f"pz{n}", "Pause", {"corner": True})]
+
+
+def FACTS():
+    """The facts the phase needs, asked once at its start (uqac_project « facts »)."""
+    return [[T("a_facts", "sys", "Les faits nécessaires au document (facts) : noter ceux qu'on sait déjà, demander les "
+               "autres une seule fois", "send")],
+            [T("u_facts", "user", "Pour chaque fait : sa valeur · Je l'ai · Je ne sais pas · Demander à quelqu'un", "user")]]
+
+
+def FACTS_DATA(code):
+    return ("u_facts", "ref", "d_facts", f"AAAAMMJJ_{code}_Faits.md : un fait inconnu reste « À préciser », jamais redemandé")
 
 
 def NOTE(id, lane, text):
@@ -107,10 +115,10 @@ BOARD = (f"Le couloir « Tableau kanban » est le tableau {LT}projet{GT}-1-fiche
          "« En attente de vous » ; à la reprise, une carte peut être rouverte. Chaque bande verticale est une étape : ses "
          f"tâches, sa carte et, dans le couloir audio, son résumé vocal en français {LT}NN{GT}-{LT}étape{GT}.mp3 et son texte .txt, "
          "écrits avant la porte de l'étape, et écoutés sous chaque étape du « Avancement de la phase » de la page UQAC Projets "
-         "(voir System · 6. Spoken summary of each step). " f"À la fin de chaque étape, trois colonnes : l'agent écrit le résumé écrit de l'étape et l'enregistre à voix haute "
-         "(step_summary : audio/&lt;NN&gt;-&lt;étape&gt;-resume.md, .mp3 et .txt) et montre le résumé écrit ; l'usager dit si "
-         "les deux résumés sont justes (sinon : Corriger le résumé, Revenir sur cette étape ou Pause) ; puis il donne son "
-         "accord pour passer à l'étape suivante (Accepter · Pause). Les deux réponses sont enregistrées dans "
+         "(voir System · 6. Spoken summary of each step). " f"À la fin de chaque étape, deux colonnes : l'agent écrit le résumé écrit de l'étape et l'enregistre à voix haute "
+         "(step_summary : audio/&lt;NN&gt;-&lt;étape&gt;-resume.md, .mp3 et .txt) et montre le résumé écrit ; l'usager répond à "
+         "une seule question : Accepter et continuer · Corriger le résumé · Revenir sur cette étape · Pause. Sa réponse est "
+         "enregistrée dans "
          "userreference/…_Questions-Reponses_Passages-etapes.md. " "Une étape d'approbation n'a pas "
          "d'autre porte : la décision de l'usager en tient lieu. Les couloirs gris sont les dossiers du projet "
          "(pointillés : la tâche qui écrit le fichier). Le couloir vert est le notebook SourceBook de la phase, « UQAC · "
@@ -148,6 +156,7 @@ PHASE1_PAGES = [
                 [T("u_in", "user", "Décrire son idée en texte libre (ses mots sont gardés)", "user")],
                 [T("a_in", "sys", "Reporter la fiche dans le gabarit (numéro et historique gardés), lister ce qui manque. "
                    "Plusieurs fiches : demander laquelle ; fiche approuvée : d'abord l'objet de la nouvelle version")],
+                *FACTS(),
                 *GATE(3),
                 [E("l1_out", "sys", "Suite : page 2, rondes", "throwing", "link")]]},
         ],
@@ -156,6 +165,7 @@ PHASE1_PAGES = [
             ("a_create", "ref", "q1", "AAAAMMJJ_FI_Questions-Reponses_1-Projet.md : nom, dossier, documents, idée ou fiche"),
             ("u_docs", "inp", "d_inputs", f"Documents de référence (copies), {LT}date{GT}_FI_Texte-colle-{LT}n{GT}.md"),
             ("a_review", "ref", "d_revue", "AAAAMMJJ_FI_Revue-documents.md : « Documents revus : n sur n »"),
+            FACTS_DATA("FI"),
             ("go1", "ref", "d_gates", "AAAAMMJJ_FI_Questions-Reponses_Passages-etapes.md : chaque passage d'étape, accepté ou non"),
         ],
         "flows": [
@@ -166,8 +176,9 @@ PHASE1_PAGES = [
             ("u_docs", "gate1", "C'est tout · Aucun document"), *GATE_FLOWS(1, "a_docs", "a_review"),
             ("a_review", "gate2", ""), *GATE_FLOWS(2, "a_review", "g_in"),
             ("g_in", "u_in", "Rien sur le projet, ou aucun document"), ("g_in", "a_in", "Une fiche existante"),
-            ("g_in", "gate3", "Des documents qui décrivent le projet", {"below": 22}),
-            ("u_in", "gate3", ""), ("a_in", "gate3", ""), *GATE_FLOWS(3, "g_in", "l1_out"),
+            ("g_in", "a_facts", "Des documents qui décrivent le projet", {"below": 22}),
+            ("u_in", "a_facts", ""), ("a_in", "a_facts", ""),
+            ("a_facts", "u_facts", ""), ("u_facts", "gate3", ""), *GATE_FLOWS(3, "g_in", "l1_out"),
         ],
     },
     {
@@ -479,10 +490,10 @@ def board(n, name, folder, code, approval):
             "« En attente de vous ». Chaque bande verticale est une étape : ses tâches, sa carte et, dans le couloir audio, son "
             f"résumé vocal en français {LT}NN{GT}-{LT}étape{GT}.mp3 et son texte .txt, écrits avant la porte de l'étape, et "
             "écoutés sous chaque étape du « Avancement de la phase » de la page UQAC Projets (voir System · 6. Spoken summary of "
-            "each step). " f"À la fin de chaque étape, trois colonnes : l'agent écrit le résumé écrit de l'étape et l'enregistre à voix haute "
-         "(step_summary : audio/&lt;NN&gt;-&lt;étape&gt;-resume.md, .mp3 et .txt) et montre le résumé écrit ; l'usager dit si "
-         "les deux résumés sont justes (sinon : Corriger le résumé, Revenir sur cette étape ou Pause) ; puis il donne son "
-         "accord pour passer à l'étape suivante (Accepter · Pause). Les deux réponses sont enregistrées dans "
+            "each step). " f"À la fin de chaque étape, deux colonnes : l'agent écrit le résumé écrit de l'étape et l'enregistre à voix haute "
+         "(step_summary : audio/&lt;NN&gt;-&lt;étape&gt;-resume.md, .mp3 et .txt) et montre le résumé écrit ; l'usager répond à "
+         "une seule question : Accepter et continuer · Corriger le résumé · Revenir sur cette étape · Pause. Sa réponse est "
+         "enregistrée dans "
          "userreference/…_Questions-Reponses_Passages-etapes.md. " "La pause se reprend avec /uqac resume. " + approval + " Les couloirs gris sont "
             "les dossiers du projet (pointillés : la tâche qui écrit le fichier). Le couloir vert « notebook de la phase » est "
             f"le notebook SourceBook « UQAC · {LT}projet{GT} · {n} · {name} » : créé au départ de la phase (start_phase), il "
@@ -598,6 +609,7 @@ PHASE2_PAGES = [
      "zones": [
          zone("k1", "Étape 1 · SourceBook du projet", "1. SourceBook du projet", "01-sourcebook", [
              *START(2, "Fiche d'initiative"),
+             *FACTS(),
              [T("ssb", "sys", "Constituer le SourceBook du projet (create_sourcebook) : la fiche, les questions et "
                 "réponses, les documents fournis", "service")],
              [T("srch", "sys", "Tirer l'objectif de la fiche, en déduire 4 à 8 sujets ; recherche approfondie de chacun "
@@ -622,6 +634,7 @@ PHASE2_PAGES = [
      ],
      "data": [
          *START_DATA(2, "Dossier d'opportunité"),
+         FACTS_DATA("DO"),
          ("ssb", "root", "d_nb", "AGENTS.md : Notebook SourceBook : nb_…"),
          ("ssb", "nb", "nb_proj", f"Notebook « UQAC · {LT}projet{GT} » : documents du projet"),
          ("srch", "ref", "d_web", "AAAAMMJJ_DO_References-web.md : chaque page web lue"),
@@ -636,7 +649,7 @@ PHASE2_PAGES = [
          ("s3nb", "nb", "nb_sol", f"Un notebook « UQAC · {LT}projet{GT} · {LT}solution{GT} » par solution"),
      ],
      "flows": [
-         ("start", "s0", ""), ("s0", "ssb", ""), ("ssb", "srch", ""), ("srch", "sart", ""), ("sart", "gate1", ""),
+         ("start", "s0", ""), ("s0", "a_facts", ""), ("a_facts", "u_facts", ""), ("u_facts", "ssb", ""), ("ssb", "srch", ""), ("srch", "sart", ""), ("sart", "gate1", ""),
          *GATE_FLOWS(1, "ssb", "s1a"),
          ("s1a", "u1", ""), ("u1", "s1", ""), ("s1", "gate2", ""), *GATE_FLOWS(2, "s1a", "r3"),
          *_r3[1], *GATE_FLOWS(3, "r3", "s3"),
@@ -692,6 +705,7 @@ PHASE3_PAGES = [
                 "« Aucun »", "user")],
              [T("s1b", "sys", "Lire chaque document en entier, l'ajouter au notebook du projet ; écrire le point de "
                 "départ", "script")],
+             *FACTS(),
              *GATE(1, P2)]),
          zone("k2", "Étape 2 · Besoins, portée, parties prenantes", "2. Besoins, portée, parties prenantes",
               "02-besoins-portee", _r32[0]),
@@ -710,6 +724,7 @@ PHASE3_PAGES = [
      "data": [
          *START_DATA(3, "Dossier d'affaires"),
          ("u1", "inp", "d_in", "Nouveaux documents (copies)"),
+         FACTS_DATA("DA"),
          ("s1b", "ref", "d_dep", "AAAAMMJJ_DA_Point-de-depart.md"),
          ("s1b", "nb", "nb_proj", "Nouveaux documents → notebook du projet"),
          *_r32[2],
@@ -719,7 +734,8 @@ PHASE3_PAGES = [
          ("u4", "ref", "q4", "…_DA_Questions-Reponses_4-Solution.md"),
      ],
      "flows": [
-         ("start", "s0", ""), ("s0", "s1", ""), ("s1", "u1", ""), ("u1", "s1b", ""), ("s1b", "gate1", ""),
+         ("start", "s0", ""), ("s0", "s1", ""), ("s1", "u1", ""), ("u1", "s1b", ""), ("s1b", "a_facts", ""),
+         ("a_facts", "u_facts", ""), ("u_facts", "gate1", ""),
          *GATE_FLOWS(1, "s1", "r2"), *_r32[1], *GATE_FLOWS(2, "r2", "s3"),
          ("s3", "s3b", ""), ("s3b", "gate3", ""), *GATE_FLOWS(3, "s3", "r4"),
          ("r4", "u4", ""), ("u4", "gate4", ""), *GATE_FLOWS(4, "r4", "l1_out"),

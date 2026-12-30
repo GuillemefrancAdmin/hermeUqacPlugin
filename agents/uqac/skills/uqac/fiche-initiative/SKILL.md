@@ -1,7 +1,7 @@
 ---
 name: fiche-initiative
 description: "Rédiger la nouvelle version de la fiche d'initiative d'un projet UQAC (formulaire FO-STI-001), en document Word, à partir des documents de référence de l'usager, d'une idée ou d'une fiche existante, après des rondes grill-me."
-version: 0.9.2
+version: 0.9.3
 author: "GuillemefrancAdmin"
 license: MIT
 platforms: [linux, macos, windows]
@@ -114,6 +114,12 @@ Sans aucun document, il n'y a pas de revue : passe à l'étape 1c.
   texte libre, et garde ses mots. Tous les champs du gabarit restent à établir.
 
 Enregistre ces questions et réponses dans le thème **1-Projet**.
+
+### 1d. Les faits nécessaires
+
+Avant la première ronde, et avant de terminer la carte `depart` : « Faits nécessaires à la phase » dans tes instructions
+(`facts`, phase 1), en partant de ce que les documents et l'idée établissent déjà. Les rondes de l'étape 2 ne redemandent
+pas ce que l'usager ne sait pas.
 
 ## 2. Comprendre le besoin (skill grill-me)
 
@@ -262,15 +268,15 @@ approbation (redonne alors le lien de la fiche et le formulaire d'approbation).
 étape de ce skill, dans l'ordre, liées entre elles ; la première, `initialisation` (le projet et ses documents de référence), est l'étape courante. Le tableau est la
 référence de l'avancement (voir « Tableau kanban de chaque phase » dans tes instructions). À la fin de chaque étape,
 suis « Passage d'une étape à la suivante » dans tes instructions : `step_summary` (le résumé écrit et le résumé audio
-de l'étape, dans `1-fiche-initiative/audio/`), les deux questions à l'usager, puis `uqac_project` avec
+de l'étape, dans `1-fiche-initiative/audio/`), la question à l'usager, puis `uqac_project` avec
 `{"action": "card_done", "project": <dossier du projet>, "phase": 1, "card": <clé>, "summary": <une ligne : ce qui a été fait>,
-"review": <réponse : résumés justes>, "gate": <réponse : accord pour passer>}` ; l'étape suivante devient l'étape courante.
+"gate": <sa réponse>}` ; l'étape suivante devient l'étape courante.
 
 | Ordre | Clé | Étape du skill | Terminée quand |
 |---|---|---|---|
 | 1 | `initialisation` | `/uqac newProject`, puis 1a | Le projet est créé (nom, dossier) et l'usager a choisi « C'est tout » ou « Aucun document » ; les documents sont copiés. Le résumé audio raconte les deux : le projet créé et les documents reçus. |
 | 2 | `revue` | 1b | Chaque document est revu en entier et la revue est écrite (sans document : « aucun document »). |
-| 3 | `depart` | 1c | L'idée ou la fiche de départ est connue. |
+| 3 | `depart` | 1c, 1d | L'idée ou la fiche de départ est connue, et les faits nécessaires sont demandés. |
 | 4 | `personnes` | 2 (thème 2-Personnes) | Les champs du thème ont une réponse ou sont assumés « À préciser ». |
 | 5 | `besoin` | 2 (thème 3-Besoin) | Les champs du thème et les angles de découverte ont une réponse ou sont « À préciser ». |
 | 6 | `qualification` | 2 (thème 4-Qualification) | Les champs du thème ont une réponse ou sont assumés « À préciser ». |

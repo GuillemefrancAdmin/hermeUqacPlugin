@@ -71,7 +71,7 @@ It listens on this computer only, and refuses requests from web pages of other s
 3. To finish a step, send what the agent sends once the user has agreed:
    - `{"action": "step_summary", "project": folder, "card": "initialisation", "summary": "…", "audio": "…"}`
    - `{"action": "card_done", "project": folder, "card": "initialisation", "summary": "…",
-     "review": "Le résumé écrit et le résumé audio sont justes", "gate": "Accepter et passer à l'étape suivante"}`
+     "gate": "Accepter et continuer"}`
 4. `dashboard_api` `GET /workspace/{id}/phases` shows what the page would show.
 5. `sample_document` `fiche`, then `{"action": "write_fiche", "project": folder, "fiche": …}`, then `read_file` on
    the .docx.

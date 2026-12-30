@@ -73,23 +73,41 @@ The cards SHALL be created without an assignee, so that Hermes runs no agent on 
 - **THEN** none of its cards has an assignee
 
 ### Requirement: The user accepts every step change
-In every phase, the move from one step to the next SHALL be approved by the user in two questions, after seeing the step's summaries. When the step's work is done, the agent SHALL call `uqac_project` `step_summary` with the written summary (`summary`) and the same told aloud (`audio`): the tool SHALL write `<phase>/audio/<NN>-<key>-resume.md` and record `<phase>/audio/<NN>-<key>.mp3` with its `.txt`. The agent SHALL show the written summary in full and ask with `clarify` « Étape <n> : le résumé écrit et le résumé audio sont-ils justes ? », choices exactly « Le résumé écrit et le résumé audio sont justes », « Corriger le résumé », « Revenir sur cette étape », « Pause : on continue plus tard »; « Corriger le résumé » SHALL lead to a new `step_summary` and the same question. Only then it SHALL ask « Passer à l'étape suivante ? », choices exactly « Accepter et passer à l'étape suivante », « Pause : on continue plus tard ». `card_done` SHALL refuse to finish a step without its written summary, without `review` = « Le résumé écrit et le résumé audio sont justes » or without `gate` = « Accepter… »; an approval step whose last question already is the user's decision (« Approuver » or « Modifier ») SHALL pass that decision as `gate`, with its `audio`. `card_gate` SHALL record « Revenir sur cette étape » (with what the user wants changed) or « Pause » and note it on the step's card, which stays current. Every gate (questions, choices, answers) SHALL be appended to `<phase>/userreference/<AAAAMMJJ>_<Phase>_Questions-Reponses_Passages-etapes.md`.
+In every phase, the move from one step to the next SHALL be approved by the user in one question, after seeing the step's summaries. When the step's work is done, the agent SHALL call `uqac_project` `step_summary` with the written summary (`summary`) and the same told aloud (`audio`): the tool SHALL write `<phase>/audio/<NN>-<key>-resume.md` and record `<phase>/audio/<NN>-<key>.mp3` with its `.txt`. The agent SHALL show the written summary in full and ask with `clarify`, in one question, « Étape <n> : Les résumés écrit et audio sont-ils justes, et passe-t-on à l'étape suivante ? », choices exactly « Accepter et continuer », « Corriger le résumé », « Revenir sur cette étape », « Pause : on continue plus tard »; « Corriger le résumé » SHALL lead to a new `step_summary` and the same question. `card_done` SHALL refuse to finish a step without its written summary or without `gate` = « Accepter… »; an approval step whose last question already is the user's decision (« Approuver » or « Modifier ») SHALL pass that decision as `gate`, with its `audio`. `card_gate` SHALL record « Revenir sur cette étape » (with what the user wants changed) or « Pause » and note it on the step's card, which stays current. Every gate (questions, choices, answers) SHALL be appended to `<phase>/userreference/<AAAAMMJJ>_<Phase>_Questions-Reponses_Passages-etapes.md`.
 
 #### Scenario: Step finished without its summaries
 - **WHEN** the agent calls `card_done` on « initialisation » before `step_summary`
 - **THEN** the step stays current and the tool tells the agent to write and record the step's summaries first
 
-#### Scenario: Summaries not yet confirmed
-- **WHEN** the summaries exist but the agent calls `card_done` with `gate` « Accepter… » and no `review`
-- **THEN** the step stays current and the tool tells the agent to ask whether the written and spoken summaries are right
+#### Scenario: No answer yet
+- **WHEN** the summaries exist but the agent calls `card_done` without `gate`, or with « Pause… »
+- **THEN** the step stays current and the tool tells the agent to ask the step gate
 
 #### Scenario: The user approves the step
-- **WHEN** the user answers « Le résumé écrit et le résumé audio sont justes », then « Accepter et passer à l'étape suivante »
-- **THEN** `card_done` finishes the step, the next becomes current, and both answers are in the step gates file
+- **WHEN** the user answers « Accepter et continuer »
+- **THEN** `card_done` finishes the step, the next becomes current with no other question, and the answer is in the step gates file
 
 #### Scenario: The user comes back to a step
 - **WHEN** the user answers « Revenir sur cette étape » and asks to add a quote to the documents
-- **THEN** `card_gate` records the answer and the request in the step gates file, notes it on the card, and the agent redoes the step, its summaries and both questions
+- **THEN** `card_gate` records the answer and the request in the step gates file, notes it on the card, and the agent redoes the step, its summaries and the question
+
+### Requirement: The facts of a phase are asked once
+Phases 1 to 3 SHALL list in `agents/phases.yaml` (`facts`) the facts their document needs. `uqac_project` `facts` SHALL list them with what was said of each, and what was said in the earlier phases; with `facts` = [{`fact`, `state`, `value`, `who`}] it SHALL write each one as known (with its value), « Je ne sais pas » or « À demander » (with who to ask) in `<phase>/userreference/<AAAAMMJJ>_<Phase>_Faits.md`, keep the facts not named and any text around the table, and save nothing when one entry is invalid. `start_phase` SHALL tell the agent to do it first. The agent SHALL ask only the facts the project's files do not establish, once, at the start of the phase, and SHALL NOT ask again about a fact the user does not know: it is « À préciser » in the document. `resume` SHALL list the facts and where each stands.
+
+#### Scenario: A fact the user does not know
+- **WHEN** the user answers « Je ne sais pas » for the budget at the start of phase 2
+- **THEN** the facts file says so, `resume` tells the agent not to ask it again, and the dossier says « À préciser »
+
+#### Scenario: Someone else has the answer
+- **WHEN** the user answers « Demander à quelqu'un » and names the finance service
+- **THEN** the facts file keeps who to ask, and the agent asks once at the next resume whether the answer arrived
+
+### Requirement: The phase diagrams follow the steps
+The diagrams of `docs/diagrams/hermes command workflow` for phases 1 to 6 SHALL be exactly what `scripts/phase-diagrams.py` generates, with one band per step of `agents/phases.yaml`, in order, under its number and key. A check SHALL fail otherwise.
+
+#### Scenario: A step is added
+- **WHEN** a step is added to `agents/phases.yaml` and the diagram script is not changed
+- **THEN** the check `phase_diagrams` fails and names the phase
 
 ### Requirement: Missing steps added on resume
 Creating a board again, or resuming a project, SHALL add the missing steps of `agents/phases.yaml` in order, after the existing ones, without duplicating a card. A board made before its steps were chained SHALL take over the state of its old card: `entree` by `documents`, `revue` and `depart`, `details` by `relecture`, `valider-details` by `besoins-portee`. Old cards merged into one step SHALL give it their state: `nom-dossier` and `documents` become `initialisation`, done when both were done; the old cards are archived. A step's spoken summary recorded under its old number SHALL still be found by its key.

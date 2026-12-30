@@ -2355,34 +2355,31 @@ def complete_card(root: Path, phase: int, key: str, summary: str = "", audio: st
 
 
 # --- Step gate: the user accepts every move from one step to the next ----------------------------------
-GATE_ACCEPT = "Accepter et passer à l'étape suivante"
+GATE_ACCEPT = "Accepter et continuer"
+REVIEW_FIX = "Corriger le résumé"
 GATE_BACK = "Revenir sur cette étape"
 GATE_PAUSE = "Pause : on continue plus tard"
-GATE_CHOICES = (GATE_ACCEPT, GATE_BACK, GATE_PAUSE)
+GATE_CHOICES = (GATE_ACCEPT, REVIEW_FIX, GATE_BACK, GATE_PAUSE)
+GATE_QUESTION = "Les résumés écrit et audio sont-ils justes, et passe-t-on à l'étape suivante ?"
 PHASE_CODES = ("FI", "DO", "DA", "PLAN", "REAL", "CLOT")
 GATE_THEME = "Passages-etapes"
-REVIEW_OK = "Le résumé écrit et le résumé audio sont justes"
-REVIEW_FIX = "Corriger le résumé"
-REVIEW_CHOICES = (REVIEW_OK, REVIEW_FIX, GATE_BACK, GATE_PAUSE)
-GO_CHOICES = (GATE_ACCEPT, GATE_PAUSE)
 SUMMARY_SUFFIX = "-resume.md"  # <phase folder>/audio/<NN>-<key>-resume.md, the step's written summary
-GATE_RULE = (f"Step gate: the user approves every move to the next step, in two questions. (1) When the step's work is "
+_GATE_LIST = "[" + ", ".join(f"« {c} »" for c in GATE_CHOICES) + "]"
+GATE_RULE = (f"Step gate: the user approves every move to the next step, in one question. (1) When the step's work is "
              f"done: uqac_project step_summary with « card », « summary » (the written summary: what was examined, "
              f"decided and why, the files written, what comes next; a few short paragraphs or bullets) and « audio » (the "
              f"same told aloud in 4 to 8 plain sentences). Show the written summary in full in the chat and say where the "
-             f"recording is (the page plays it under the step). (2) Ask with clarify « Étape <n> : le résumé écrit et le "
-             f"résumé audio sont-ils justes ? », choices exactly [« {REVIEW_OK} », « {REVIEW_FIX} », « {GATE_BACK} », "
-             f"« {GATE_PAUSE} »]. « {REVIEW_FIX} » : ask what to change if unclear, step_summary again, ask (2) again. "
-             f"« {GATE_BACK} » or « Pause » : card_gate with « gate » = the answer and « summary » = what the user wants "
-             f"changed (empty for a pause); redo the step and start again at (1), or pause. (3) Only after "
-             f"« {REVIEW_OK[:20]}… » : ask with clarify « Passer à l'étape suivante ? », choices exactly "
-             f"[« {GATE_ACCEPT} », « {GATE_PAUSE} »]. « {GATE_ACCEPT[:8]} » : card_done with « review » = the answer to (2) "
-             f"and « gate » = the answer to (3). « Pause » : card_gate. card_done refuses a step without its summaries and "
-             f"both answers. An approval step, whose last question already is the user's decision (« Approuver » or "
-             f"« Modifier »), asks nothing more: its card_done passes that decision as « gate », with « audio ».")
+             f"recording is (the page plays it under the step). (2) Ask with clarify, in ONE question, « Étape <n> : "
+             f"{GATE_QUESTION} », choices exactly {_GATE_LIST}. « {GATE_ACCEPT} » : card_done with « gate » = the answer; "
+             f"ask nothing more and start the next step. « {REVIEW_FIX} » : ask what to change if unclear, step_summary "
+             f"again, ask (2) again. « {GATE_BACK} » or « Pause » : card_gate with « gate » = the answer and « summary » = "
+             f"what the user wants changed (empty for a pause); redo the step and start again at (1), or pause. card_done "
+             f"refuses a step without its summaries and this answer. An approval step, whose last question already is the "
+             f"user's decision (« Approuver » or « Modifier »), asks nothing more: its card_done passes that decision as "
+             f"« gate », with « audio ».")
 
 
-def _gate_log(root: Path, phase: int, key: str, summary: str, answer: str, note: str = "", review: str = "") -> str:
+def _gate_log(root: Path, phase: int, key: str, summary: str, answer: str, note: str = "") -> str:
     """Append one step gate (question, choices, answer) to the phase's questions-and-answers file of step gates,
     <phase>/userreference/<yyyymmdd>_<code>_Questions-Reponses_Passages-etapes.md (created the first time)."""
     folder = root / PHASE_FOLDERS[phase - 1] / USER_REF
@@ -2396,9 +2393,8 @@ def _gate_log(root: Path, phase: int, key: str, summary: str, answer: str, note:
         text = "" if path.is_file() else (f"# {_phase_name(phase)} : passages d'une étape à la suivante\n\n"
                                           f"Projet : {_project_name(root)}\n")
         text += (f"\n### {head} — {datetime.now():%d/%m/%Y %H:%M}\n"
-                 f"- Question : {head.split(' · ')[0]} terminée : {summary or '(sans résumé)'}. Passer à l'étape suivante ?\n"
-                 + (f"- Résumés écrit et audio : {review}\n" if review else "")
-                 + f"- Choix : {' · '.join(GO_CHOICES if review else GATE_CHOICES)}\n- Réponse : {answer}\n"
+                 f"- Question : {head.split(' · ')[0]} terminée : {summary or '(sans résumé)'}. {GATE_QUESTION}\n"
+                 f"- Choix : {' · '.join(GATE_CHOICES)}\n- Réponse : {answer}\n"
                  + (f"- Précision : {note}\n" if note else ""))
         with path.open("a", encoding="utf-8") as f:
             f.write(text)
@@ -2414,6 +2410,133 @@ def _gate_answer(gate: str) -> str | None:
         if g.startswith(word):
             return choice
     return None
+
+
+# --- The facts a phase needs: asked once, at its start ---------------------------------------------------
+FACT_STATES = {"known": "Connu", "unknown": "Je ne sais pas", "ask": "À demander"}
+FACT_HEAD = ("Fait", "État", "Valeur", "À qui demander", "Mis à jour")
+FACT_RULE = ("Facts of the phase, asked once at its start: first give « known » to each fact the project's files already "
+             "establish; ask the others with clarify, one question per fact (at most 5 a form), choices exactly [« Je ne sais "
+             "pas », « Demander à quelqu'un », « Je l'ai : à donner dans les questions »] (the user can type the value). Save "
+             "the answers with action « facts » (« facts »: [{fact, state, value, who}]). Then never ask again about a fact "
+             "« Je ne sais pas » or « À demander »: write « À préciser » in the document.")
+
+
+def _facts_file(root: Path, phase: int) -> Path:
+    """<phase>/userreference/<yyyymmdd>_<code>_Faits.md: the existing one, else its name today."""
+    folder, code = root / PHASE_FOLDERS[phase - 1] / USER_REF, PHASE_CODES[phase - 1]
+    existing = sorted(folder.glob(f"*_{code}_Faits.md"))
+    return existing[-1] if existing else folder / f"{datetime.now():%Y%m%d}_{code}_Faits.md"
+
+
+def _table_cells(line: str) -> list[str]:
+    return [c.strip().replace("\\|", "|") for c in re.split(r"(?<!\\)\|", line.strip())[1:-1]]
+
+
+def _first_table(lines: list[str]) -> tuple[int, int]:
+    """Where the first Markdown table of *lines* starts and ends (its end twice when there is none)."""
+    start = next((i for i, line in enumerate(lines) if line.lstrip().startswith("|")), len(lines))
+    end = next((i for i in range(start, len(lines)) if not lines[i].lstrip().startswith("|")), len(lines))
+    return start, end
+
+
+def phase_facts(root: Path, phase: int) -> list[dict[str, str]]:
+    """The facts the phase needs (« facts » of agents/phases.yaml), then those added, each with what the user said of it:
+    state « known », « unknown », « ask », or empty when it was not asked yet. Raises OSError on an unreadable file."""
+    rows = {name.casefold(): {"fact": name, "state": "", "value": "", "who": "", "updated": ""}
+            for name in (str(f).strip() for f in _phase_spec(phase).get("facts") or []) if name}
+    path = _facts_file(root, phase)
+    if path.is_file():
+        states = {label.casefold(): key for key, label in FACT_STATES.items()}
+        lines = path.read_text(encoding="utf-8", errors="replace").splitlines()
+        for line in lines[slice(*_first_table(lines))]:
+            cells = _table_cells(line)
+            if len(cells) < 2 or cells[0] == FACT_HEAD[0] or not cells[0].strip("-: "):
+                continue
+            cells += [""] * (5 - len(cells))
+            rows[cells[0].casefold()] = {"fact": cells[0], "state": states.get(cells[1].casefold(), ""), "value": cells[2],
+                                         "who": cells[3], "updated": cells[4]}
+    return list(rows.values())
+
+
+def _fact_line(row: dict[str, str]) -> str:
+    said = {"known": f"connu : {row['value'] or 'à donner dans les questions'}", "unknown": "l'usager ne sait pas",
+            "ask": f"à demander{' à ' + row['who'] if row['who'] else ''}"}.get(row["state"], "pas encore demandé")
+    return f"- {row['fact']} — {said}"
+
+
+def save_facts(root: Path, phase: int, given: Any) -> str:
+    """``facts``: list the facts the phase needs, or write what the user said of them."""
+    try:
+        rows = phase_facts(root, phase)
+    except OSError as exc:
+        return f"✗ Faits de la phase illisibles ({exc})."
+    if not given:
+        if not rows:
+            return f"✓ La phase {phase} n'a pas de liste de faits à demander."
+        lines = [f"✓ Faits nécessaires à la phase {phase} :"] + [_fact_line(r) for r in rows]
+        for before in range(1, phase):
+            try:
+                said = [_fact_line(r) for r in phase_facts(root, before) if r["state"]]
+            except OSError as exc:
+                said = [f"⚠ illisibles ({exc})"]
+            if said:
+                lines += [f"Déjà dits à la phase {before} (ne les redemande pas) :"] + said
+        return "\n".join(lines) + "\n" + FACT_RULE
+    if not isinstance(given, list):
+        return "✗ « facts » must be a list of {fact, state, value, who}. Nothing saved."
+    by_name = {r["fact"].casefold(): r for r in rows}
+    clean = lambda v: " ".join(str(v or "").split())
+    for item in given:
+        name, state = (clean(item.get("fact")), clean(item.get("state")).casefold()) if isinstance(item, dict) else ("", "")
+        state = next((k for k, label in FACT_STATES.items() if state in (k, label.casefold())), "")
+        if not name or not state:
+            return f"✗ Each fact needs « fact » and « state » ({', '.join(FACT_STATES)}): {item!r}. Nothing saved."
+        old = by_name.get(name.casefold())
+        value = clean(item.get("value")) or (old["value"] if old and old["state"] == state == "known" else "")
+        row = {"fact": old["fact"] if old else name, "state": state, "value": value if state == "known" else "",
+               "who": (clean(item.get("who")) or (old["who"] if old else "")) if state == "ask" else "",
+               "updated": f"{datetime.now():%d/%m/%Y}"}
+        by_name[name.casefold()] = row
+    cell = lambda v: v.replace("|", "\\|")
+    table = ["| " + " | ".join(FACT_HEAD) + " |", "|" + "---|" * len(FACT_HEAD)]
+    table += ["| " + " | ".join(cell(v) for v in (r["fact"], FACT_STATES.get(r["state"], "Pas encore demandé"), r["value"],
+                                                  r["who"], r["updated"])) + " |" for r in by_name.values()]
+    path = _facts_file(root, phase)
+    try:
+        if path.is_file():  # what the user wrote around the table stays
+            lines = path.read_text(encoding="utf-8").splitlines()
+            start, end = _first_table(lines)
+            lines[start:end] = table
+        else:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            lines = [f"# {_phase_name(phase)} : faits nécessaires", "", f"Projet : {_project_name(root)}", "",
+                     "Demandés une seule fois, au début de la phase. « Je ne sais pas » et « À demander » restent "
+                     "« À préciser » dans le document.", "", *table]
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        return f"✗ Faits non enregistrés ({exc})."
+    left = [r["fact"] for r in by_name.values() if not r["state"]]
+    return (f"✓ Faits enregistrés : {path.relative_to(root).as_posix()}"
+            + (f"\nPas encore demandés : {' ; '.join(left)}" if left else "") + "\n" + FACT_RULE)
+
+
+def _facts_state(root: Path, phase: int) -> list[str]:
+    """The section of « resume » on the phase's facts."""
+    try:
+        rows = phase_facts(root, phase)
+    except OSError as exc:
+        warn("Faits de la phase illisibles", exc)
+        return []
+    if not rows:
+        return []
+    lines = ["", "## Faits nécessaires à la phase"]
+    if not any(r["state"] for r in rows):
+        return lines + ["Pas encore demandés (action « facts ») : fais-le seulement si les questions de la phase ne sont pas "
+                        "déjà faites."]
+    return lines + [_fact_line(r) for r in rows] + [
+        "« l'usager ne sait pas » : ne le redemande pas, c'est « À préciser ». « à demander » : demande une seule fois, à "
+        "cette reprise, si la réponse est arrivée."]
 
 
 def step_summary_file(root: Path, phase: int, key: str) -> Path | None:
@@ -2443,28 +2566,23 @@ def step_summary(root: Path, phase: int, key: str, summary: str, audio: str) -> 
     spoken = record_step_audio(root, phase, key, audio)
     rel = path.relative_to(root).as_posix()
     return (f"✓ Résumé écrit : {rel}\n{spoken}\nShow the written summary in full, say the recording plays under the step "
-            f"in the UQAC Projets page, then ask « Étape {number} : le résumé écrit et le résumé audio sont-ils justes ? » "
-            f"[« {REVIEW_OK} », « {REVIEW_FIX} », « {GATE_BACK} », « {GATE_PAUSE} »].")
+            f"in the UQAC Projets page, then ask, in one question, « Étape {number} : {GATE_QUESTION} » {_GATE_LIST}.")
 
 
-def gated_card_done(root: Path, phase: int, key: str, summary: str, audio: str | None, gate: str,
-                    review: str = "") -> str:
-    """``card_done`` from the agent: only once the user found the step's written and spoken summaries right and
-    gave the go to the next step (step gate). An approval step's own decision is its gate."""
+def gated_card_done(root: Path, phase: int, key: str, summary: str, audio: str | None, gate: str) -> str:
+    """``card_done`` from the agent: only once the step has its written and spoken summaries and the user, who saw
+    them, accepted to go on (step gate). An approval step's own decision is its gate."""
     decision = (gate or "").strip().lower().startswith(("approuver", "modifier"))  # an approval step's own decision
     if not decision:
         path = step_summary_file(root, phase, key)
         if path is None or not path.is_file():
             return ("✗ Étape non terminée : pas encore de résumé écrit et audio de l'étape (step_summary). " + GATE_RULE)
-        if not (review or "").strip().lower().startswith(REVIEW_OK[:20].lower()):
-            return ("✗ Étape non terminée : l'usager n'a pas confirmé que le résumé écrit et le résumé audio sont justes. "
-                    + GATE_RULE)
         if _gate_answer(gate) != GATE_ACCEPT:
             return "✗ Étape non terminée : l'usager n'a pas donné son accord pour passer à l'étape suivante. " + GATE_RULE
         audio = None  # recorded by step_summary, already checked by the user
     result = complete_card(root, phase, key, summary, audio)
     if result.startswith("✓"):
-        result += "\n" + _gate_log(root, phase, key, summary, gate.strip(), review=(review or "").strip())
+        result += "\n" + _gate_log(root, phase, key, summary, gate.strip())
         result += "\n" + _quiet_sync(root, phase)  # the step's documents and web references go in the phase's notebook
     return result
 
@@ -2480,6 +2598,9 @@ def gate_not_accepted(root: Path, phase: int, key: str, gate: str, note: str = "
     """``card_gate``: the user chose « Revenir sur cette étape » or « Pause » at a step gate: recorded, and noted
     on the step's card; the step stays current."""
     answer = _gate_answer(gate)
+    if (gate or "").strip().lower().startswith("corriger"):
+        return (f"✗ « {REVIEW_FIX} » : rien à enregistrer. Call step_summary again with the corrected « summary » and "
+                "« audio », then ask the step gate again.")
     if answer is None or answer == GATE_ACCEPT:
         return (f"✗ « gate » must be « {GATE_BACK} » or « {GATE_PAUSE} » ; for « {GATE_ACCEPT} », call card_done "
                 "with « gate ».")
@@ -3320,6 +3441,7 @@ def project_state(root: Path) -> str:
         if silent:
             lines += ["", "Étapes terminées sans résumé audio (fais-le avec card_audio, à partir de leur résultat et "
                       "des fichiers) : " + ", ".join(f"{c['title']} [{c['key']}]" for c in silent)]
+    lines += _facts_state(root, phase)
     lines += ["", f"## Questions et réponses ({folder.name}/{USER_REF}/)"]
     qa_files = sorted((folder / USER_REF).glob("*.md"))
     revue_time = 0.0
@@ -3498,7 +3620,9 @@ def start_phase(root: Path, phase: int) -> str:
     text = (re.sub(r"(?m)^Tableau kanban : .*$", board, text, count=1) if re.search(r"(?m)^Tableau kanban : ", text)
             else text.replace(current, f"{current}\n{board}", 1))
     path.write_text(text, encoding="utf-8")
-    return f"✓ AGENTS.md: {current}.\n" + create_phase_board(root, phase) + "\n" + _quiet_sync(root, phase)
+    return f"✓ AGENTS.md: {current}.\n" + create_phase_board(root, phase) + "\n" + _quiet_sync(root, phase) \
+        + ("\nNext, before the phase's other work: action « facts », the facts this phase needs. " + FACT_RULE
+           if _phase_spec(phase).get("facts") else "")
 
 
 def restart_phase(root: Path, phase: int) -> str:
@@ -3587,13 +3711,13 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
                       "write_dossier", "read_dossier", "write_affaires", "read_affaires", "open_file", "read_fiche",
                       "list_references", "save_state", "resume", "list_projects", "card_wait", "card_start", "card_note", "card_reopen",
                       "card_add", "create_sourcebook", "restart_phase", "card_audio", "card_gate", "step_summary", "phase_sourcebook",
-                      "web_refs", "page_request_done"):
+                      "facts", "web_refs", "page_request_done"):
         return ("Unknown action. Use « create », « create_sourcebook », « pick_folder », « pick_file », « save_file », « start_phase », "
                 "« card_done », « step_summary », « write_fiche », « write_dossier », « write_affaires », « open_file », « read_fiche », "
                 "« read_dossier », « read_affaires », "
                 "« list_references », « save_state », "
                 "« resume », « list_projects », « card_wait », « card_start », « card_note », « card_reopen », « card_add », "
-                "« card_audio », « card_gate », « phase_sourcebook », « web_refs » or « page_request_done ».")
+                "« card_audio », « card_gate », « phase_sourcebook », « web_refs », « facts » or « page_request_done ».")
     root = _uqac_root(str(args.get("project") or ""))
     if root is None:
         return "✗ « project » must be the full path of a UQAC project folder (its AGENTS.md has « Type : UQAC »)."
@@ -3603,7 +3727,7 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
                                 2 if action in ("write_dossier", "read_dossier", "create_sourcebook") else
                                 3 if action in ("write_affaires", "read_affaires") else 0))
         if action in ("save_state", "resume", "card_wait", "card_start", "card_note", "card_reopen", "card_add",
-                      "card_done", "card_audio", "card_gate", "step_summary", "phase_sourcebook", "web_refs",
+                      "card_done", "card_audio", "card_gate", "step_summary", "phase_sourcebook", "web_refs", "facts",
                       "page_request_done") and not args.get("phase"):
             phase = _current_phase_of(root)
     except (TypeError, ValueError):
@@ -3654,6 +3778,8 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
         return record_step_audio(root, phase, str(args.get("card") or "").strip(), str(args.get("audio") or ""))
     if action == "phase_sourcebook":
         return sync_phase_sourcebook(root, phase)
+    if action == "facts":
+        return save_facts(root, phase, args.get("facts"))
     if action == "web_refs":
         return add_web_refs(root, phase, args.get("refs"))
     if action == "step_summary":
@@ -3663,7 +3789,7 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
         return gate_not_accepted(root, phase, str(args.get("card") or "").strip(), str(args.get("gate") or ""),
                                  str(args.get("summary") or "").strip())
     return gated_card_done(root, phase, str(args.get("card") or "").strip(), str(args.get("summary") or "").strip(),
-                           str(args.get("audio") or ""), str(args.get("gate") or ""), str(args.get("review") or ""))
+                           str(args.get("audio") or ""), str(args.get("gate") or ""))
 
 
 PROJECT_TOOL_SCHEMA = {
@@ -3719,17 +3845,19 @@ PROJECT_TOOL_SCHEMA = {
                     "the step's summary (<phase>/audio/<NN>-<card>-resume.md) and records it told aloud in French (<NN>-<card>.mp3, with its .txt); "
                     "« card_audio » (« card », « audio ») records or redoes it for a step already done. action "
                     "« page_request_done » (« path », « summary »): close a request the user made in the UQAC Projets page, "
-                    "listed by « resume », once it is done. " + GATE_RULE + " "
+                    "listed by « resume », once it is done. action « facts »: the facts the phase's document needs. "
+                    + FACT_RULE + " " + GATE_RULE + " "
                     + WEB_REFS_RULE),
     "parameters": {
         "type": "object",
         "properties": {
             "action": {"type": "string", "enum": ["create", "create_sourcebook", "restart_phase", "pick_folder", "pick_file", "save_file", "start_phase", "card_done", "card_audio", "step_summary", "write_fiche", "write_dossier", "write_affaires", "open_file", "read_fiche", "read_dossier", "read_affaires", "list_references", "save_state", "resume", "list_projects",
-                                                   "card_wait", "card_start", "card_note", "card_reopen", "card_add", "card_gate", "phase_sourcebook", "web_refs", "page_request_done"]},
+                                                   "card_wait", "card_start", "card_note", "card_reopen", "card_add", "card_gate", "phase_sourcebook", "web_refs", "facts", "page_request_done"]},
+            "facts": {"type": "array", "items": {"type": "object", "properties": {"fact": {"type": "string", "description": "as listed by « facts »"}, "state": {"type": "string", "enum": ["known", "unknown", "ask"]}, "value": {"type": "string", "description": "known: the value, as the user or a file gives it; empty when the user will give it in the questions"}, "who": {"type": "string", "description": "ask: the person or service to ask"}}, "required": ["fact", "state"]},
+                      "description": "facts: what the user said of each fact the phase needs; leave out to list the facts and where each stands."},
             "refs": {"type": "array", "items": {"type": "object", "properties": {"url": {"type": "string"}, "title": {"type": "string"}, "note": {"type": "string"}}, "required": ["url"]},
                      "description": "web_refs: every web page found during the phase (web search, page read, deep research), each with its URL, its title and what it brought."},
             "gate": {"type": "string", "description": f"card_done, card_gate: the user's answer to the step gate, as chosen: « {GATE_ACCEPT} » (card_done), « {GATE_BACK} » or « {GATE_PAUSE} » (card_gate); an approval step: its decision."},
-            "review": {"type": "string", "description": f"card_done: the user's answer to « le résumé écrit et le résumé audio sont-ils justes ? », as chosen: « {REVIEW_OK} »."},
             "path": {"type": "string", "description": "save_file: full path of the file or folder the user attached. open_file: full path of the project's document to open. read_fiche: the .docx to read (default: the latest version). page_request_done: the request's path, as « resume » gives it."},
             "title": {"type": "string", "description": "pick_folder, pick_file: the question shown in the dialog's title bar. card_add: the new step's title."},
             "start": {"type": "string", "description": "pick_folder, pick_file: optional folder the dialog opens in."},

@@ -49,7 +49,7 @@ Le nom du tableau courant est la ligne « Tableau kanban » de l'`AGENTS.md` du 
   l'usager approuve une phase, appelle `uqac_project` avec `{"action": "start_phase", "project": …, "phase": <n + 1>}`.
   Il met à jour « Phase courante » et « Tableau kanban » dans l'`AGENTS.md` et crée le tableau. Ne modifie pas ces
   lignes toi-même.
-- **Passage d'une étape à la suivante : l'usager l'approuve toujours, en deux temps.** À la fin de chaque étape
+- **Passage d'une étape à la suivante : l'usager l'approuve toujours, en une seule question.** À la fin de chaque étape
   (chaque carte), dans toutes les phases :
   1. `uqac_project` `step_summary` avec `card`, `summary` (le **résumé écrit** de l'étape : ce qui a été examiné, ce
      qui a été décidé et pourquoi, les fichiers écrits ou modifiés, la suite ; quelques paragraphes courts ou une
@@ -57,26 +57,23 @@ Le nom du tableau courant est la ligne « Tableau kanban » de l'`AGENTS.md` du 
      `<phase>/audio/<NN>-<clé>-resume.md` et enregistre `<phase>/audio/<NN>-<clé>.mp3` (avec sa transcription `.txt`).
      Montre le résumé écrit en entier dans la conversation et dis que l'audio s'écoute sous l'étape, dans « Avancement
      de la phase » de la page UQAC Projets.
-  2. `clarify` « Étape <n> : le résumé écrit et le résumé audio sont-ils justes ? », choix exactement
-     [« Le résumé écrit et le résumé audio sont justes », « Corriger le résumé », « Revenir sur cette étape »,
+  2. `clarify`, **une seule question** : « Étape <n> : Les résumés écrit et audio sont-ils justes, et passe-t-on à l'étape
+     suivante ? », choix exactement [« Accepter et continuer », « Corriger le résumé », « Revenir sur cette étape »,
      « Pause : on continue plus tard »].
+     - « Accepter et continuer » : `card_done` avec `gate` = la réponse (l'outil refuse `card_done` sans le résumé écrit,
+       sans l'audio ou sans cette réponse), puis commence l'étape suivante, sans autre question.
      - « Corriger le résumé » : demande ce qu'il faut changer si ce n'est pas clair, refais `step_summary`, puis
        repose cette question.
      - « Revenir sur cette étape » : `card_gate` avec `gate` = la réponse et `summary` = ce que l'usager veut changer
        (demande-le avec `clarify` si ce n'est pas clair) ; refais ce qui est demandé, puis reprends au point 1.
      - « Pause… » : `card_gate` avec `gate` = la réponse, puis suis « Pause et reprise ».
-  3. Seulement après « Le résumé écrit et le résumé audio sont justes » : `clarify` « Passer à l'étape suivante ? »,
-     choix exactement [« Accepter et passer à l'étape suivante », « Pause : on continue plus tard »].
-     - « Accepter… » : `card_done` avec `review` = la réponse du point 2 et `gate` = cette réponse (l'outil refuse
-       `card_done` sans le résumé écrit, sans l'audio ou sans ces deux réponses), puis commence l'étape suivante.
-     - « Pause… » : `card_gate` avec `gate` = la réponse, puis suis « Pause et reprise ».
   - Une étape d'approbation, dont la dernière question est déjà la décision de l'usager (Approuver, Modifier) : pas
     d'autre question ; `card_done` avec `gate` = cette décision et `audio` (son résumé à voix haute).
-  L'outil enregistre chaque passage (les deux questions et les réponses) dans `<phase>/userreference/<AAAAMMJJ>_<Phase>_
+  L'outil enregistre chaque passage (la question et la réponse) dans `<phase>/userreference/<AAAAMMJJ>_<Phase>_
   Questions-Reponses_Passages-etapes.md`.
 - Tiens le tableau à jour, étape par étape, avec `uqac_project` (`card` = la clé de l'étape, `summary` = le texte) :
-  - `card_done` : l'étape courante est finie (une ligne : ce qui a été fait), l'usager a trouvé ses résumés justes
-    (`review`) et a donné son accord (`gate`) ; la suivante devient l'étape courante.
+  - `card_done` : l'étape courante est finie (une ligne : ce qui a été fait) et l'usager a donné son accord
+    (`gate`) ; la suivante devient l'étape courante.
     Les étapes se terminent dans l'ordre : l'outil refuse une étape dont une précédente n'est pas finie.
     Le `audio` de `step_summary` (et du `card_done` d'une étape d'approbation) : l'étape racontée à l'usager, à voix haute, en 4 à 8 phrases (environ une
     minute) : ce qui a été examiné, ce qui a été décidé et pourquoi, les fichiers écrits ou modifiés, la suite. Des
@@ -91,6 +88,22 @@ Le nom du tableau courant est la ligne « Tableau kanban » de l'`AGENTS.md` du 
   - `card_reopen` : reprendre à une étape déjà finie ; les étapes suivantes redeviennent « à venir ».
   - `card_add` (`card`, `title`) : ajouter une étape à la fin (une révision du livrable, par exemple).
 - L'usager peut aussi déplacer les cartes lui-même dans le tableau kanban de Hermes : le tableau fait foi.
+
+## Faits nécessaires à la phase
+
+Chaque phase de rédaction (1 à 3) a une courte liste de faits dont son document a besoin (`agents/phases.yaml`). Demande-les
+**une seule fois, au début de la phase** (en phase 1 : après la revue des documents et l'idée de départ) :
+1. `uqac_project` `{"action": "facts", "project": …}` donne la liste et ce qui a déjà été dit, aussi aux phases précédentes.
+2. Ce que les documents, la phase précédente ou les réponses établissent déjà : `known` avec sa valeur, sans le demander.
+3. Le reste : un `clarify` par paquet de 5 au plus, une question par fait, choix exactement [« Je ne sais pas »,
+   « Demander à quelqu'un », « Je l'ai : à donner dans les questions »] ; l'usager peut taper la valeur tout de suite.
+   « Demander à quelqu'un » : demande à qui, une seule question pour tous ces faits.
+4. Enregistre tout avec `{"action": "facts", "facts": [{"fact", "state", "value", "who"}]}` (`known`, `unknown`, `ask`) :
+   l'outil écrit `<phase>/userreference/<AAAAMMJJ>_<Phase>_Faits.md`.
+
+Ensuite, **ne redemande jamais** un fait `unknown` ou `ask`, dans aucune ronde : il est « À préciser » dans le document. Un
+fait « Je l'ai » sans valeur se demande dans la ronde de son thème. Une réponse arrivée plus tard : mets le fait à jour
+(`known`). À la reprise, demande une seule fois si les réponses des faits « à demander » sont arrivées.
 
 ## Poser les questions : formulaire `clarify`
 

@@ -1,7 +1,7 @@
 ---
 name: dossier-opportunite
 description: "Rédiger le dossier d'opportunité d'un projet UQAC (phase 2 du processus LGGRI, gabarit « Dossier d'opportunité allégé » du Secrétariat du Conseil du trésor), en document Word : d'abord le notebook SourceBook du projet (documents du projet et recherche approfondie des meilleures solutions actuelles, la référence de tout le projet), puis la fiche d'initiative approuvée, une analyse de faisabilité et d'alignement, les options de solution et des rondes grill-me."
-version: 0.3.2
+version: 0.3.3
 author: "GuillemefrancAdmin"
 license: MIT
 platforms: [linux, macos, windows]
@@ -37,7 +37,7 @@ propose de terminer la phase 1.
 ## Le tableau kanban de la phase : une carte par étape
 
 `start_phase` (phase 2) a créé le tableau ; les cartes suivent les étapes de ce skill. 
-Termine chaque carte selon « Passage d'une étape à la suivante » dans tes instructions : `step_summary` (le résumé écrit et le résumé audio de l'étape), les deux questions à l'usager, puis `uqac_project` `{"action": "card_done", "project": <dossier>, "phase": 2, "card": <clé>, "summary": <une ligne>, "review": <réponse : résumés justes>, "gate": <réponse : accord pour passer>}`.
+Termine chaque carte selon « Passage d'une étape à la suivante » dans tes instructions : `step_summary` (le résumé écrit et le résumé audio de l'étape), la question à l'usager, puis `uqac_project` `{"action": "card_done", "project": <dossier>, "phase": 2, "card": <clé>, "summary": <une ligne>, "gate": <sa réponse>}`.
 
 | Ordre | Clé | Étape | Terminée quand |
 |---|---|---|---|
@@ -57,6 +57,9 @@ dans la fiche d'initiative (`revision-v<n+1>`, `approbation-v<n+1>`).
 Le notebook SourceBook du projet est **la référence de tout le projet** : ses documents et l'état de l'art des
 solutions. Il se constitue au tout début de la phase 2, avant toute analyse et toute question.
 
+0. **Les faits nécessaires, d'abord** (« Faits nécessaires à la phase » dans tes instructions) : relis la dernière fiche
+   et les questions et réponses de la phase 1, puis `facts` (phase 2) ; l'usager peut chercher ce qui manque pendant
+   que tu fais les recherches.
 1. Appelle `uqac_project` avec `{"action": "create_sourcebook", "project": <dossier>}`. Il crée le notebook une
    seule fois (« UQAC · <projet> », son id dans l'`AGENTS.md` : « Notebook SourceBook : nb_… ») et y ajoute les
    documents du projet : la dernière fiche, les questions et réponses, les notes et les documents fournis de
@@ -113,7 +116,7 @@ solutions. Il se constitue au tout début de la phase 2, avant toute analyse et 
    qu'il serve aux phases suivantes.
 6. Montre à l'usager en quelques lignes : le notebook (nom, nombre de sources), les sujets cherchés, les
    familles de solutions et les solutions les plus citées, et le chemin de l'état de l'art. Puis le passage à l'étape suivante (résumé écrit et audio,
-   les deux questions), `card_done` (`sourcebook`) une fois accepté, et passe à l'étape 2.
+   une question), `card_done` (`sourcebook`) une fois accepté, et passe à l'étape 2.
 
 **Pour tout le reste du projet**, le notebook est la première référence : cherche-y (`sourcebook_search`) avant
 d'affirmer un fait externe ; chaque nouveau document de l'usager y est ajouté en rappelant `create_sourcebook` ;
@@ -124,7 +127,7 @@ l'analyse est commencée.
 
 ## 2. Analyser la faisabilité et l'alignement (carte `faisabilite`)
 
-**Aucune question avant que tout soit relu.**
+**Aucune autre question avant que tout soit relu.**
 
 1. Relis **toute** la phase 1 : la dernière fiche (`read_fiche`, phase 1), la revue des documents
    (`1-fiche-initiative/userreference/<AAAAMMJJ>_FI_Revue-documents.md`) et chaque fichier de questions et

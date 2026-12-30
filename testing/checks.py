@@ -5,9 +5,12 @@ To add one, write a function decorated with ``@check`` that takes the sandbox an
 """
 from __future__ import annotations
 
+import contextlib
+import io
 import json
 import os
 import re
+import runpy
 import sys
 import time
 import traceback
@@ -64,10 +67,10 @@ def cards(sb: Sandbox, project: dict[str, Any], phase: int) -> list[dict[str, An
 
 
 def finish_step(sb: Sandbox, folder: str, card: str) -> str:
-    """A step done as the agent does it: its summaries, then the user's two answers."""
+    """A step done as the agent does it: its summaries, then the user's answer."""
     ok(sb.tool(TOOL, {"action": "step_summary", "project": folder, "card": card, "summary": "Fait.", "audio": "C'est fait."}))
     return ok(sb.tool(TOOL, {"action": "card_done", "project": folder, "card": card, "summary": "Fait.",
-                             "review": sb.agent.REVIEW_OK, "gate": sb.agent.GATE_ACCEPT}))
+                             "gate": sb.agent.GATE_ACCEPT}))
 
 
 # --- The plugin as Hermes loads it ------------------------------------------------------------------------
@@ -175,15 +178,16 @@ def new_project(sb: Sandbox) -> None:
 
 @check
 def step_gate(sb: Sandbox) -> None:
-    """A step ends only with its summaries and the user's two answers; then the next one becomes current."""
+    """A step ends only with its summaries and the user's answer, in one question; then the next one becomes current."""
     project = sb.new_project()
     folder, agent = project["folder"], sb.agent
     done = {"action": "card_done", "project": folder, "card": "initialisation", "summary": "Fait."}
-    has(sb.tool(TOOL, {**done, "gate": agent.GATE_ACCEPT, "review": agent.REVIEW_OK}), "✗", "step_summary")
+    has(sb.tool(TOOL, {**done, "gate": agent.GATE_ACCEPT}), "✗", "step_summary")
     ok(sb.tool(TOOL, {"action": "step_summary", "project": folder, "card": "initialisation", "summary": "Fait.",
                       "audio": "C'est fait."}))
-    has(sb.tool(TOOL, {**done, "gate": agent.GATE_ACCEPT}), "✗ Étape non terminée")
-    has(sb.tool(TOOL, {**done, "review": agent.REVIEW_OK, "gate": agent.GATE_PAUSE}), "✗ Étape non terminée")
+    for answer in ("", agent.REVIEW_FIX, agent.GATE_BACK, agent.GATE_PAUSE):
+        has(sb.tool(TOOL, {**done, "gate": answer}), "✗ Étape non terminée")
+    has(sb.tool(TOOL, {**done, "action": "card_gate", "gate": agent.REVIEW_FIX}), "✗", "step_summary")
     expect(cards(sb, project, 1)[0]["status"] != "done", "the step must still be open")
     ok(sb.tool(TOOL, {"action": "card_gate", "project": folder, "card": "initialisation", "gate": agent.GATE_BACK,
                       "summary": "Ajouter un document"}))
@@ -194,6 +198,49 @@ def step_gate(sb: Sandbox) -> None:
     has(log.read_text(encoding="utf-8"), agent.GATE_BACK, agent.GATE_ACCEPT)
     audio = get(sb, f"/workspace/{project['id']}/audio", phase=1, number=1, card="initialisation")
     expect(audio["mime"] == "audio/mpeg" and audio["size"] > 0, "the recording plays", audio)
+
+
+@check
+def phase_facts(sb: Sandbox) -> None:
+    """The facts a phase needs are listed, saved with what the user said, and told again at resume."""
+    project = sb.new_project()
+    base = {"action": "facts", "project": project["folder"]}
+    names = [str(f) for f in sb.agent._phase_spec(1)["facts"]]
+    has(ok(sb.tool(TOOL, base)), *names, "pas encore demandé")
+    has(sb.tool(TOOL, {**base, "facts": [{"fact": names[0], "state": "known", "value": "X"}, {"fact": names[1], "state": "?"}]}),
+        "✗", "Nothing saved")
+    folder = Path(project["folder"]) / "1-fiche-initiative" / "userreference"
+    expect(not list(folder.glob("*_FI_Faits.md")), "an invalid entry saves nothing")
+    ok(sb.tool(TOOL, {**base, "facts": [{"fact": names[0], "state": "known", "value": "Ana | STI"},
+                                        {"fact": names[1], "state": "unknown"}]}))
+    path = next(folder.glob("*_FI_Faits.md"))
+    path.write_text(path.read_text(encoding="utf-8") + "\nMa note.\n\n| Autre | table |\n|---|---|\n| a | b |\n", encoding="utf-8")
+    ok(sb.tool(TOOL, {**base, "facts": [{"fact": names[2], "state": "ask", "who": "Finances"},
+                                        {"fact": "Un autre fait", "state": "unknown"}]}))
+    has(path.read_text(encoding="utf-8"), "Ma note.", "| a | b |", "Un autre fait")
+    seen = {r["fact"]: r for r in sb.agent.phase_facts(Path(project["folder"]), 1)}
+    expect(seen[names[0]]["value"] == "Ana | STI" and seen[names[1]]["state"] == "unknown", "earlier facts are kept", seen)
+    has(sb.tool(TOOL, {"action": "resume", "project": project["folder"]}), "connu : Ana | STI", "à demander à Finances",
+        "l'usager ne sait pas")
+    started = ok(sb.tool(TOOL, {"action": "start_phase", "project": project["folder"], "phase": 2}))
+    has(started, "« facts »")
+    has(ok(sb.tool(TOOL, base)), "Déjà dits à la phase 1", "Ana | STI", str(sb.agent._phase_spec(2)["facts"][0]))
+
+
+@check
+def phase_diagrams(sb: Sandbox) -> None:
+    """The phase diagrams are what scripts/phase-diagrams.py makes, with one band per step of agents/phases.yaml."""
+    out = sb.work / "diagrams"
+    out.mkdir()
+    script = runpy.run_path(str(REPO / "scripts" / "phase-diagrams.py"))
+    with contextlib.redirect_stdout(io.StringIO()):
+        script["main"](sorted(script["DIAGRAMS"]), out)
+    for phase, (name, _title, _lanes, pages) in script["DIAGRAMS"].items():
+        bands = [z["audio"] for page in pages for z in page["zones"] if z["step"] and "ajoutée" not in z["head"]]
+        steps = [f"{n:02d}-{card['key']}" for n, card in enumerate(sb.agent._phase_cards(phase), 1)]
+        expect(bands == steps, f"phase {phase}: the diagram's steps are not those of agents/phases.yaml {steps}", bands)
+        made, kept = ((folder / name).read_text(encoding="utf-8").replace("\r\n", "\n") for folder in (out, script["OUT_DIR"]))
+        expect(made == kept, f"« {name} » is out of date: run python scripts/phase-diagrams.py")
 
 
 @check

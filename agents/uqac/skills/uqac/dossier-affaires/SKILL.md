@@ -1,7 +1,7 @@
 ---
 name: dossier-affaires
 description: "Rédiger le dossier d'affaires d'un projet UQAC (phase 3 du processus LGGRI, gabarit « Dossier d'affaires allégé » du Secrétariat du Conseil du trésor), en document Word : à partir du dossier d'opportunité approuvé et des notebooks SourceBook du projet et de ses solutions, comparer les solutions, faire choisir la solution recommandée, puis établir bénéfices, gouvernance, risques, efforts et informations financières avec des rondes grill-me."
-version: 0.1.1
+version: 0.1.2
 author: "GuillemefrancAdmin"
 license: MIT
 platforms: [linux, macos, windows]
@@ -38,7 +38,7 @@ Si la phase 3 n'est pas commencée (pas de tableau kanban de la phase 3), le dos
 
 ## Le tableau kanban de la phase : une carte par étape
 
-`start_phase` (phase 3) a créé le tableau. Termine chaque carte selon « Passage d'une étape à la suivante » dans tes instructions : `step_summary` (le résumé écrit et le résumé audio de l'étape), les deux questions à l'usager, puis `uqac_project` `{"action": "card_done", "project": <dossier>, "phase": 3, "card": <clé>, "summary": <une ligne>, "review": <réponse : résumés justes>, "gate": <réponse : accord pour passer>}`.
+`start_phase` (phase 3) a créé le tableau. Termine chaque carte selon « Passage d'une étape à la suivante » dans tes instructions : `step_summary` (le résumé écrit et le résumé audio de l'étape), la question à l'usager, puis `uqac_project` `{"action": "card_done", "project": <dossier>, "phase": 3, "card": <clé>, "summary": <une ligne>, "gate": <sa réponse>}`.
 
 | Ordre | Clé | Étape | Terminée quand |
 |---|---|---|---|
@@ -89,6 +89,8 @@ dans la fiche d'initiative (`revision-v<n+1>`, `approbation-v<n+1>`).
 
    Chaque fait cite sa source ; une déduction est marquée « (déduit) ».
 5. Montre ce point de départ en quelques lignes et donne son chemin.
+6. **Les faits nécessaires** (« Faits nécessaires à la phase » dans tes instructions) : `facts` (phase 3), en partant de
+   ce que le point de départ établit déjà.
 
 ## 2. Préciser (carte `besoins-portee`)
 
