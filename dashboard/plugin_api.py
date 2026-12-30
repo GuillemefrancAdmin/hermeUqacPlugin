@@ -515,6 +515,7 @@ def _make_home_card(root: Path, current: int) -> dict[str, Any]:
         except OSError:
             last = None
     planned = len(ua._phase_cards(current))
+    unknown, due = _home_document(root)
     return {
         "phase_name": ua._phase_name(current),
         "steps_done": sum(1 for c in cards or [] if c.get("status") == "done"),
@@ -524,8 +525,31 @@ def _make_home_card(root: Path, current: int) -> dict[str, Any]:
         "deliverable": deliverable,
         "last_activity": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(last)) if last else None,
         "last_activity_ts": last,
+        "missing": unknown,
+        "deadline": due,
+        "phase_spans": _phase_spans(timeline),
+        "requests": sum(1 for r in _page_requests(root) if r["open"]),
         "done": current == len(ua.PHASE_FOLDERS) and bool(cards) and all(c.get("status") == "done" for c in cards),
     }
+
+
+def _home_document(root: Path) -> tuple[int, str]:
+    """How much the project's latest deliverable still leaves « À préciser », and the last date of its milestones."""
+    for phase, prefix, _kind, _label in DELIVERABLES:
+        latest = _latest_fiche(root, phase, prefix)
+        if latest is not None:
+            found = _document(latest)
+            return len(found["missing"]), found["deadline"]
+    return 0, ""
+
+
+def _phase_spans(timeline: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """When each phase was worked on: its first and last event, for the home's « Portefeuille »."""
+    spans: dict[int, list[float]] = {}
+    for event in timeline:
+        span = spans.setdefault(event["phase"], [event["ts"], event["ts"]])
+        span[0], span[1] = min(span[0], event["ts"]), max(span[1], event["ts"])
+    return [{"phase": phase, "start": a, "end": b} for phase, (a, b) in sorted(spans.items())]
 
 
 @router.get("/projects")
@@ -705,6 +729,7 @@ def get_phases(project_id: str):
                         "affaires": affaires.name if affaires else None},
             "current": current, "phases": phases,
             "summary": {**_summary(root, fiche, dossier, affaires),
+                        "missing": _missing_counts(root), "requests": [_request_view(r) for r in _page_requests(root)],
                         "timeline": _timeline(root, {p["number"]: p["cards"] for p in phases if p["board_exists"]}),
                         "audio": _audio_list(root, phases)}}
 
@@ -1658,6 +1683,184 @@ def _uqac_project_root(project_id: str) -> tuple[Path | None, JSONResponse | Non
     if not root or not _is_uqac(proj):
         return None, JSONResponse({"error": {"code": "not_uqac", "message": "Not a UQAC project"}}, status_code=400)
     return root, None
+
+
+# --- Reviewing a deliverable in the page, and the user's requests to the agent --------------------------------
+
+_REVIEW_CACHE: dict[str, tuple[tuple[int, int], dict[str, Any]]] = {}
+_NO_DOCUMENT: dict[str, Any] = {"blocks": [], "missing": [], "solutions": None, "deadline": "", "hypotheses": 0,
+                                "comments": 0, "unresolved": 0, "sha": "", "readable": False}
+
+
+def _doc_review():
+    """The plugin's doc_review module."""
+    import importlib.util
+    import sys
+    name = "uqac_project_management_doc_review"
+    if name not in sys.modules:
+        spec = importlib.util.spec_from_file_location(name, Path(__file__).resolve().parent.parent / "doc_review.py")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        spec.loader.exec_module(module)
+    return sys.modules[name]
+
+
+def _document(path: Path) -> dict[str, Any]:
+    """What a deliverable says: its blocks, what is still « À préciser », its solutions, its fingerprint. Read again
+    only when the file changes; with a warning and « readable » false when it cannot be read."""
+    dr = _doc_review()
+    try:
+        stat = path.stat()
+        key = (stat.st_mtime_ns, stat.st_size)
+        cached = _REVIEW_CACHE.get(str(path))
+        if cached and cached[0] == key:
+            return cached[1]
+        sha = dr.fingerprint(path)  # before the text: a file saved meanwhile no longer matches what is shown
+        report = _fiche_docx().read(path)
+    except Exception as exc:  # Word holds it, or it is not a docx
+        _warn(f"Document illisible : {path.name} (ouvert dans Word ?)", exc)
+        return _NO_DOCUMENT
+    doc = dr.blocks(report)
+    resolved = re.findall(r"(?m)^- Résolu : (.+)$", report)
+    found = {"blocks": doc, "missing": dr.missing(doc), "solutions": dr.solutions(doc), "deadline": dr.deadline(doc),
+             "hypotheses": dr.hypotheses(doc), "comments": len(resolved),
+             "unresolved": sum(1 for r in resolved if not r.lower().startswith("oui")), "sha": sha, "readable": True}
+    if len(_REVIEW_CACHE) > 50:
+        _REVIEW_CACHE.clear()
+    _REVIEW_CACHE[str(path)] = (key, found)
+    return found
+
+
+def _page_requests(root: Path) -> list[dict[str, Any]]:
+    try:
+        return _doc_review().requests(root, _uqac_agent().PHASE_FOLDERS)
+    except OSError as exc:
+        _warn("Les demandes faites dans la page sont illisibles", exc)
+        return []
+
+
+def _request_view(request: dict[str, Any]) -> dict[str, Any]:
+    return {k: request[k] for k in ("path", "name", "kind", "label", "open", "status", "document", "made", "result",
+                                    "count", "phase")}
+
+
+def _missing_counts(root: Path) -> dict[str, int]:
+    """Per deliverable (« affaires », « dossier », « fiche »), how many entries are still « À préciser »."""
+    return {kind: len(_document(latest)["missing"]) for phase, prefix, kind, _label in DELIVERABLES
+            if (latest := _latest_fiche(root, phase, prefix)) is not None}
+
+
+def _approval(root: Path, phase: int, path: Path) -> dict[str, Any]:
+    """Whether this version is approved, and whether it can be approved now (its approval step is the current one)."""
+    ua = _uqac_agent()
+    cards = _board_cards(ua._board_slug_for(ua._project_name(root), phase)) or []
+    steps = [c for c in cards if str(c.get("key") or "").startswith("approbation")]
+    done = max((float(c["completed_at"]) for c in steps if c["status"] == "done" and c.get("completed_at")), default=0)
+    if done and done >= path.stat().st_mtime:
+        return {"approved": True, "can": False, "why": "Cette version est déjà approuvée."}
+    pending = [r for r in _page_requests(root) if r["open"] and r["phase"] == phase]
+    if any(r["kind"] == "approval" for r in pending):
+        return {"approved": False, "can": False, "why": "Votre approbation attend l'agent."}
+    if pending:
+        return {"approved": False, "can": False, "why": "Vos autres demandes sur ce document attendent l'agent : il en "
+                                                        "fera une nouvelle version à approuver."}
+    if phase != _current_phase(root) or not any(c.get("current") for c in steps):
+        return {"approved": False, "can": False, "why": "L'étape d'approbation de ce document n'est pas l'étape courante."}
+    return {"approved": False, "can": True, "why": ""}
+
+
+@router.get("/workspace/{project_id}/review")
+@_reports_warnings
+def get_review(project_id: str, kind: str = Query("")):
+    """The latest version of a deliverable (« fiche », « dossier », « affaires »; default: the furthest one), to read,
+    complete and approve in the page."""
+    root, error = _uqac_project_root(project_id)
+    if error:
+        return error
+    ua = _uqac_agent()
+    found = [(k, label, phase, latest) for phase, prefix, k, label in DELIVERABLES
+             if (latest := _latest_fiche(root, phase, prefix)) is not None]
+    listed = [{"kind": k, "label": label, "phase": phase, "file": f.name} for k, label, phase, f in found]
+    chosen = next((d for d in found if not kind or d[0] == kind), None)
+    if chosen is None:
+        return {"documents": listed, "document": None, "requests": [_request_view(r) for r in _page_requests(root)]}
+    k, label, phase, path = chosen
+    doc = _document(path)
+    m = re.search(r"_V(\d+)\.docx$", path.name, re.I)
+    approval = _approval(root, phase, path)
+    if not doc["readable"]:
+        approval = {**approval, "can": False, "why": "Le document est illisible : fermez-le dans Word."}
+    return {"documents": listed, "requests": [_request_view(r) for r in _page_requests(root)],
+            "document": {**{key: doc[key] for key in ("blocks", "missing", "solutions", "deadline", "hypotheses",
+                                                      "comments", "unresolved", "sha", "readable")},
+                         "kind": k, "label": label, "phase": phase, "phase_name": ua._phase_name(phase),
+                         "file": path.name, "version": f"V{m.group(1)}" if m else "",
+                         "modified": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(path.stat().st_mtime)),
+                         "open_in_word": (path.parent / ("~$" + path.name[2:])).exists(), "approval": approval}}
+
+
+def _refuse(code: str, message: str, status: int = 400) -> JSONResponse:
+    return JSONResponse({"error": {"code": code, "message": message}}, status_code=status)
+
+
+@router.post("/workspace/{project_id}/request")
+@_reports_warnings
+def make_request(project_id: str, body: dict = Body(...)):
+    """Save what the user asks of the agent about one version of a deliverable: « values » (what was « À préciser »),
+    « correction » or « approval ». « file » and « sha » are those the page showed: any other version is refused."""
+    root, error = _uqac_project_root(project_id)
+    if error:
+        return error
+    ua, dr = _uqac_agent(), _doc_review()
+    kind = str(body.get("kind") or "")
+    if kind not in dr.REQUEST_KINDS:
+        return _refuse("bad_kind", "Demande inconnue.")
+    chosen = next(((phase, prefix) for phase, prefix, k, _label in DELIVERABLES if k == body.get("document")), None)
+    path = _latest_fiche(root, *chosen) if chosen else None
+    if path is None:
+        return _refuse("not_found", "Ce document n'est plus dans le projet.", 404)
+    phase, prefix = chosen
+    try:
+        same = path.name == body.get("file") and dr.fingerprint(path) == body.get("sha")
+    except OSError as exc:
+        return _refuse("unreadable", f"{path.name} est illisible (ouvert dans Word ?) : {exc}", 409)
+    if not same:
+        return _refuse("changed", f"Le document a changé depuis que la page l'a affiché : relisez {path.name}, puis "
+                                  "recommencez. Rien n'a été envoyé.", 409)
+    raw = body.get("items") or []
+    if not isinstance(raw, list) or not all(isinstance(i, dict) for i in raw) or len(raw) > dr.MAX_ITEMS:
+        return _refuse("bad_items", f"La demande est mal formée ou dépasse {dr.MAX_ITEMS} éléments.")
+    items = [i for i in raw if str(i.get("value") or "").strip()]
+    if any(len(str(i["value"])) > dr.MAX_VALUE for i in items):  # never cut without a word
+        return _refuse("too_long", f"Un texte dépasse {dr.MAX_VALUE} caractères.")
+    if kind == "approval":
+        approval = _approval(root, phase, path)
+        if not approval["can"]:
+            return _refuse("not_now", approval["why"], 409)
+        if (path.parent / ("~$" + path.name[2:])).exists():
+            return _refuse("open_in_word", f"{path.name} est ouvert dans Word : enregistrez-le et fermez-le d'abord.", 409)
+        items = [{"section": "Décision", "label": path.name, "value": "Approuver"}, *items]
+    elif not items:
+        return _refuse("empty", "Écrivez au moins une valeur ou une correction.")
+    saved = dr.write_request(root / ua.PHASE_FOLDERS[phase - 1], prefix, kind, path.name, str(body["sha"]), items)
+    return {"ok": True, "request": _request_view({**dr.read_request(saved), "phase": phase,
+                                                  "path": saved.relative_to(root).as_posix()})}
+
+
+@router.post("/workspace/{project_id}/request/cancel")
+@_reports_warnings
+def cancel_request(project_id: str, body: dict = Body(...)):
+    """Withdraw a request the agent has not done yet; its file stays, marked « annulée »."""
+    root, error = _uqac_project_root(project_id)
+    if error:
+        return error
+    found = next((r for r in _page_requests(root) if r["path"] == body.get("path")), None)
+    if found is None:
+        return _refuse("not_found", "Cette demande n'est plus dans le projet.", 404)
+    if not found["open"]:
+        return _refuse("closed", f"Cette demande est déjà {found['status']}.", 409)
+    _doc_review().close_request(root / found["path"], "annulée")
+    return {"ok": True}
 
 
 @router.get("/workspace/{project_id}/delete-plan")

@@ -94,7 +94,8 @@ def GATE_FLOWS(n, back, nxt, above=12):
     return [(f"gate{n}", f"rev{n}", ""), (f"rev{n}", f"go{n}", "Justes"),
             (f"rev{n}", f"gate{n}", "Corriger le résumé", {"below": 16, "lane": "sys"}),
             (f"rev{n}", back, "Revenir sur cette étape", {"above": above, "drop": 16}),
-            (f"go{n}", nxt, "Accepter"), (f"go{n}", f"pz{n}", "Pause")]
+            (f"go{n}", nxt, "Accepter"), (f"go{n}", f"pz{n}", "Pause"),
+            (f"rev{n}", f"pz{n}", "Pause", {"corner": True})]
 
 
 def NOTE(id, lane, text):
@@ -219,8 +220,8 @@ PHASE1_PAGES = [
     {
         "id": "phase1c", "name": "3/4 · Rédaction, pause et reprise",
         "title": "1 · Fiche d'initiative — /uqac newProject (3/4 · Rédaction, pause et reprise)",
-        "desc": ("La fiche en <b>Word</b>, à partir des documents revus et des réponses. À droite, en gris : la pause et la "
-                 "reprise et l'inscription des pages web, possibles à tout moment de la phase (pas une étape : pas de carte ni de résumé vocal), et où mène "
+        "desc": ("La fiche en <b>Word</b>, à partir des documents revus et des réponses. À droite, en gris : la pause, la "
+                 "reprise, les demandes faites dans la page UQAC Projets et l'inscription des pages web, possibles à tout moment de la phase (pas une étape : pas de carte ni de résumé vocal), et où mène "
                  "« Pause » à chaque porte d'étape. " + BOARD),
         "zones": [
             {"step": "k8", "head": "Étape 7 · Rédaction V1 (Word)", "card": "7. Rédaction V1 (Word)", "audio": "07-redaction",
@@ -230,13 +231,17 @@ PHASE1_PAGES = [
                    "historique avec sa colonne Version", "script")],
                 *GATE(7),
                 [E("l3_out", "sys", "Suite : page 4, relecture", "throwing", "link")]]},
-            {"step": None, "head": "À tout moment : pause et reprise", "cols": [
+            {"step": None, "head": "À tout moment : pause, reprise et demandes de la page", "cols": [
                 [E("p_ev", "user", "Pause"),
                  T("p_save", "sys", "Enregistrer où on en est (save_state) : « ## Reprise » d'AGENTS.md, carte courante en "
                    "attente. Aussi après chaque ronde", "service")],
                 [E("r_ev", "user", "/uqac resume"),
                  T("r_res", "sys", "Lister les projets, lire l'état ; proposer « Reprendre à l'étape courante » ou une étape "
                    "précédente (carte rouverte, les suivantes repassent à faire)", "service")],
+                [T("u_req", "user", "Page UQAC Projets : envoyer des valeurs « À préciser », des corrections ou "
+                   "l'approbation d'un document", "user")],
+                [T("r_req", "sys", "À la reprise, faire d'abord ces demandes, dans l'ordre ; clore chacune "
+                   "(page_request_done). Document changé depuis : redemander l'approbation", "service")],
                 [T("w_ref", "sys", "Une page web trouvée ou lue : l'inscrire tout de suite (web_refs) ; "
                    "une adresse déjà inscrite est sautée", "service")],
                 [NOTE("p_note", "sys", "« pause » tapé, ou formulaire fermé puis « Pause : on continue plus tard ». La reprise "
@@ -244,11 +249,12 @@ PHASE1_PAGES = [
         ],
         "data": [
             ("s3", "fi", "d_fiche", f"FI_AAAAMMJJ_Titre_V{LT}n{GT}.docx (Word)"),
+            ("u_req", "ref", "d_req", f"AAAAMMJJ_FI_Demande-page_{LT}n{GT}.md : la demande et la version du document lue"),
             ("w_ref", "ref", "d_web", "AAAAMMJJ_FI_References-web.md : - [titre](url) — note"),
             ("w_ref", "sb", "sb_web", "La page web, ajoutée au notebook de la phase"),
             ("p_save", "root", "d_reprise", "AGENTS.md : « ## Reprise » (où on en est, questions en attente, prochaine action)"),
         ],
-        "flows": [("l3_in", "s3", ""), ("s3", "gate7", ""), *GATE_FLOWS(7, "s3", "l3_out"), ("p_ev", "p_save", ""), ("r_ev", "r_res", "")],
+        "flows": [("l3_in", "s3", ""), ("s3", "gate7", ""), *GATE_FLOWS(7, "s3", "l3_out"), ("p_ev", "p_save", ""), ("r_ev", "r_res", ""), ("u_req", "r_req", "/uqac resume")],
     },
     {
         "id": "phase1d", "name": "4/4 · Relecture et décision",
@@ -446,6 +452,9 @@ def build_page(spec, page_lanes, pool_title):
             yb = ly + lh - opt["below"]
             points = [(sx + sw / 2, yb), (tx + tw / 2, yb)]
             style += "exitX=0.5;exitY=1;entryX=0.5;entryY=1;"
+        elif "corner" in opt:  # from the gateway's lower right side, down, then into the left of the target
+            points = [(sx + sw * 0.75, ty + th / 2)]
+            style += "exitX=0.75;exitY=0.75;exitPerimeter=0;entryX=0;entryY=0.5;"
         elif "above" in opt:  # along the top of the user lane, then down beside the target
             ly, _ = lane_y["user"]
             ya = ly + opt["above"]
@@ -459,6 +468,8 @@ def build_page(spec, page_lanes, pool_title):
 
 
 # --- phases 2 to 6 ----------------------------------------------------------------------------------------
+PAGE = ("L'usager peut aussi compléter, corriger et approuver le document dans la page UQAC Projets : l'agent fait d'abord "
+        "ces demandes à la reprise. ")
 P2 = "Pause : note de reprise (save_state) ; /uqac resume"
 
 
@@ -505,19 +516,27 @@ def ROUNDS(n, k, theme, check, code, files):
 
 
 def APPROVAL(doc, read, write, code, theme, nxt):
-    """The approval step of a Word deliverable (phases 2 and 3), and the end of the phase. The decision is its gate."""
+    """The approval step of a Word deliverable (phases 2 and 3), the two steps a revision adds, and the end of the
+    phase. The decision is the approval's gate; the revision has the gate of every step."""
+    new = f"V{LT}n+1{GT}"
     cols = [
         [T("a_show", "sys", f"Montrer le lien et le dossier du {doc}, puis demander la décision", "send")],
         [T("s_dec", "user", f"Relire et décider : Approuver · Modifier selon mes commentaires dans Word · Rejeter · "
-           f"Ouvrir le {doc} dans Word", "user", row="top"),
+           "Ouvrir le dossier dans Word", "user", row="top"),
          T("u_word", "user", "Ajouter ses commentaires dans Word, enregistrer", "user", row="bottom")],
         [G("g_dec", "user", "Décision ?", row="top"),
          T("a_open", "sys", "Ouvrir le document dans Word (open_file) et afficher le guide des commentaires", "service")],
         [T("a_read", "sys", f"Lire les commentaires ({read}) et valider chacun : Intégrer · Intégrer avec ajustement · "
            "À clarifier · Ne pas intégrer", "script")],
-        [T("u_clar", "user", "Décider chaque commentaire qui n'est pas « Intégrer »", "user")],
-        [T("a_rev", "sys", f"Écrire la version V{LT}n+1{GT} ({write}) : « Révision V{LT}n+1{GT} selon les commentaires »",
-           "script")]]
+        [T("u_clar", "user", "Décider chaque commentaire qui n'est pas « Intégrer »", "user")]]
+    revision = [
+        zone("krev", f"Révision {new} (carte ajoutée)", f"Révision {new} (ajoutée)", f"{LT}NN{GT}-revision-v{LT}n+1{GT}", [
+            [T("a_rev", "sys", f"Ajouter les cartes « Révision {new} » et « Relecture {new} », écrire la version {new} "
+               f"({write})", "script")],
+            *GATE(9, P2)]),
+        zone("krel", f"Relecture {new} (carte ajoutée)", f"Relecture {new} (ajoutée)",
+             f"{LT}NN{GT}-approbation-v{LT}n+1{GT}", [
+            [T("a_rel", "sys", f"Montrer la version {new} et redemander la décision", "send")]])]
     end = [
         [T("a_rej", "sys", "Proposer d'enregistrer la décision et sa raison dans Memory Wiki", "send", row="top"),
          T("a_next", "sys", f"Le {doc} approuvé rejoint le notebook du projet (create_sourcebook) ; passer à la phase "
@@ -529,13 +548,14 @@ def APPROVAL(doc, read, write, code, theme, nxt):
              ("g_dec", "a_open", "Ouvrir dans Word"), ("a_open", "u_word", ""), ("u_word", "s_dec", ""),
              ("g_dec", "a_read", "Modifier"),
              ("a_read", "u_clar", "Un verdict autre que « Intégrer »"), ("a_read", "a_rev", "Tous « Intégrer »"),
-             ("u_clar", "a_rev", ""), ("a_rev", "a_show", "Nouvelle relecture", {"below": 14}),
+             ("u_clar", "a_rev", ""), ("a_rev", "gate9", ""), *GATE_FLOWS(9, "a_rev", "a_rel", above=22),
+             ("a_rel", "a_show", "Nouvelle relecture", {"below": 14}),
              ("g_dec", "a_rej", "Rejeter", {"above": 14, "drop": 34}), ("a_rej", "stop", ""),
              ("g_dec", "a_next", "Approuver", {"above": 6, "drop": 18}), ("a_next", "a_suite", ""), ("a_suite", "ok", "")]
     data = [("a_read", "ref", "q_app", f"…_{code}_Questions-Reponses_{theme}.md : décision, commentaires Word et leur validation"),
             ("a_rev", "fi", "d_rev", f"{code}_AAAAMMJJ_Titre_V{LT}n+1{GT}.docx ; la version commentée reste telle quelle"),
             ("a_next", "root", "d_next", f"AGENTS.md : phase courante → {nxt[0]} · {nxt[1]}")]
-    return cols, end, flows, data
+    return cols, end, flows, data, revision
 
 
 def SIMPLE_APPROVAL(task, redo, nxt_task, nxt_end, nxt_data):
@@ -626,7 +646,8 @@ PHASE2_PAGES = [
      "title": "2 · Dossier d'opportunité (2/2 · Évaluation, rédaction et décision)",
      "desc": ("L'évaluation des options avec l'usager, le dossier en <b>Word</b> (gabarit « Dossier d'opportunité allégé » "
               "du SCT) et la décision : <b>Approuver</b> passe au dossier d'affaires, <b>Modifier selon mes commentaires dans "
-              "Word</b> fait valider chaque commentaire puis écrit la version suivante, <b>Rejeter</b> met le projet en pause. "
+              "Word</b> fait valider chaque commentaire puis écrit la version suivante (deux cartes ajoutées : Révision et Relecture), "
+              "<b>Rejeter</b> met le projet en pause. " + PAGE +
               "Le dossier retient des scénarios à analyser ; il ne choisit pas la solution. " + B2),
      "zones": [
          zone("k5", "Étape 5 · Évaluer les options", "5. Évaluer les options", "05-evaluer-options",
@@ -638,6 +659,7 @@ PHASE2_PAGES = [
                    "ou à dire à l'usager. Renseignements personnels touchés (1.1) : une EFVP sera à prévoir.")],
              *GATE(6, P2)]),
          zone("k7", "Étape 7 · Recommandation de poursuite", "7. Recommandation de poursuite", "07-approbation", _a2[0]),
+         *_a2[4],
          {"step": None, "head": "Fin de la phase", "cols": _a2[1]},
      ],
      "data": [*_r5[2], ("s5", "fi", "d_do", f"DO_AAAAMMJJ_Titre_V{LT}n{GT}.docx (Word)"), *_a2[3]],
@@ -653,7 +675,7 @@ _r35 = ROUNDS(5, 5, "thèmes 5-Resultats-Benefices, 6-Gouvernance-Risques : obje
 _r36 = ROUNDS(6, 6, "thème 7-Efforts-Couts : jours-personnes, coûts et réserves, répartition annuelle, montage financier",
               "Efforts et coûts établis ?", "DA", "7-Efforts-Couts")
 _a3 = APPROVAL("dossier d'affaires", "read_affaires", "write_affaires", "DA", "8-Approbation",
-               (4, "Planification", "Lancer la planification"))
+               (4, "Planification", "Passer à la planification"))
 B3 = board(3, "Dossier d'affaires", "3-dossier-affaires", "DA", APPROVAL_NOTE)
 PHASE3_PAGES = [
     {"id": "phase3a", "name": "1/2 · Relecture, besoins et choix",
@@ -707,7 +729,8 @@ PHASE3_PAGES = [
      "desc": ("Les rondes sur les bénéfices, la gouvernance, les risques, les efforts et les coûts, le dossier en <b>Word</b> "
               "(gabarit « Dossier d'affaires allégé » du SCT) et la décision : <b>Approuver</b> autorise l'exécution et passe "
               "à la planification, <b>Modifier selon mes commentaires dans Word</b> fait valider chaque commentaire puis "
-              "écrit la version suivante, <b>Rejeter</b> met le projet en pause. " + B3),
+              "écrit la version suivante (deux cartes ajoutées : Révision et Relecture), <b>Rejeter</b> met le projet en pause. "
+              + PAGE + B3),
      "zones": [
          zone("k5", "Étape 5 · Bénéfices, gouvernance, risques", "5. Bénéfices, gouvernance, risques",
               "05-benefices-risques", [[E("l2_in", "sys", "Depuis la page 1", "catching", "link")], *_r35[0]]),
@@ -720,6 +743,7 @@ PHASE3_PAGES = [
                    "20 %…")],
              *GATE(7, P2)]),
          zone("k8", "Étape 8 · Faire approuver le DA", "8. Faire approuver le DA", "08-approbation", _a3[0]),
+         *_a3[4],
          {"step": None, "head": "Fin de la phase", "cols": _a3[1]},
      ],
      "data": [*_r35[2], *_r36[2], ("s7", "fi", "d_da", f"DA_AAAAMMJJ_Titre_V{LT}n{GT}.docx (Word)"), *_a3[3]],

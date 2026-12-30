@@ -37,6 +37,14 @@ The `resume` action SHALL return, for a project: its current phase, the SourceBo
 - **WHEN** `resume` is called and the current step is blocked
 - **THEN** the state marks it « en attente de l'usager (card_start pour la reprendre) »
 
+### Requirement: Requests of the page done first
+`resume` SHALL list the requests made in the UQAC Projets page that are not done (values, corrections, approval), with the document and version each is about, and say when that document changed since. The agent SHALL do them before anything else, then close each with the action `page_request_done` and a short summary. It SHALL NOT apply an approval whose document changed: it asks the user again.
+
+#### Scenario: Values sent from the page
+- **GIVEN** the user sent two values for the dossier d'affaires V2 from the page
+- **WHEN** the agent resumes the project
+- **THEN** it writes the V3 with these values, calls `page_request_done`, and the request leaves the page's list
+
 ### Requirement: Steps without spoken summary
 `resume` SHALL list the done steps of the phase that have no spoken summary file, so that the agent records them with `card_audio`.
 

@@ -3221,6 +3221,55 @@ def list_projects() -> str:
     return "\n".join(lines)
 
 
+def _page_requests(root: Path) -> list[str]:
+    """What the user asked for in the UQAC Projets page and is not done yet, for the « resume » report."""
+    from . import doc_review
+    try:
+        waiting = [r for r in doc_review.requests(root, PHASE_FOLDERS) if r["open"]]
+    except OSError as exc:
+        warn("Les demandes faites dans la page UQAC Projets sont illisibles", exc)
+        return []
+    if not waiting:
+        return []
+    lines = ["", f"## Demandes de la page UQAC Projets à traiter ({len(waiting)})",
+             "Traite-les d'abord, dans l'ordre, sans demander où reprendre : section « Demandes de la page » de tes "
+             "instructions. Après chacune : `page_request_done` avec son « path »."]
+    for r in waiting:
+        lines += ["", f"### {r['label']} — {r['path']}"]
+        latest = {1: _latest_fiche, 2: _latest_dossier, 3: _latest_affaires}[r["phase"]](root)
+        try:
+            same = latest is not None and latest.name == r["document"] and doc_review.fingerprint(latest) == r["sha"]
+        except OSError as exc:  # Word holds it
+            warn(f"{latest.name} est illisible (ouvert dans Word ?)", exc)
+            same = False
+        if not same:
+            lines.append(f"⚠ {r['document']} a changé depuis cette demande (dernière version : "
+                         f"{latest.name if latest else 'aucune'}). " +
+                         ("N'enregistre PAS cette approbation : montre le document à jour et redemande."
+                          if r["kind"] == "approval" else "Vérifie que la demande s'applique encore."))
+        lines.append(re.sub(r"(?m)^#+ ", "", r["text"].split("\n", 2)[-1]).strip())
+    return lines
+
+
+def page_request_done(root: Path, path: str, summary: str) -> str:
+    """Close a request the user made in the UQAC Projets page, with what was done."""
+    from . import doc_review
+    wanted = str(path or "").strip().replace("\\", "/")
+    found = next((r for r in doc_review.requests(root, PHASE_FOLDERS)
+                  if wanted in (r["path"], r["name"]) or wanted.endswith("/" + r["path"])), None)
+    if found is None:
+        return "✗ « path » must be a request listed by « resume » (<phase>/userreference/…_Demande-page_<n>.md)."
+    if not found["open"]:
+        return f"✓ {found['name']} was already closed: {found['status']}."
+    if not summary:
+        return "✗ « summary »: say in one line, in French, what was done; the user reads it in the page."
+    try:
+        doc_review.close_request(root / found["path"], "traitée", summary)
+    except OSError as exc:
+        return f"✗ Could not close {found['name']}: {exc}"
+    return f"✓ {found['name']} closed: {summary}"
+
+
 def project_state(root: Path) -> str:
     """Everything the agent needs to continue a project where the user stopped."""
     phase = _current_phase_of(root)
@@ -3243,6 +3292,7 @@ def project_state(root: Path) -> str:
         lines += [f"- {label} : {state[key]}" for key, label in RESUME_FIELDS if state.get(key)]
     else:
         lines.append("Aucune : reconstruis où on en est à partir des fichiers ci-dessous.")
+    lines += _page_requests(root)
     lines += ["", "## Tableau kanban de la phase (les étapes, dans l'ordre du processus)"]
     cards = _board_cards(root, phase)
     if cards is None:
@@ -3537,13 +3587,13 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
                       "write_dossier", "read_dossier", "write_affaires", "read_affaires", "open_file", "read_fiche",
                       "list_references", "save_state", "resume", "list_projects", "card_wait", "card_start", "card_note", "card_reopen",
                       "card_add", "create_sourcebook", "restart_phase", "card_audio", "card_gate", "step_summary", "phase_sourcebook",
-                      "web_refs"):
+                      "web_refs", "page_request_done"):
         return ("Unknown action. Use « create », « create_sourcebook », « pick_folder », « pick_file », « save_file », « start_phase », "
                 "« card_done », « step_summary », « write_fiche », « write_dossier », « write_affaires », « open_file », « read_fiche », "
                 "« read_dossier », « read_affaires », "
                 "« list_references », « save_state », "
                 "« resume », « list_projects », « card_wait », « card_start », « card_note », « card_reopen », « card_add », "
-                "« card_audio », « card_gate », « phase_sourcebook » or « web_refs ».")
+                "« card_audio », « card_gate », « phase_sourcebook », « web_refs » or « page_request_done ».")
     root = _uqac_root(str(args.get("project") or ""))
     if root is None:
         return "✗ « project » must be the full path of a UQAC project folder (its AGENTS.md has « Type : UQAC »)."
@@ -3553,7 +3603,8 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
                                 2 if action in ("write_dossier", "read_dossier", "create_sourcebook") else
                                 3 if action in ("write_affaires", "read_affaires") else 0))
         if action in ("save_state", "resume", "card_wait", "card_start", "card_note", "card_reopen", "card_add",
-                      "card_done", "card_audio", "card_gate", "step_summary", "phase_sourcebook", "web_refs") and not args.get("phase"):
+                      "card_done", "card_audio", "card_gate", "step_summary", "phase_sourcebook", "web_refs",
+                      "page_request_done") and not args.get("phase"):
             phase = _current_phase_of(root)
     except (TypeError, ValueError):
         phase = 0
@@ -3568,6 +3619,8 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
         return save_file(root, phase, str(args.get("path") or ""))
     if action == "resume":
         return project_state(root)
+    if action == "page_request_done":
+        return page_request_done(root, str(args.get("path") or ""), str(args.get("summary") or "").strip())
     if action in ("card_wait", "card_start", "card_note", "card_reopen", "card_add"):
         return card_action(root, phase, action, str(args.get("card") or "").strip(),
                            str(args.get("summary") or "").strip(), str(args.get("title") or "").strip())
@@ -3664,18 +3717,20 @@ PROJECT_TOOL_SCHEMA = {
                     "comment, « card_reopen » restarts at an earlier step (later steps go back to todo), « card_add » "
                     "adds a step at the end (« card », « title »), e.g. a revision. Before each step gate, « step_summary » writes "
                     "the step's summary (<phase>/audio/<NN>-<card>-resume.md) and records it told aloud in French (<NN>-<card>.mp3, with its .txt); "
-                    "« card_audio » (« card », « audio ») records or redoes it for a step already done. " + GATE_RULE + " "
+                    "« card_audio » (« card », « audio ») records or redoes it for a step already done. action "
+                    "« page_request_done » (« path », « summary »): close a request the user made in the UQAC Projets page, "
+                    "listed by « resume », once it is done. " + GATE_RULE + " "
                     + WEB_REFS_RULE),
     "parameters": {
         "type": "object",
         "properties": {
             "action": {"type": "string", "enum": ["create", "create_sourcebook", "restart_phase", "pick_folder", "pick_file", "save_file", "start_phase", "card_done", "card_audio", "step_summary", "write_fiche", "write_dossier", "write_affaires", "open_file", "read_fiche", "read_dossier", "read_affaires", "list_references", "save_state", "resume", "list_projects",
-                                                   "card_wait", "card_start", "card_note", "card_reopen", "card_add", "card_gate", "phase_sourcebook", "web_refs"]},
+                                                   "card_wait", "card_start", "card_note", "card_reopen", "card_add", "card_gate", "phase_sourcebook", "web_refs", "page_request_done"]},
             "refs": {"type": "array", "items": {"type": "object", "properties": {"url": {"type": "string"}, "title": {"type": "string"}, "note": {"type": "string"}}, "required": ["url"]},
                      "description": "web_refs: every web page found during the phase (web search, page read, deep research), each with its URL, its title and what it brought."},
             "gate": {"type": "string", "description": f"card_done, card_gate: the user's answer to the step gate, as chosen: « {GATE_ACCEPT} » (card_done), « {GATE_BACK} » or « {GATE_PAUSE} » (card_gate); an approval step: its decision."},
             "review": {"type": "string", "description": f"card_done: the user's answer to « le résumé écrit et le résumé audio sont-ils justes ? », as chosen: « {REVIEW_OK} »."},
-            "path": {"type": "string", "description": "save_file: full path of the file or folder the user attached. open_file: full path of the project's document to open. read_fiche: the .docx to read (default: the latest version)."},
+            "path": {"type": "string", "description": "save_file: full path of the file or folder the user attached. open_file: full path of the project's document to open. read_fiche: the .docx to read (default: the latest version). page_request_done: the request's path, as « resume » gives it."},
             "title": {"type": "string", "description": "pick_folder, pick_file: the question shown in the dialog's title bar. card_add: the new step's title."},
             "start": {"type": "string", "description": "pick_folder, pick_file: optional folder the dialog opens in."},
             "name": {"type": "string", "description": "create: the project name the user gave."},

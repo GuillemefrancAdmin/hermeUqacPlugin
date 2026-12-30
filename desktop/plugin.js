@@ -5,7 +5,7 @@
  *  - Home: the UQAC projects (AGENTS.md « Type : UQAC ») as cards or as a table (« Cartes » / « Liste »), each with
  *    its current phase, a mini phase stepper, the steps done, « En attente de vous », its deliverable, the last
  *    activity and « Reprendre »; search (name or folder), filter (Tous, En attente de vous, En cours, Terminés) and
- *    sort (Activité récente, Nom, Phase; a table's column title sorts too), the filter, sort and layout kept in
+ *    sort (Activité récente, Nom, Phase; a table's column title sorts too), or on one time axis (« Portefeuille »), the filter, sort and layout kept in
  *    localStorage. Data: GET /projects.
  *  - Project: « ← Projets », name, status badge, phase badge, a line of facts (promoteur, created, last activity,
  *    latest deliverable), « Reprendre », a « ⋯ » menu (Ouvrir le dossier, Ouvrir the latest deliverable, Recommencer
@@ -16,6 +16,10 @@
  *    checklist with their gate, files and audio, or its kanban board drawn like Hermes's Kanban page), the agent's
  *    resume note, « SourceBook de la phase » and « Recommencer cette phase à zéro » (folded). To show more, add a
  *    component to DASHBOARD.phase.
+ * The « Tableau de bord » tab has five views (VIEWS): Résumé (what to do now, the phases, the deliverables), À préciser
+ * (what the latest deliverable leaves unknown, to fill in), Relecture (its text, corrections, approval), Solutions
+ * (the options side by side) and Détails (activity, audio, SourceBook, history).
+ * Sidebar: the entry counts what waits for the user, with Windows notifications (watchProjects).
  * Phases after BUILT_PHASES (4 to 6) are marked « En construction », grey with a lock: in Avancement, in the tab
  * bar and as a banner at the top of their phase view (ConstructionSection).
  * Icons: one inline line-icon set (ICONS, Icon), no emoji. Colours: the states take the theme's (--uqac-done, -current,
@@ -394,6 +398,69 @@ const CSS = `
 .uqac-fade{animation:uqac-fade .18s ease-out}
 @keyframes uqac-fade{from{opacity:0;transform:translateY(3px)}}
 .uqac-link,.uqac-step,.uqac-view-tab,.uqac-file,.uqac-flow,.uqac-menu-item,.uqac-toggle>button{transition:background-color .12s ease-out,border-color .12s ease-out,color .12s ease-out}
+/* The project's views: « À préciser », « Relecture », « Solutions » */
+.uqac-views{display:flex;flex-wrap:wrap;gap:6px}
+.uqac-viewbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px}
+.uqac-ask{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px 16px;align-items:start;padding:9px 0;font-size:12px}
+.uqac-rows>.uqac-ask:first-child{padding-top:0}
+.uqac-area{height:auto;min-height:32px;padding:7px 10px;line-height:1.45;width:100%;resize:vertical;field-sizing:content}
+.uqac-input:focus-visible{outline:2px solid var(--uqac-current);outline-offset:-1px}
+.uqac-sendbar{position:sticky;bottom:0;z-index:5;display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:10px 14px;font-size:12px;background:var(--ui-bg-elevated,var(--ui-bg-card,Canvas));border:1px solid var(--uqac-line-strong);border-radius:var(--portal-radius-card,8px)}
+.uqac-review{display:grid;gap:14px;grid-template-columns:minmax(0,1fr) 290px;align-items:start}
+.uqac-sticky{position:sticky;top:0;max-height:100vh;overflow-y:auto}
+.uqac-paper{padding:22px 26px 28px 40px;font-size:13px;line-height:1.55}
+.uqac-dh{margin:18px 0 6px;font-weight:650;line-height:1.3;font-size:13px}
+.uqac-dh.is-1{font-size:19px;margin-top:0}.uqac-dh.is-2{font-size:16px;margin-top:26px}.uqac-dh.is-3{font-size:14px}.uqac-dh.is-4{color:var(--ui-text-secondary)}
+.uqac-dp,.uqac-ditem{margin:0 0 7px;max-width:78ch}
+.uqac-ditem{padding-left:16px;position:relative}
+.uqac-ditem::before{content:'';position:absolute;left:4px;top:.65em;width:4px;height:4px;border-radius:50%;background:var(--ui-text-tertiary)}
+.uqac-dtable{border-collapse:collapse;font-size:12px;margin:4px 0 12px;min-width:60%}
+.uqac-dtable th,.uqac-dtable td{border:1px solid var(--uqac-line);padding:5px 8px;text-align:left;vertical-align:top;min-width:70px}
+.uqac-dtable th{font-weight:600;background:var(--uqac-ink-wash)}
+.uqac-mark{color:inherit;border-radius:3px;padding:0 3px;background:color-mix(in srgb,var(--uqac-attention) 22%,transparent)}
+.uqac-block{position:relative;scroll-margin-top:8px}
+.uqac-note-btn{position:absolute;left:-30px;top:0;width:24px;height:24px;display:inline-flex;align-items:center;justify-content:center;border:0;border-radius:6px;background:none;color:var(--ui-text-tertiary);cursor:pointer;opacity:0}
+.uqac-block:hover>.uqac-note-btn,.uqac-note-btn:focus-visible,.uqac-block.has-note>.uqac-note-btn{opacity:1}
+.uqac-note-btn:hover{background:var(--uqac-ink-wash);color:var(--ui-text-primary)}
+@media (hover:none){.uqac-note-btn{opacity:1}}
+.uqac-note{display:flex;flex-direction:column;gap:6px;margin:4px 0 12px;padding:8px 10px;border-radius:6px;background:color-mix(in srgb,var(--uqac-current) 8%,transparent)}
+.uqac-note.is-kept{flex-direction:row;align-items:flex-start;width:100%;border:0;font:inherit;font-size:12px;text-align:left;color:var(--ui-text-primary);cursor:pointer;white-space:pre-wrap;overflow-wrap:anywhere}
+.uqac-checkline{display:flex;align-items:flex-start;gap:7px;font-size:12px;color:var(--uqac-attention)}
+.uqac-checkline>.uqac-ico{margin-top:2px}
+.uqac-checkline>.uqac-grow{color:var(--ui-text-primary)}
+.uqac-checkline.is-ok{color:var(--uqac-done)}
+.uqac-outline{gap:5px}
+.uqac-outline .uqac-link{text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex-shrink:0}
+.uqac-compare{overflow-x:auto}
+.uqac-compare table{border-collapse:separate;border-spacing:0;font-size:12px;line-height:1.45}
+.uqac-compare th,.uqac-compare td{padding:10px 12px;text-align:left;vertical-align:top;min-width:200px;max-width:300px;border-bottom:1px solid var(--uqac-line);overflow-wrap:break-word}
+.uqac-compare thead th{font-size:13px;font-weight:600}
+.uqac-compare tr>:first-child{position:sticky;left:0;z-index:1;min-width:130px;max-width:150px;font-size:12px;font-weight:500;color:var(--ui-text-secondary);background:var(--ui-bg-elevated,var(--ui-bg-card,Canvas));border-right:1px solid var(--uqac-line)}
+.uqac-compare .is-best{background:color-mix(in srgb,var(--uqac-done) 7%,transparent)}
+.uqac-compare .is-second{background:color-mix(in srgb,var(--uqac-current) 5%,transparent)}
+.uqac-compare tbody tr:last-child>*{border-bottom:0}
+.uqac-level{display:flex;gap:3px;margin:3px 0 6px}
+.uqac-level>span{width:20px;height:5px;border-radius:2px;background:var(--uqac-line)}
+.uqac-level>.is-on{background:var(--uqac-current)}
+/* The home's « Portefeuille »: one line per project on a shared time axis */
+.uqac-folio{padding:14px 16px;overflow-x:auto}
+.uqac-folio-grid{min-width:640px;display:grid;grid-template-columns:minmax(170px,240px) minmax(0,1fr) minmax(130px,190px);column-gap:16px}
+.uqac-folio-axis{position:relative;height:22px;font-size:11px;color:var(--ui-text-tertiary)}
+.uqac-folio-axis>span{position:absolute;white-space:nowrap;padding-left:4px;border-left:1px solid var(--uqac-line)}
+.uqac-folio-row{display:contents;cursor:pointer}
+.uqac-folio-row>*{border-top:1px solid var(--uqac-line);padding:12px 0;min-width:0}
+.uqac-folio-name{background:none;border-width:1px 0 0;font:inherit;text-align:left;color:inherit;cursor:pointer;display:flex;align-items:center;gap:9px}
+.uqac-folio-line{position:relative;min-height:46px}
+.uqac-folio-bar{position:absolute;top:14px;height:18px;min-width:7px;border-radius:4px;background:var(--hue);box-shadow:0 0 0 1px var(--ui-bg-card,transparent)}
+.uqac-folio-bar.is-now{background:repeating-linear-gradient(135deg,var(--hue) 0 6px,color-mix(in srgb,var(--hue) 70%,transparent) 6px 12px)}
+.uqac-folio-today{position:absolute;top:0;bottom:0;width:0;border-left:1.5px dashed var(--uqac-current)}
+.uqac-folio-due{position:absolute;top:17px;width:11px;height:11px;margin-left:-6px;transform:rotate(45deg);background:var(--uqac-attention);border-radius:2px}
+@container (max-width:760px){.uqac-folio-grid{min-width:0;grid-template-columns:minmax(0,1fr) minmax(0,150px)}
+ .uqac-folio-grid>span,.uqac-folio-axis{display:none}.uqac-folio-line{grid-column:1/-1}
+ .uqac-folio-row{display:grid;grid-column:1/-1;grid-template-columns:subgrid;border-top:1px solid var(--uqac-line);padding:10px 0}
+ .uqac-folio-row>*{border-top:0;padding:4px 0}.uqac-folio-line{order:3;min-height:30px}.uqac-folio-bar{top:6px}.uqac-folio-due{top:9px}}
+@container (max-width:920px){.uqac-review{grid-template-columns:minmax(0,1fr)}.uqac-sticky{position:static;max-height:none;order:-1}.uqac-outline{display:none}}
+@container (max-width:620px){.uqac-ask{grid-template-columns:minmax(0,1fr)}}
 @media (prefers-reduced-motion:reduce){.uqac-fade{animation:none}.uqac-fold .uqac-chev,.uqac-link,.uqac-step,.uqac-view-tab,.uqac-file,.uqac-flow,.uqac-menu-item,.uqac-toggle>button{transition:none}}
 `
 
@@ -1853,6 +1920,328 @@ function AudioSection({ data }) {
         g.items.map((it) => h(AudioRow, { key: `${it.phase}-${it.number}-${it.key}`, item: it, project: data.project })))))
 }
 
+// ---------------------------------------------------------------------------
+// The project's views « À préciser », « Relecture » and « Solutions »: the latest version of a deliverable, read by
+// the plugin (GET /workspace/{id}/review). What the user writes there is kept as a draft in this app, then sent as one
+// request bound to the version shown (POST /workspace/{id}/request): the plugin saves it in the project and the
+// agent, opened by « Reprendre », does it. The page never changes a document itself.
+// ---------------------------------------------------------------------------
+
+const projectPath = (project, end) => `/workspace/${encodeURIComponent(project.id)}${end}`
+
+function useReview(project, kind, enabled = true) {
+  return useQuery({
+    queryKey: [ID, 'review', project.id, kind || ''],
+    queryFn: () => backendFetch(projectPath(project, `/review?kind=${encodeURIComponent(kind || '')}`)),
+    refetchInterval: 20000,
+    enabled
+  })
+}
+
+/** What the user is writing, kept in this app until it is sent. */
+function useDraft(key) {
+  const [state, setState] = useState(() => ({ key, value: readStore('localStorage', key, {}) }))
+  const value = state.key === key ? state.value : readStore('localStorage', key, {})
+  const latest = useRef(null)
+  latest.current = { key, value }
+  // Written at once, not in a state updater: React drops an updater when the view closes first (sending opens a chat)
+  const set = (change) => {
+    const next = change(latest.current.key === key ? latest.current.value : readStore('localStorage', key, {}))
+    latest.current = { key, value: next }
+    writeStore('localStorage', key, next)
+    setState({ key, value: next })
+  }
+  return [value, set]
+}
+
+async function sendRequest(project, doc, kind, items) {
+  await backendFetch(projectPath(project, '/request'), {
+    method: 'POST',
+    body: { kind, document: doc.kind, file: doc.file, sha: doc.sha, items }
+  })
+}
+
+function refreshReview(project) {
+  queryClient.invalidateQueries({ queryKey: [ID, 'review', project.id] })
+  refreshProject(project)
+}
+
+const sayError = (e) => host.notify?.({ kind: 'error', message: backendMessage(e) })
+
+/** The tabs of the deliverables of the project; « counts »: what to show after each name. */
+function DocumentTabs({ documents, value, onChange, counts }) {
+  if ((documents || []).length < 2) return null
+  return h(Segmented, {
+    value,
+    onChange,
+    options: documents.map((d) => ({ id: d.kind, label: counts?.[d.kind] != null ? `${d.label} (${counts[d.kind]})` : d.label }))
+  })
+}
+
+/** Loading, error and « no document » of the three views; else children(document, documents). */
+function WithReview({ query, empty, children }) {
+  const { data, isLoading, error, refetch } = query
+  if (isLoading) return h('div', { className: 'uqac-card uqac-section' }, h(Skel, { height: 16, width: '40%' }), h(Skel, { height: 12 }), h(Skel, { height: 12, width: '80%' }))
+  if (error || !data) return jsx(ErrorState, { title: 'Document indisponible', description: backendMessage(error), onRetry: () => refetch() })
+  if (!data.document) return h(Empty, { icon: 'file' }, empty)
+  return h('div', { className: 'uqac-stack uqac-fade' }, h(Warnings, { items: data.warnings }), children(data.document, data.documents))
+}
+
+/** The requests the agent has not done yet, with « Transmettre » (opens its chat) and « Retirer ». */
+function RequestsSection({ data }) {
+  const [busy, setBusy] = useState(null)
+  const open = (data.summary?.requests || []).filter((r) => r.open)
+  if (!open.length) return null
+  const withdraw = async (r) => {
+    setBusy(r.path)
+    try {
+      await backendFetch(projectPath(data.project, '/request/cancel'), { method: 'POST', body: { path: r.path } })
+    } catch (e) {
+      sayError(e)
+    }
+    setBusy(null)
+    refreshReview(data.project)
+  }
+  return h(Section, { title: 'Vos demandes à l\u2019agent', icon: 'message', aside: `${plural(open.length, 'demande')} à traiter` },
+    h('div', { className: 'uqac-rows' },
+      open.map((r) => h('div', { key: r.path, className: 'uqac-row', style: { alignItems: 'center' } },
+        h(Chip, { tone: 'is-current' }, r.label),
+        h('div', { className: 'uqac-grow flex flex-col gap-0.5' },
+          h('span', {}, r.kind === 'approval' ? r.document : `${plural(r.count, 'élément')} · ${r.document}`),
+          h('span', { className: 'uqac-muted uqac-small' }, `Faite le ${r.made}`)),
+        h(Button, { size: 'sm', variant: 'ghost', title: 'Lire la demande', onClick: () => openDocument(data.project, { name: r.name, path: r.path }), children: 'Lire' }),
+        h(Button, { size: 'sm', variant: 'ghost', disabled: busy === r.path, title: 'L\u2019agent ne la fera pas', onClick: () => withdraw(r), children: 'Retirer' })))),
+    h('div', { className: 'uqac-row-between', style: { flexWrap: 'wrap' } },
+      h('span', { className: 'uqac-muted uqac-small' }, 'L\u2019agent les fait dès qu\u2019il reprend le projet.'),
+      h(Button, { size: 'sm', onClick: () => resume(data.project), children: 'Transmettre à l\u2019agent' })))
+}
+
+// --- « À préciser » ---
+
+const MISSING_KINDS = [['all', 'Tout'], ['people', 'Personnes'], ['dates', 'Dates et durées'], ['costs', 'Coûts'], ['efforts', 'Efforts'], ['other', 'Autres']]
+
+/** The context only says the label again (« Approuvé par · À préciser »): not shown. */
+const repeats = (m) => m.context.replace(/À préciser|À attribuer/gi, '').replace(/[\s·:.]+$/, '') === m.label
+
+function MissingView({ data }) {
+  const project = data.project
+  const [kind, setKind] = useState('')
+  const [only, setOnly] = useState('all')
+  const [sending, setSending] = useState(false)
+  const query = useReview(project, kind)
+  const doc = query.data?.document
+  const [draft, setDraft] = useDraft(`uqac-values-${project.id}-${doc?.kind || kind}`)
+  return h(WithReview, { query, empty: 'Aucun livrable rédigé pour l\u2019instant : ce qui reste à préciser s\u2019affichera ici.' }, (document, documents) => {
+    const list = document.missing
+    const ready = list.filter((m) => (draft[m.id] || '').trim())
+    const shown = list.filter((m) => only === 'all' || m.kind === only)
+    const groups = []
+    for (const m of shown) {
+      if (groups[groups.length - 1]?.section === m.section) groups[groups.length - 1].items.push(m)
+      else groups.push({ section: m.section, items: [m] })
+    }
+    const send = async () => {
+      setSending(true)
+      try {
+        await sendRequest(project, document, 'values', ready.map((m) => ({
+          section: m.section, label: m.fields.length ? `${m.label} — ${m.fields.join(', ')}` : m.label, value: draft[m.id]
+        })))
+        setDraft((old) => Object.fromEntries(Object.entries(old).filter(([id]) => !ready.some((m) => m.id === id))))
+        refreshReview(project)
+        await resume(project)
+      } catch (e) {
+        sayError(e)
+      }
+      setSending(false)
+    }
+    return [
+      h('div', { key: 'bar', className: 'uqac-viewbar' },
+        h(DocumentTabs, { documents, value: document.kind, onChange: (k) => { setKind(k); setOnly('all') }, counts: data.summary?.missing }),
+        list.length > 0 && h('div', { className: 'flex flex-wrap gap-1.5', role: 'group', 'aria-label': 'Type de renseignement' },
+          MISSING_KINDS.map(([id, label]) => {
+            const n = id === 'all' ? list.length : list.filter((m) => m.kind === id).length
+            return n > 0 && h('button', { key: id, type: 'button', 'aria-pressed': only === id, className: `uqac-view-tab uqac-focus ${only === id ? 'is-selected' : ''}`, onClick: () => setOnly(id) }, `${label} · ${n}`)
+          }))),
+      !list.length && h(Empty, { key: 'none', icon: 'check' }, `Rien n\u2019est « À préciser » dans ${document.file}.`),
+      list.length > 0 && h('p', { key: 'how', className: 'uqac-muted uqac-small', style: { margin: 0 } },
+        `Écrivez ce que vous savez, laissez le reste vide. L\u2019agent en fera la version suivante de ${document.label} (${document.version} est gardée). Les totaux sont calculés : ils ne sont pas demandés.`),
+      groups.map((g, i) => h('section', { key: `${g.section}-${i}`, className: 'uqac-card uqac-section' },
+        h('h3', { className: 'uqac-section-title' }, g.section, h('span', { className: 'uqac-muted uqac-small' }, String(g.items.length))),
+        h('div', { className: 'uqac-rows' }, g.items.map((m) => h('div', { key: m.id, className: 'uqac-ask' },
+          h('label', { htmlFor: `uqac-v-${m.id}`, className: 'flex min-w-0 flex-col gap-0.5' },
+            h('span', { className: 'uqac-strong' }, m.label),
+            m.fields.length > 0 && h('span', { className: 'uqac-soft uqac-small' }, m.fields.join(' · ')),
+            !m.fields.length && !repeats(m) && h('span', { className: 'uqac-muted uqac-small line-clamp-2', title: m.context }, m.context)),
+          h('textarea', {
+            id: `uqac-v-${m.id}`,
+            className: 'uqac-input uqac-area',
+            rows: 1,
+            maxLength: 4000,
+            placeholder: m.fields.length > 1 ? `${m.fields[0]} : … ; ${m.fields[1]} : …` : 'À préciser',
+            value: draft[m.id] || '',
+            onChange: (e) => { const v = e.target.value; setDraft((old) => ({ ...old, [m.id]: v })) }
+          })))))),
+      list.length > 0 && h('div', { key: 'send', className: 'uqac-sendbar' },
+        h('span', { className: ready.length ? 'uqac-strong' : 'uqac-muted' }, ready.length ? `${plural(ready.length, 'réponse')} sur ${list.length}` : 'Aucune réponse écrite'),
+        h('span', { className: 'uqac-muted uqac-small uqac-grow' }, 'Gardé dans cette page tant que ce n\u2019est pas envoyé.'),
+        h(Button, { size: 'sm', disabled: !ready.length || sending, onClick: send, children: sending ? 'Envoi…' : 'Envoyer à l\u2019agent' }))
+    ]
+  })
+}
+
+// --- « Relecture » ---
+
+const UNKNOWN = /(À préciser|À attribuer)/gi
+
+/** A text of the document, its « À préciser » highlighted. */
+const marked = (text) => String(text).split(UNKNOWN).map((part, i) => (i % 2 ? h('mark', { key: i, className: 'uqac-mark' }, part) : part))
+
+function DocBlock({ block }) {
+  if (block.type === 'heading') return h(`h${Math.min(block.level + 1, 6)}`, { className: `uqac-dh is-${Math.min(block.level, 4)}` }, marked(block.text))
+  if (block.type !== 'table') return h('p', { className: block.type === 'item' ? 'uqac-ditem' : 'uqac-dp' }, marked(block.text))
+  const cell = (tag) => (c, i) => h(tag, { key: i }, c.split(' / ').map((line, j) => h('div', { key: j }, marked(line))))
+  return h('div', { style: { overflowX: 'auto' } }, h('table', { className: 'uqac-dtable' },
+    block.header && h('thead', {}, h('tr', {}, block.rows[0].map(cell('th')))),
+    h('tbody', {}, block.rows.slice(block.header ? 1 : 0).map((r, i) => h('tr', { key: i }, r.map(cell('td')))))))
+}
+
+function CheckLine({ ok, children, action }) {
+  return h('div', { className: `uqac-checkline ${ok ? 'is-ok' : ''}` }, h(Icon, { name: ok ? 'check' : 'alert', size: 14 }), h('span', { className: 'uqac-grow' }, children), action)
+}
+
+function ReviewView({ data, onSection }) {
+  const project = data.project
+  const [kind, setKind] = useState('')
+  const [editing, setEditing] = useState(null)
+  const [confirm, setConfirm] = useState(false)
+  const [sending, setSending] = useState(false)
+  const query = useReview(project, kind)
+  const doc = query.data?.document
+  // The corrections belong to the version read: block numbers mean nothing in another one
+  const [draft, setDraft] = useDraft(`uqac-fixes-${project.id}-${doc?.sha || ''}`)
+  return h(WithReview, { query, empty: 'Aucun livrable rédigé pour l\u2019instant : vous le relirez et l\u2019approuverez ici.' }, (document, documents) => {
+    let section = ''
+    const where = {}
+    for (const b of document.blocks) {
+      if (b.type === 'heading') section = b.text
+      where[b.id] = section
+    }
+    const text = (b) => (b.text || b.rows[0].filter(Boolean).join(' · ')).slice(0, 160)
+    const fixes = document.blocks.filter((b) => (draft[b.id] || '').trim())
+    const outline = document.blocks.filter((b) => b.type === 'heading' && b.level <= 3)
+    const { approval } = document
+    const send = async (what) => {
+      setSending(true)
+      try {
+        await sendRequest(project, document, what, what === 'approval' ? [] : fixes.map((b) => ({ section: where[b.id], label: `« ${text(b)} »`, value: draft[b.id] })))
+        if (what === 'correction') setDraft(() => ({}))
+        refreshReview(project)
+        await resume(project)
+      } catch (e) {
+        sayError(e)
+        refreshReview(project)
+      }
+      setSending(false)
+    }
+    const jump = (id) => window.document.getElementById(`uqac-b-${id}`)?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+    const blocked = document.open_in_word ? 'Le document est ouvert dans Word : enregistrez-le et fermez-le d\u2019abord.'
+      : fixes.length ? 'Envoyez ou effacez vos corrections d\u2019abord.' : approval.why
+    return [
+      h(DocumentTabs, { key: 'tabs', documents, value: document.kind, onChange: (k) => { setKind(k); setEditing(null) } }),
+      h('div', { key: 'body', className: 'uqac-review' },
+        h('article', { className: 'uqac-card uqac-paper' },
+          document.blocks.map((b) => h('div', { key: b.id, id: `uqac-b-${b.id}`, className: `uqac-block ${draft[b.id] ? 'has-note' : ''}` },
+            h(DocBlock, { block: b }),
+            editing !== b.id && h('button', { type: 'button', className: 'uqac-note-btn uqac-focus', title: 'Demander une correction ici', 'aria-label': `Demander une correction : ${text(b)}`, onClick: () => setEditing(b.id) }, h(Icon, { name: 'message', size: 13 })),
+            editing === b.id
+              ? h('div', { className: 'uqac-note' },
+                h('textarea', { autoFocus: true, className: 'uqac-input uqac-area', rows: 2, maxLength: 4000, 'aria-label': 'Correction demandée', placeholder: 'Que faut-il changer ici ?', value: draft[b.id] || '', onChange: (e) => { const v = e.target.value; setDraft((old) => ({ ...old, [b.id]: v })) } }),
+                h('div', { className: 'flex gap-2' },
+                  h(Button, { size: 'sm', variant: 'outline', onClick: () => setEditing(null), children: 'Garder' }),
+                  h(Button, { size: 'sm', variant: 'ghost', onClick: () => { setDraft((old) => { const { [b.id]: _gone, ...rest } = old; return rest }); setEditing(null) }, children: 'Effacer' })))
+              : draft[b.id] && h('button', { type: 'button', className: 'uqac-note is-kept uqac-focus', onClick: () => setEditing(b.id) }, h(Icon, { name: 'message', size: 13 }), draft[b.id])))),
+        h('aside', { className: 'uqac-col uqac-sticky' },
+          h('section', { className: 'uqac-card uqac-section' },
+            h('div', { className: 'flex flex-wrap items-center gap-2' },
+              h('span', { className: 'uqac-hero-title' }, `${document.label} ${document.version}`),
+              approval.approved && h(Chip, { tone: 'is-done', dot: true }, 'Approuvé')),
+            h('span', { className: 'uqac-muted uqac-small', style: { overflowWrap: 'anywhere' } }, `${document.file} · modifié ${ago(document.modified)}`),
+            h('div', { className: 'flex flex-col gap-1.5' },
+              h(CheckLine, { ok: !document.missing.length, action: document.missing.length > 0 && h('button', { type: 'button', className: 'uqac-link uqac-focus', onClick: () => onSection('missing') }, 'Compléter') },
+                document.missing.length ? `${plural(document.missing.length, 'élément')} « À préciser »` : 'Rien n\u2019est « À préciser »'),
+              h(CheckLine, { ok: !document.hypotheses }, document.hypotheses ? `${plural(document.hypotheses, 'hypothèse ou estimation', 'hypothèses ou estimations')} à confirmer` : 'Aucune hypothèse à confirmer'),
+              h(CheckLine, { ok: !document.unresolved }, document.unresolved ? `${plural(document.unresolved, 'commentaire')} Word non résolu${document.unresolved > 1 ? 's' : ''}` : 'Aucun commentaire Word en attente'),
+              document.solutions && document.kind === 'affaires' && h(CheckLine, { ok: document.solutions.decided }, document.solutions.decided ? 'Une solution est recommandée' : 'Aucune solution recommandée')),
+            h(Button, { disabled: !approval.can || !!blocked || sending, onClick: () => setConfirm(true), children: `Approuver ${document.version}` }),
+            blocked && h('span', { className: 'uqac-muted uqac-small' }, blocked),
+            h(Button, { variant: 'outline', disabled: !fixes.length || sending, onClick: () => send('correction'), children: fixes.length ? `Envoyer ${plural(fixes.length, 'correction')}` : 'Demander une correction' }),
+            !fixes.length && h('span', { className: 'uqac-muted uqac-small' }, 'Passez sur un passage du document, puis cliquez sur la bulle pour écrire une correction.'),
+            h(Button, { size: 'sm', variant: 'ghost', onClick: () => openInWindows(project, document.kind), children: 'Ouvrir dans Word' })),
+          outline.length > 1 && h('nav', { className: 'uqac-card uqac-section uqac-outline', 'aria-label': 'Plan du document' },
+            h('h3', { className: 'uqac-section-title' }, 'Plan'),
+            outline.map((b) => h('button', { key: b.id, type: 'button', className: 'uqac-link uqac-focus', style: { paddingLeft: (b.level - 1) * 10 }, title: b.text, onClick: () => jump(b.id) }, b.text))))),
+      jsx(ConfirmDialog, {
+        open: confirm,
+        onClose: () => setConfirm(false),
+        onConfirm: async () => { setConfirm(false); await send('approval') },
+        title: `Approuver ${document.label} ${document.version} ?`,
+        description: `Votre décision porte sur ${document.file}, tel qu\u2019il est affiché.${document.missing.length ? ` Il contient encore ${plural(document.missing.length, 'élément')} « À préciser ».` : ''} L\u2019agent l\u2019enregistre et passe à la suite. Si le document change avant, l\u2019approbation ne vaut plus et l\u2019agent vous la redemande.`,
+        confirmLabel: 'Approuver',
+        busyLabel: 'En cours…',
+        cancelLabel: 'Annuler'
+      }, 'confirm')
+    ]
+  })
+}
+
+// --- « Solutions » ---
+
+const LEVEL_LABEL = ['Faible', 'Partielle', 'Bonne', 'Élevée']
+
+function SolutionsView({ data }) {
+  const project = data.project
+  const [excluded, setExcluded] = useState(false)
+  const latest = useReview(project, '')
+  // The dossier d'affaires may not compare yet: then the dossier d'opportunité's scenarios
+  const older = !!latest.data?.document && !latest.data.document.solutions && latest.data.documents.some((d) => d.kind === 'dossier') && latest.data.document.kind !== 'dossier'
+  const second = useReview(project, 'dossier', older)
+  return h(WithReview, { query: older ? second : latest, empty: 'Les solutions comparées s\u2019afficheront ici, avec le dossier d\u2019opportunité.' }, (document) => {
+    const found = document.solutions
+    if (!found) return h(Empty, { icon: 'compass' }, `${document.label} ${document.version} ne compare pas encore de solutions.`)
+    const order = (o) => (o.recommended ? 0 : o.fallback ? 1 : o.excluded ? 3 : 2)
+    const options = [...found.options].sort((a, b) => order(a) - order(b))
+    const shown = options.filter((o) => excluded || !o.excluded)
+    const hidden = options.length - shown.length
+    const tone = (o) => (o.recommended ? 'is-best' : o.fallback ? 'is-second' : '')
+    return [
+      h('div', { key: 'bar', className: 'uqac-row-between', style: { flexWrap: 'wrap' } },
+        h('span', { className: 'uqac-muted uqac-small' }, `Tel qu\u2019écrit dans ${document.file}. Aucune note n\u2019est ajoutée par la page.`),
+        (hidden > 0 || excluded) && h('button', { type: 'button', className: 'uqac-link uqac-focus', onClick: () => setExcluded(!excluded) }, excluded ? 'Masquer les solutions écartées' : `Afficher ${plural(hidden, 'solution écartée', 'solutions écartées')}`)),
+      h('div', { key: 'table', className: 'uqac-card uqac-compare', tabIndex: 0, role: 'region', 'aria-label': 'Comparaison des solutions' },
+        h('table', {},
+          h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Critère'),
+            shown.map((o) => h('th', { key: o.name, scope: 'col', className: tone(o) },
+              h('div', { className: 'flex flex-col items-start gap-1.5' },
+                o.recommended ? h(Chip, { tone: 'is-done', dot: true }, 'Recommandée') : o.fallback ? h(Chip, { tone: 'is-current', dot: true }, 'Rechange') : o.excluded ? h(Chip, {}, 'Écartée') : null,
+                h('span', {}, o.name)))))),
+          h('tbody', {}, found.criteria.map((c) => h('tr', { key: c }, h('th', { scope: 'row' }, c),
+            shown.map((o) => h('td', { key: o.name, className: tone(o) },
+              c.startsWith('Adéquation') && o.level != null && h('div', { className: 'uqac-level', role: 'img', 'aria-label': `Adéquation : ${LEVEL_LABEL[o.level]}` }, [1, 2, 3].map((n) => h('span', { key: n, className: n <= o.level ? 'is-on' : '' }))),
+              h('div', { className: o.values[c] ? '' : 'uqac-muted' }, marked(o.values[c] || '—'))))))))),
+      found.risks.length > 0 && h(Section, { key: 'risks', title: found.decided ? 'Risques de la solution recommandée' : 'Risques', icon: 'alert', aside: plural(found.risks.length, 'risque') },
+        h('div', { style: { overflowX: 'auto' } }, h('table', { className: 'uqac-table' },
+          h('thead', {}, h('tr', {}, ['Risque', 'Gravité initiale', 'Après mesures'].map((t) => h('th', { key: t }, t)))),
+          h('tbody', {}, found.risks.map((r) => h('tr', { key: r.title }, h('td', {}, r.title), h('td', { style: { whiteSpace: 'nowrap' } }, h(Gravity, { value: r.before })), h('td', { style: { whiteSpace: 'nowrap' } }, h(Gravity, { value: r.after }))))))))
+    ]
+  })
+}
+
+function Gravity({ value }) {
+  if (!value) return h('span', { className: 'uqac-muted' }, '—')
+  const tone = /élevé/i.test(value) ? 'is-waiting' : /faible/i.test(value) ? 'is-done' : ''
+  return h(Chip, { tone }, value)
+}
+
 // The project's dashboard and each phase's are one layout, for the whole project or scoped to one phase (« scope »):
 // the tiles, the full-width cards (the six phases), then the main work on the left (2/3) and the context on the right
 // (1/3), then the folded cards. A phase
@@ -1861,9 +2250,15 @@ function AudioSection({ data }) {
 // To show more, add a component to one of the lists: each receives { data, scope, phase, project, onOpenPhase }.
 const DASHBOARD = {
   project: {
-    top: [PhasesPanel],
-    main: [WaitingSection, DeliverablesSection, TimelineSection, AudioSection],
-    side: [SourceBookSection, FiguresSection, IdentitySection],
+    top: [RequestsSection, PhasesPanel],
+    main: [WaitingSection, DeliverablesSection],
+    side: [FiguresSection],
+    folded: []
+  },
+  details: {
+    top: [],
+    main: [TimelineSection, AudioSection],
+    side: [SourceBookSection, IdentitySection],
     folded: [HistorySection]
   },
   phase: {
@@ -1874,14 +2269,26 @@ const DASHBOARD = {
   }
 }
 
-function Dashboard({ data, scope, onOpenPhase }) {
+// The project's views, in its « Tableau de bord » tab: the summary first, everything else one click away.
+const VIEWS = [['summary', 'Résumé', 'flag'], ['missing', 'À préciser', 'notes'], ['review', 'Relecture', 'file-check'], ['solutions', 'Solutions', 'compass'], ['details', 'Détails', 'history']]
+
+function ViewTabs({ data, value, onChange }) {
+  const s = data.summary || {}
+  const latest = latestDeliverable(s)
+  const count = { missing: latest ? s.missing?.[latest.kind] : 0, review: nextAction(data).approve ? 1 : 0 }
+  return h('div', { className: 'uqac-views', role: 'tablist', 'aria-label': 'Vues du projet' },
+    VIEWS.map(([id, label, icon]) => h('button', { key: id, type: 'button', role: 'tab', 'aria-selected': id === value, className: `uqac-view-tab uqac-focus ${id === value ? 'is-selected' : ''}`, onClick: () => onChange(id) },
+      h(Inl, { icon, size: 13 }, count[id] ? `${label} (${count[id]})` : label))))
+}
+
+function Dashboard({ data, scope, details, onOpenPhase }) {
   const props = { data, scope, phase: scope, project: data.project, onOpenPhase }
-  const lists = DASHBOARD[scope ? 'phase' : 'project']
+  const lists = DASHBOARD[scope ? 'phase' : details ? 'details' : 'project']
   const render = (list) => list.map((S, i) => h(S, { key: i, ...props }))
   return h('div', { className: 'flex flex-col gap-3.5 uqac-fade' },
     scope && h(PhaseHeader, { phase: scope }),
     scope && h(ConstructionSection, { phase: scope }),
-    h(Tiles, { data, scope }),
+    !details && h(Tiles, { data, scope }),
     render(lists.top),
     h('div', { className: 'uqac-layout' },
       h('div', { className: 'uqac-col' }, render(lists.main)),
@@ -1908,14 +2315,17 @@ export function nextAction(data) {
     phase,
     card,
     waiting: card?.status === 'blocked',
+    // its deliverable is to be read and approved, and the user has not decided yet
+    approve: /^approbation/.test(card?.key || '') && phase.number <= BUILT_PHASES && (data.summary?.deliverables || []).some((d) => d.phase === phase.number) &&
+      !(data.summary?.requests || []).some((r) => r.open && r.phase === phase.number),
     next: phase?.resume?.next || '',
     note: card ? (card.comments || []).slice(-1)[0] || '' : ''
   }
 }
 
 // The first card of the project view: what to do now, with « Reprendre » as its one action.
-function NowSection({ data }) {
-  const { phase, card, waiting, next, note } = nextAction(data)
+function NowSection({ data, onReview }) {
+  const { phase, card, waiting, next, note, approve } = nextAction(data)
   const title = card ? card.title : phase && !phase.board_exists ? 'La phase n\u2019a pas encore commencé' : 'Rien en cours'
   const number = card ? (phase.cards || []).indexOf(card) + 1 : 0
   return h('section', { className: `uqac-card uqac-hero ${waiting ? 'is-waiting' : ''}` },
@@ -1927,7 +2337,9 @@ function NowSection({ data }) {
         phase && h('span', { className: 'uqac-muted uqac-small' }, `Phase ${phase.number} · ${phase.name}${number ? ` · étape ${number} / ${phase.cards.length}` : ''}`)),
       h('div', { className: 'uqac-hero-title' }, title),
       (note || next) && h('div', { className: 'uqac-soft uqac-small line-clamp-3 whitespace-pre-line' }, waiting ? note || next : next || note)),
+    approve && h(Button, { title: 'Lire le document, demander des corrections ou l\u2019approuver', onClick: onReview, children: 'Relire et approuver' }),
     data.project?.folder && h(Button, {
+      variant: approve ? 'outline' : undefined,
       title: 'Ouvrir une conversation avec l\u2019agent uqac sur ce projet (R)',
       onClick: () => resume(data.project),
       children: waiting ? 'Répondre à l\u2019agent' : 'Reprendre'
@@ -2158,6 +2570,8 @@ function ProjectView({ project, tab, setTab, onBack, onDeleted, menuOpen, setMen
   })
   const [restartOpen, setRestartOpen] = useState(false)
   const [deleteOpen, setDeleteOpen] = useState(false)
+  const [section, setSectionState] = useState(() => readStore('sessionStorage', `uqac-section-${project.id}`, 'summary'))
+  const setSection = (v) => { setSectionState(v); writeStore('sessionStorage', `uqac-section-${project.id}`, v) }
   useEffect(() => () => stopPlayer(), [])  // leaving the project stops its recording
 
   const proj = data?.project || project
@@ -2203,11 +2617,18 @@ function ProjectView({ project, tab, setTab, onBack, onDeleted, menuOpen, setMen
             ? jsx(ErrorState, { title: 'Projet indisponible', description: String(error?.message || ''), onRetry: () => refetch() })
             : [
               h(Warnings, { key: 'warnings', items: data.warnings }),
-              h(NowSection, { key: 'now', data }),
+              onDashboard && h(ViewTabs, { key: 'views', data, value: section, onChange: setSection }),
+              (!onDashboard || section === 'summary') && h(NowSection, { key: 'now', data, onReview: () => { setTab('dashboard'); setSection('review') } }),
               tab === 'install'
                 ? h(InstallationView, { key: 'install' })
                 : onDashboard || !phase
-                ? h(Dashboard, { key: 'dash', data, onOpenPhase: setTab })
+                ? section === 'missing' && onDashboard
+                  ? h(MissingView, { key: 'missing', data })
+                  : section === 'review' && onDashboard
+                    ? h(ReviewView, { key: 'review', data, onSection: setSection })
+                    : section === 'solutions' && onDashboard
+                      ? h(SolutionsView, { key: 'solutions', data })
+                      : h(Dashboard, { key: `dash-${section}`, data, details: section === 'details' && onDashboard, onOpenPhase: setTab })
                 : h(Dashboard, { key: `ph${phase.number}`, data, scope: phase })
             ])),
     h(DocumentHost, {}),
@@ -2310,6 +2731,55 @@ function ProjectTable({ projects, onOpen, sort, setSort }) {
       })))))))
 }
 
+// « Portefeuille »: the projects on one time axis, a bar for each phase from its first to its last activity, today,
+// the last milestone date their dossier gives, and what holds each one up.
+const DAY = 86400
+
+function Portfolio({ projects, onOpen }) {
+  const now = Date.now() / 1000
+  const due = (p) => (p.deadline ? Date.parse(`${p.deadline}T12:00:00`) / 1000 : null)
+  const starts = projects.flatMap((p) => (p.phase_spans || []).map((s) => s.start))
+  const ends = projects.map(due).filter(Boolean)
+  const from = Math.min(now - 14 * DAY, ...starts) - DAY
+  const to = Math.max(now + 14 * DAY, ...ends) + 3 * DAY
+  const at = (t) => `${((t - from) / (to - from)) * 100}%`
+  const months = []
+  const step = Math.max(1, Math.ceil((to - from) / (31 * DAY) / 10))  // at most about ten labels
+  const d = new Date(from * 1000)
+  for (let m = new Date(d.getFullYear(), d.getMonth() + 1, 1); m.getTime() / 1000 < to; m = new Date(m.getFullYear(), m.getMonth() + step, 1)) months.push(m)
+  const bars = (p) => {
+    let last = 0  // a phase's files may be touched again later: a bar starts where the one before it ends
+    return (p.phase_spans || []).map((s) => {
+      const isNow = s.phase === p.phase && !p.done
+      const start = Math.max(s.start, last)
+      const end = Math.max(isNow ? now : s.end, start)
+      last = end
+      return { ...s, start, end, isNow }
+    })
+  }
+  const state = (p) => (p.done ? ['is-done', 'Terminé'] : p.waiting ? ['is-waiting', 'Vous attend'] : ['is-current', 'En cours'])
+  const why = (p) => (p.done ? '' : p.waiting ? p.waiting_step : p.requests ? `${plural(p.requests, 'demande')} à transmettre à l\u2019agent` : p.missing ? `${plural(p.missing, 'élément')} « À préciser »` : '')
+  return h('div', { className: 'uqac-card uqac-folio' },
+    h('div', { className: 'uqac-folio-grid' },
+      h('span', {}), h('div', { className: 'uqac-folio-axis', 'aria-hidden': true }, months.map((m) => h('span', { key: +m, style: { left: at(m.getTime() / 1000) } }, m.toLocaleDateString('fr-CA', { month: 'short', year: m.getMonth() === 0 || m === months[0] ? 'numeric' : undefined })))), h('span', {}),
+      projects.map((p) => h('div', { key: p.id, className: 'uqac-folio-row', onClick: () => onOpen(p) },
+        h('button', { type: 'button', className: 'uqac-folio-name uqac-focus', 'aria-label': `Ouvrir le projet ${p.name || p.slug}`, onClick: (e) => { e.stopPropagation(); onOpen(p) } },
+          h(Avatar, { name: p.name || p.slug, size: 28 }),
+          h('span', { className: 'flex min-w-0 flex-col' }, h('span', { className: 'uqac-cell-name', title: p.name || p.slug }, p.name || p.slug), h('span', { className: 'uqac-muted uqac-small' }, `Phase ${p.phase || 1} · ${p.phase_name || PHASE_NAMES[(p.phase || 1) - 1]}`))),
+        h('div', { className: 'uqac-folio-line' },
+          bars(p).map((b) => {
+            const label = `Phase ${b.phase} · ${PHASE_NAMES[b.phase - 1]} : ${new Date(b.start * 1000).toLocaleDateString('fr-CA')} – ${b.isNow ? 'en cours' : new Date(b.end * 1000).toLocaleDateString('fr-CA')}`
+            return h('span', { key: b.phase, role: 'img', 'aria-label': label, title: label, className: `uqac-folio-bar ${b.isNow ? 'is-now' : ''}`, style: { '--hue': phaseHue(b.phase), left: at(b.start), width: `${((b.end - b.start) / (to - from)) * 100}%` } })
+          }),
+          h('span', { className: 'uqac-folio-today', style: { left: at(now) }, title: 'Aujourd\u2019hui' }),
+          due(p) && h('span', { className: 'uqac-folio-due', role: 'img', 'aria-label': `Dernier jalon : ${p.deadline}`, title: `Dernier jalon : ${p.deadline}`, style: { left: at(due(p)) } })),
+        h('div', { className: 'flex flex-col items-start gap-1' },
+          h(Chip, { tone: state(p)[0], dot: true }, state(p)[1]),
+          why(p) && h('span', { className: 'uqac-muted uqac-small line-clamp-2', title: why(p) }, why(p)),
+          h('span', { className: 'uqac-muted uqac-small' }, p.deadline ? `Dernier jalon : ${p.deadline}` : 'Échéance à préciser'))))),
+    h('div', { className: 'uqac-muted uqac-small', style: { paddingTop: 10 } }, 'Chaque barre va de la première à la dernière activité de la phase ; pointillé : aujourd\u2019hui ; losange : le dernier jalon écrit dans le dossier.'))
+}
+
 function HomeSkeleton() {
   return h('div', { className: 'uqac-grid' }, [0, 1, 2].map((i) => h('div', { key: i, className: 'uqac-card uqac-pcard', style: { cursor: 'default' } },
     h(Skel, { height: 16, width: '60%' }), h(Skel, { height: 10, width: '45%' }), h(Skel, { height: 4 }), h(Skel, { height: 5 }), h(Skel, { height: 26, width: 90, style: { alignSelf: 'flex-end' } }))))
@@ -2345,7 +2815,7 @@ function Home({ query, onOpen, search, setSearch, filter, setFilter, sort, setSo
         label: 'Affichage des projets',
         value: layout,
         onChange: setLayout,
-        options: [{ id: 'cards', icon: 'grid', label: 'Cartes' }, { id: 'list', icon: 'list', label: 'Liste' }]
+        options: [{ id: 'cards', icon: 'grid', label: 'Cartes' }, { id: 'list', icon: 'list', label: 'Liste' }, { id: 'timeline', icon: 'calendar', label: 'Portefeuille', title: 'Les projets sur une même ligne du temps' }]
       })),
     h(ScrollArea, { className: 'min-h-0 flex-1' },
       h('div', { className: 'uqac-body' },
@@ -2367,7 +2837,9 @@ function Home({ query, onOpen, search, setSearch, filter, setFilter, sort, setSo
                   h(Button, { size: 'sm', variant: 'outline', onClick: () => { setSearch(''); setFilter('all') }, children: 'Afficher tous les projets' }))
                 : layout === 'list'
                   ? h('div', { key: 'list', className: 'uqac-fade' }, h(ProjectTable, { projects: shown, onOpen, sort: s.id, setSort }))
-                  : h('div', { key: 'cards', className: 'uqac-grid uqac-fade' }, shown.map((p) => h(ProjectCard, { key: p.id, project: p, onOpen: () => onOpen(p) }))))))
+                  : layout === 'timeline'
+                    ? h('div', { key: 'timeline', className: 'uqac-fade' }, h(Portfolio, { projects: shown, onOpen }))
+                    : h('div', { key: 'cards', className: 'uqac-grid uqac-fade' }, shown.map((p) => h(ProjectCard, { key: p.id, project: p, onOpen: () => onOpen(p) }))))))
 }
 
 // ---------------------------------------------------------------------------
@@ -2466,6 +2938,101 @@ function UqacPage() {
 }
 
 // ---------------------------------------------------------------------------
+// « Quelque chose vous attend »: the sidebar entry's count and bell, and Windows notifications (Hermes shows them only
+// while the user is elsewhere). Runs while the plugin is on, whether the page is open or not.
+// ---------------------------------------------------------------------------
+
+const WATCH_MS = 60000
+const QUESTION_LIFE_MS = 30 * 60000  // agent.clarify_timeout, set by /uqac init
+const QUESTION_WARN_MS = 20 * 60000
+
+function watchProjects(ctx) {
+  let nav = null
+  let shown = -1
+  let known = null  // what was already waiting: no notification for it
+  let waiting = 0
+  const questions = new Map()  // chat -> { ids of its open questions, timer }
+
+  const showCount = () => {
+    const n = Math.max(waiting, questions.size)  // a waiting step and its question are the same thing to answer
+    if (n === shown) return
+    shown = n
+    nav?.()
+    nav = ctx.register({
+      id: 'nav', area: SIDEBAR_NAV_AREA, order: 45,
+      data: { path: ROUTE, label: n ? `UQAC Projets (${n})` : 'UQAC Projets', codicon: n ? 'bell-dot' : 'checklist' }
+    })
+  }
+  const tell = (title, body, inApp) => {
+    try {
+      Promise.resolve(ctx.os?.notify?.({ title, body, activate: ROUTE })).catch((e) => console.warn('[uqac] notification', e))
+    } catch (e) {
+      console.warn('[uqac] notification', e)
+    }
+    if (inApp) host.notify?.({ kind: 'warning', title, message: body })
+  }
+
+  const look = async () => {
+    let projects
+    try {
+      projects = (await queryClient.fetchQuery({ queryKey: [ID, 'projects'], queryFn: () => backendFetch('/projects'), staleTime: WATCH_MS / 2 }))?.projects
+    } catch (e) {
+      console.warn('[uqac] projects not read; the page tells why', e)  // tried again in a minute
+    }
+    if (!projects || pluginCtx !== ctx) return
+    const now = new Map(projects.filter((p) => p.waiting).map((p) => [`${p.id}|${p.waiting_step || ''}`, p]))
+    if (known) {
+      for (const [key, p] of now) if (!known.has(key)) tell(`${p.name || p.slug} vous attend`, p.waiting_step || 'Une étape attend votre réponse.')
+    }
+    known = new Set(now.keys())
+    waiting = now.size
+    showCount()
+  }
+
+  const asked = (event) => {
+    const chat = event?.session_id
+    const profile = event?.profile || host.state?.focusedSessionProfile?.get?.()
+    if (!chat || profile !== 'uqac') return
+    const q = questions.get(chat) || { ids: new Set(), timer: null }
+    q.ids.add(event.payload?.prompt_id || event.payload?.request_id || '')
+    if (!q.timer) {
+      const life = Number(event.payload?.timeout_s) * 1000 || QUESTION_LIFE_MS
+      const warnAt = life > QUESTION_WARN_MS ? life - (QUESTION_LIFE_MS - QUESTION_WARN_MS) : life / 2
+      q.timer = setTimeout(() => tell('L\u2019agent uqac attend votre réponse',
+        `Sa question expire dans environ ${Math.max(1, Math.round((life - warnAt) / 60000))} minutes.`, true), warnAt)
+      q.end = setTimeout(() => forget(chat), life)
+    }
+    questions.set(chat, q)
+    showCount()
+  }
+  const forget = (chat) => {
+    const q = questions.get(chat)
+    if (!q) return
+    clearTimeout(q.timer)
+    clearTimeout(q.end)
+    questions.delete(chat)
+    showCount()
+  }
+  const answered = (event) => {
+    const q = questions.get(event?.session_id)
+    if (!q) return
+    q.ids.delete(event.payload?.prompt_id || event.payload?.request_id || '')
+    if (!q.ids.size) forget(event.session_id)
+  }
+
+  showCount()
+  ctx.onEvent?.('clarify.request', asked)
+  ctx.onEvent?.('clarify.settled', answered)
+  const timer = setInterval(look, WATCH_MS)
+  look()
+  return () => {
+    clearInterval(timer)
+    for (const chat of [...questions.keys()]) { clearTimeout(questions.get(chat).timer); clearTimeout(questions.get(chat).end) }
+    questions.clear()
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Plugin Registration
 // ---------------------------------------------------------------------------
 
@@ -2475,11 +3042,10 @@ export default {
   description: 'Projets UQAC : l\u2019accueil de vos projets, puis pour chacun un tableau de bord et ses phases LGGRI, avec leurs tableaux kanban.',
   register(ctx) {
     pluginCtx = ctx
-    ctx.registerMany([
-      { id: 'page', area: ROUTES_AREA, data: { path: ROUTE }, render: () => jsx(UqacPage, {}) },
-      { id: 'nav', area: SIDEBAR_NAV_AREA, order: 45, data: { path: ROUTE, label: 'UQAC Projets', codicon: 'checklist' } }
-    ])
+    ctx.register({ id: 'page', area: ROUTES_AREA, data: { path: ROUTE }, render: () => jsx(UqacPage, {}) })
+    const stopWatching = watchProjects(ctx)
     ctx.onDispose(() => {
+      stopWatching()
       stopPlayer()
       pluginCtx = null
       queryClient.invalidateQueries({ queryKey: [ID] })

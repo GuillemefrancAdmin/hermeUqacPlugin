@@ -22,6 +22,7 @@ Never test on the user's real Hermes: no `hermes` command, no `scripts/reset-her
 | `uqac_agent.py` | the `/uqac` commands and the tools `uqac_setup` and `uqac_project` |
 | `uqac_kanban.py` | the steps of a phase on its kanban board |
 | `fiche_docx.py`, `dossier_docx.py`, `affaires_docx.py` | the Word documents of phases 1, 2 and 3 |
+| `doc_review.py` | reads a deliverable for the page (unknown values, solutions, text) and keeps the page's requests |
 | `step_audio.py` | the spoken summary of a step |
 | `dashboard/plugin_api.py` | the routes of the UQAC Projets page |
 | `desktop/plugin.js` | the UQAC Projets page |

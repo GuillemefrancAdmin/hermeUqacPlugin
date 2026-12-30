@@ -12,7 +12,7 @@ The plugin SHALL add a « UQAC Projets » page to the Hermes Desktop sidebar (ro
 - **THEN** the page opens on the projects home, in the app's current theme
 
 ### Requirement: Projects home
-The page SHALL open on a projects home: a header (title, number of projects, number waiting for the user, « + Nouveau projet ») and the projects, as one card per project or, when the user chooses « Liste », as a table with one row per project (Projet, Phase, Avancement, En attente, Livrable, Activité, « Reprendre »). The choice SHALL be kept between visits. A card SHALL show the project's name, its current phase number and name, a phase stepper, the steps done out of the steps of the current phase, the time of its last activity, and « Reprendre ». A project with a step « En attente de vous » SHALL be marked on its card or row. A click on a column title « Projet », « Phase » or « Activité » SHALL sort by it.
+The page SHALL open on a projects home: a header (title, number of projects, number waiting for the user, « + Nouveau projet ») and the projects, as one card per project or, when the user chooses « Liste », as a table with one row per project (Projet, Phase, Avancement, En attente, Livrable, Activité, « Reprendre »), or as a portfolio (« Portefeuille »). The choice SHALL be kept between visits. A card SHALL show the project's name, its current phase number and name, a phase stepper, the steps done out of the steps of the current phase, the time of its last activity, and « Reprendre ». A project with a step « En attente de vous » SHALL be marked on its card or row. A click on a column title « Projet », « Phase » or « Activité » SHALL sort by it.
 
 #### Scenario: Two projects, one waiting
 - **GIVEN** « Test DO » in phase 3 with 2 of 8 steps done, and « Ventoux » in phase 1 with a step waiting for the user
@@ -77,15 +77,65 @@ The dashboard SHALL open with a row of key-figure tiles: current phase, steps do
 - **THEN** the tiles show the phase, the steps, what waits and « Fiche d'initiative V2 », and no cost tile
 
 ### Requirement: Dashboard sections
-Under the tiles, the dashboard SHALL show, as grouped rows and never a card inside a card: the progress of every phase, who the project is for (from the fiche), the deliverables with version, status, Word comments and « Ouvrir », the dossier's key figures, the SourceBook notebooks and the documents' history. Until its data arrives it SHALL show placeholders shaped like its content.
+The dashboard SHALL show, in « Résumé » or « Détails », as grouped rows and never a card inside a card: the progress of every phase, who the project is for (from the fiche), the deliverables with version, status, Word comments and « Ouvrir », the dossier's key figures, the SourceBook notebooks and the documents' history. Until its data arrives it SHALL show placeholders shaped like its content.
 
 #### Scenario: Project in phase 3 with a dossier d'affaires
 - **GIVEN** a project whose latest dossier d'affaires gives a total cost of 2 664,2 k$
 - **WHEN** its dashboard opens
 - **THEN** a tile reads « Coût total 2 664,2 k$ » and the deliverables list the dossier d'affaires with its version and an « Ouvrir » action
 
+### Requirement: Views of the dashboard
+Under the tab bar, a project's dashboard SHALL offer five views, the chosen one kept while the app is open: « Résumé » (what to do now, the tiles, the requests to the agent, « Avancement », what waits, the deliverables, the key figures), « À préciser », « Relecture », « Solutions » and « Détails » (« Activité récente », « Résumés audio », the SourceBook card, « Le projet » and « Historique »). « À préciser » SHALL show in its name how many values the latest deliverable still misses.
+
+#### Scenario: Opening a project
+- **WHEN** the user opens a project in phase 3 whose dossier d'affaires has 89 unknown values
+- **THEN** « Résumé » shows, and the second view is named « À préciser (89) »
+
+### Requirement: Unknown values listed and answered in the page
+« À préciser » SHALL list, section by section, every value a deliverable says is « À préciser » or « À attribuer », with where it is read, a filter by kind (Personnes, Dates et durées, Coûts, Efforts, Autres) and a field to answer it. The empty columns of one row SHALL be one entry. A total the plugin computes SHALL NOT be asked. What the user types SHALL be kept on this computer until sent, and removed once sent. « Envoyer à l'agent » SHALL send only the values filled in.
+
+#### Scenario: Two values known
+- **WHEN** the user fills in two of the 89 values and clicks « Envoyer à l'agent »
+- **THEN** one request with these two values is saved in the project, both fields are empty again, and a chat with the uqac agent opens on the project
+
+### Requirement: Deliverable read, corrected and approved in the page
+« Relecture » SHALL show the latest version of each deliverable (headings, text, lists, tables, « À préciser » highlighted), its outline, and what remains to check: unknown values, hypotheses to confirm, unresolved Word comments, and for the dossier d'affaires whether a solution is recommended. The user SHALL be able to write a correction on any passage and send them together. « Approuver V<n> » SHALL ask for a confirmation that names the file and how many values are still unknown. It SHALL be available only when the project's current step is the approval of that deliverable, with no correction waiting to be sent and the document closed in Word; otherwise the page SHALL say why.
+
+#### Scenario: Correction before approval
+- **WHEN** the user writes a correction on a passage of the dossier d'affaires V2
+- **THEN** « Approuver V2 » is disabled with « Envoyez ou effacez vos corrections d'abord. », and « Envoyer 1 correction » is offered
+
+### Requirement: The page asks, the agent writes
+The page SHALL NOT change a deliverable or a step when the user sends values, corrections or an approval. `POST /workspace/{id}/request` SHALL save the request as a Markdown file in the phase's `userreference/`, bound to the deliverable's file name and SHA-256, then the page SHALL open the agent's chat with `/uqac resume <dossier>`. A request about a version that is no longer the latest, or changed since it was read, SHALL be refused. « Résumé » SHALL list the requests the agent has not done yet, with « Transmettre à l'agent », « Lire » and « Retirer ».
+
+#### Scenario: The document changed meanwhile
+- **GIVEN** the user reads the dossier d'affaires V2 in the page
+- **WHEN** the document is saved again in Word, then the user approves it in the page
+- **THEN** the approval is refused, the page says the document changed, and nothing is saved
+
+### Requirement: Solutions compared
+« Solutions » SHALL show the solutions of the latest dossier side by side, as the dossier says: one column per solution (the recommended one first, then the fallback), one row per criterion, and the risks with their gravity before and after the measures. When the dossier d'affaires compares no solution yet, the scenarios of the dossier d'opportunité SHALL show. The solutions set aside SHALL be hidden until the user asks for them. The page SHALL add no score of its own.
+
+#### Scenario: Dossier d'affaires with a recommended solution
+- **WHEN** the user opens « Solutions » of a project whose dossier recommends S1 and keeps S2 as fallback
+- **THEN** the first two columns are S1 « Recommandée » and S2 « Rechange »
+
+### Requirement: Portfolio
+The home SHALL offer a third layout, « Portefeuille »: the projects on one time line, one bar per phase from its first to its last activity, today's date, the last milestone written in the latest dossier, and what each project needs (waiting for the user, requests to send, unknown values). A project whose dossier gives no date SHALL read « Échéance à préciser ». In a narrow window each time line SHALL go under its project.
+
+#### Scenario: Milestone in the dossier
+- **WHEN** the dossier d'affaires of a project has 2027-03-20 as its last milestone
+- **THEN** its line carries a mark at that date and « Dernier jalon : 2027-03-20 »
+
+### Requirement: Alerts when the agent waits
+The page's entry in the sidebar SHALL count what waits for the user (« UQAC Projets (1) », with a bell). When a project starts waiting, or when a question of the uqac agent will expire in about 10 minutes, a Windows notification SHALL say so; Hermes shows it only while the user is away from the app. The question's reminder SHALL also show in the app. What already waited when the app started, a question already answered and the questions of other agents SHALL NOT notify.
+
+#### Scenario: Question left open
+- **WHEN** a question of the uqac agent, open for 30 minutes at most, has no answer after 20 minutes
+- **THEN** the user is told that it expires in about 10 minutes
+
 ### Requirement: Activity timeline
-The dashboard SHALL show « Activité récente »: the project's events, newest first, each with its date and phase — a step done (with its result), a version of a deliverable written, a question round saved, a file given. It SHALL show the 15 latest events and let the user show more. A project's last activity on the home SHALL be the date of its newest event.
+The dashboard SHALL show in « Détails » « Activité récente »: the project's events, newest first, each with its date and phase — a step done (with its result), a version of a deliverable written, a question round saved, a file given. It SHALL show the 15 latest events and let the user show more. A project's last activity on the home SHALL be the date of its newest event.
 
 #### Scenario: A step just done
 - **WHEN** the agent finishes the step « besoins-portee » of phase 3
@@ -103,18 +153,18 @@ The phase view's « Avancement de la phase » card SHALL show every step of the 
 
 #### Scenario: Finished phase 1
 - **WHEN** the user opens phase 1 after all its steps are done
-- **THEN** the status shows the nine steps, from « 1 · Initialisation du projet » on, each green and « Terminée »
+- **THEN** the status shows the eight steps, from « 1 · Initialisation du projet » on, each green and « Terminée »
 
 #### Scenario: Documents and audio of a step
 - **WHEN** the user looks at step « Questions : besoin » of a finished phase 1
-- **THEN** under it are the document review and the « 2-Personnes » questions file, its own « 3-Besoin » questions-and-answers file, and its audio file 06-besoin.mp3 with « Écouter »
+- **THEN** under it are the document review and the « 2-Personnes » questions file, its own « 3-Besoin » questions-and-answers file, and its audio file 05-besoin.mp3 with « Écouter »
 
 #### Scenario: Board not yet moved to the merged first step
 - **WHEN** the user opens phase 1 of a project whose board still holds the old cards « Nom du projet et dossier » and « Documents de référence », both done
 - **THEN** the first step shows as « 1 · Initialisation du projet », done, with the documents, questions file and audio of the merged step, and the steps after it numbered from 2
 
 ### Requirement: The phase's SourceBook in its own card
-Each phase view SHALL have its own « SourceBook de la phase » card, right after « Avancement de la phase », showing the phase's own SourceBook notebook (title, with the number of sources beside the card's title) as a link and an « Ouvrir dans SourceBook » button: a click SHALL open Hermes's SourceBook page on that notebook (the page saves its id as SourceBook's active notebook, then navigates to /sourcebook). A phase without a notebook yet SHALL say when it will be created (phase 1: when its first step is accepted; the others: when the phase starts). The web references file SHALL show with its number of pages, a click showing it rendered in Hermes. The project dashboard SHALL have its own « SourceBook du projet » card, right after « Avancement »: the project's notebook (with its number of sources), what it holds, each solution's and each phase's notebook, each opening its notebook in SourceBook when clicked, and an « Ouvrir dans SourceBook » button for the project's notebook; before phase 2 it SHALL say when the project's notebook is made.
+Each phase view SHALL have its own « SourceBook de la phase » card, right after « Avancement de la phase », showing the phase's own SourceBook notebook (title, with the number of sources beside the card's title) as a link and an « Ouvrir dans SourceBook » button: a click SHALL open Hermes's SourceBook page on that notebook (the page saves its id as SourceBook's active notebook, then navigates to /sourcebook). A phase without a notebook yet SHALL say when it will be created (phase 1: when its first step is accepted; the others: when the phase starts). The web references file SHALL show with its number of pages, a click showing it rendered in Hermes. The project dashboard SHALL have in « Détails » its own « SourceBook du projet » card: the project's notebook (with its number of sources), what it holds, each solution's and each phase's notebook, each opening its notebook in SourceBook when clicked, and an « Ouvrir dans SourceBook » button for the project's notebook; before phase 2 it SHALL say when the project's notebook is made.
 
 #### Scenario: Phase 2 with web references
 - **WHEN** the user opens phase 2 after the agent recorded three web pages
@@ -130,8 +180,8 @@ Each phase view SHALL have its own « SourceBook de la phase » card, right afte
 
 
 #### Scenario: The project's SourceBook card
-- **WHEN** the user opens the dashboard of a project in phase 3
-- **THEN** « SourceBook du projet » follows « Avancement », with the project's notebook and its sources, each solution's and phases 1 to 3's notebooks, and « Ouvrir dans SourceBook »
+- **WHEN** the user opens « Détails » in the dashboard of a project in phase 3
+- **THEN** « SourceBook du projet » shows, with the project's notebook and its sources, each solution's and phases 1 to 3's notebooks, and « Ouvrir dans SourceBook »
 ### Requirement: Markdown documents shown in Hermes
 A Markdown document of the project (.md, .markdown or .txt) opened from the page SHALL be shown in a window of the page, rendered as HTML with Hermes's Markdown renderer (headings, lists, tables), with its name, its path, when it changed, « Ouvrir dans Windows » and « Fermer ». The page SHALL read it through the backend (GET /workspace/{id}/document) and only inside the project; a file over 2 MB SHALL say to open it in Windows. Any other file SHALL keep opening on this computer.
 
@@ -147,10 +197,10 @@ Phases 4 to 6 (Planification, Réalisation, Clôture et bilan), which the uqac a
 - **THEN** the phase view starts with the banner « Phase 4 · Planification : en construction » above the phase's status
 
 ### Requirement: Audio summaries on the dashboard
-The dashboard SHALL have a « Résumés audio » card listing every spoken summary of the project, grouped by phase in step order. Each row SHALL show the step's number and title, its short result (« Étape : »), the transcript (« Résumé : », three lines with « Lire tout » when longer), « Écouter » and when it was recorded. The data SHALL come from `summary.audio` of `GET /workspace/{id}/phases`.
+The dashboard SHALL have in « Détails » a « Résumés audio » card listing every spoken summary of the project, grouped by phase in step order. Each row SHALL show the step's number and title, its short result (« Étape : »), the transcript (« Résumé : », three lines with « Lire tout » when longer), « Écouter » and when it was recorded. The data SHALL come from `summary.audio` of `GET /workspace/{id}/phases`.
 
 #### Scenario: Project with recordings
-- **WHEN** phase 1 of a project has nine steps done with a recording
+- **WHEN** phase 1 of a project has eight steps done with a recording
 - **THEN** « Résumés audio » shows « Phase 1 · Fiche d'initiative · 9 étapes » and nine rows, each playable in the page
 
 #### Scenario: No recording yet
@@ -221,7 +271,7 @@ The project's dashboard and each phase's view SHALL be built from the same secti
 - « Avancement »: the six phases for the project, « Avancement de la phase » (its steps) for a phase;
 - the SourceBook card: « SourceBook du projet » or « SourceBook de la phase »;
 - « En attente de vous », « Activité récente », the deliverables (« Livrable de la phase »), the key figures (shown in the phase whose dossier they come from) and « Historique », each filtered to the phase.
-The dashboard SHALL lay its sections out as: the tiles; « Avancement » across the full width (the project only); the main work in a left column two thirds wide (« Avancement de la phase », « En attente de vous », the deliverables, « Activité récente », « Résumés audio ») and the context in a right column one third wide (the resume note, the SourceBook card, the key figures, « Le projet »), one column when the page is narrow; then « Historique » and « Recommencer cette phase à zéro », folded until the user opens them. « Le projet » SHALL start folded too. A folded card SHALL remember whether the user opened it. The phase view SHALL leave out « Résumés audio » (each step plays its own) and « Le projet ». A phase still in construction SHALL show its banner first.
+The dashboard SHALL lay its sections out as: the tiles; « Avancement » across the full width (the project only); the main work in a left column two thirds wide (« Avancement de la phase », « En attente de vous », the deliverables, « Activité récente », « Résumés audio ») and the context in a right column one third wide (the resume note, the SourceBook card, the key figures, « Le projet »), one column when the page is narrow (the project's dashboard splits them between « Résumé » and « Détails »); then « Historique » and « Recommencer cette phase à zéro », folded until the user opens them. « Le projet » SHALL start folded too. A folded card SHALL remember whether the user opened it. The phase view SHALL leave out « Résumés audio » (each step plays its own) and « Le projet ». A phase still in construction SHALL show its banner first.
 
 #### Scenario: Phase 2 of a project in phase 3
 - **WHEN** the user opens phase 2

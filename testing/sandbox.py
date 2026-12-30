@@ -269,6 +269,10 @@ class Sandbox:
                 content = response.text
             return {"status": response.status_code, "body": content}
 
+    def module(self, name: str) -> types.ModuleType:
+        """One of the plugin's own modules, as it was loaded."""
+        return importlib.import_module(f"{PACKAGE}.{name}")
+
     # --- Test material ------------------------------------------------------------------------------------
 
     def sample(self, name: str) -> dict[str, Any]:

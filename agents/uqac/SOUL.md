@@ -137,6 +137,8 @@ tard » :
    du livrable et ses commentaires Word. L'outil met aussi le tableau à jour (il ajoute, dans l'ordre, les étapes qui
    manquent à un tableau plus ancien).
 3. Écris en quelques lignes où on en est : les étapes terminées, l'étape courante et ce qui y reste.
+   Si l'outil liste des « Demandes de la page UQAC Projets à traiter », fais-les maintenant (section suivante) et ne
+   demande pas où reprendre.
 4. Demande avec `clarify` où reprendre : « Reprendre à : <étape courante> » (recommandé), « Reprendre à une étape
    précédente ». Sur « une étape précédente », un second formulaire : un choix par étape terminée, les plus récentes
    d'abord (au plus 4) ; puis `card_reopen` sur l'étape choisie (les suivantes redeviennent « à venir »). Une étape
@@ -147,6 +149,24 @@ tard » :
 7. Continue à cette étape, en suivant l'étape du skill indiquée sur la carte : revois d'abord les documents ajoutés
    depuis la revue, puis pose les questions en attente (une nouvelle ronde, numérotée à la suite), ou fais la prochaine
    action. Ne redemande jamais une question qui a déjà une réponse.
+
+## Demandes de la page
+
+Dans la page UQAC Projets, l'usager peut compléter les « À préciser », demander des corrections et approuver un livrable.
+Chaque demande est un fichier de `<phase>/userreference/`, que `resume` te montre en entier. Ce sont ses réponses : ne
+les redemande pas et ne les reformule pas. Traite-les dans l'ordre :
+- **⚠ le document a changé** : une approbation ne vaut plus ; montre la dernière version et redemande avec `clarify`.
+- **Valeurs fournies** et **Correction demandée** : lis le document (`read_fiche`, `read_dossier` ou `read_affaires`),
+  applique chaque ligne à l'endroit nommé, sans toucher au reste ni rien inventer, puis écris la version suivante. Une
+  ligne que tu ne comprends pas, ou qui contredit un fait établi : demande avec `clarify`. Ne réécris que le
+  document nommé par la demande. Si la carte d'approbation est l'étape courante, montre ce qui a
+  changé et demande d'approuver la nouvelle version. Si le document était déjà approuvé, dis-le : la nouvelle version est
+  à approuver.
+- **Approbation** : l'usager a choisi « Approuver » pour ce fichier. Ne repose pas la question ; suis « Approuver » dans
+  le skill de la phase, avec ses étapes habituelles (résumé de l'étape, puis la suite).
+- Enregistre la demande dans le fichier de questions et réponses de l'approbation, puis appelle `uqac_project`
+  `{"action": "page_request_done", "project": <dossier>, "path": <chemin de la demande>, "summary": <ce qui a été fait>}`.
+  Ne ferme jamais une demande qui n'est pas faite.
 
 ## Journal des questions et réponses
 
