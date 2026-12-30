@@ -162,8 +162,21 @@ On Yes, the plugin SHALL start a helper outside the app's process tree (a WMI-cr
 - **THEN** the helper sets it on again and keeps every other saved choice
 
 ### Requirement: One SourceBook for every UQAC agent
-Installing or updating a bundled agent SHALL set `SOURCEBOOK_DATA_DIR` in its `.env` to the default agent's SourceBook (`<Hermes root>/plugin-data/sourcebook`), so the notebooks it makes show on Hermes Desktop's SourceBook page. It SHALL move the notebooks already in its own profile there once; a notebook the default agent already has SHALL stay where it is and be reported. The default agent SHALL be left unchanged.
+Installing or updating a bundled agent SHALL make `plugin-data/sourcebook/notebooks` of its profile a link (a junction on Windows) to the default agent's `<Hermes root>/plugin-data/sourcebook/notebooks`, so the notebooks it makes show on Hermes Desktop's SourceBook page and the agent reads the same ones, whether or not Hermes loads its `.env`. It SHALL also set `SOURCEBOOK_DATA_DIR` in that `.env`. The notebooks already in the profile SHALL first be copied to the shared folder; of a notebook in both, the one updated last SHALL be used. Nothing SHALL be deleted: the profile's old folder and a replaced notebook are kept beside the shared one, outside `notebooks`. When a step fails, the agent SHALL keep its own folder as it was and the answer SHALL say so. The default agent's settings SHALL be left unchanged.
 
 #### Scenario: Update of the uqac agent with a project notebook
 - **WHEN** the uqac agent is updated and `profiles/uqac/plugin-data/sourcebook/notebooks/nb_201cc6e197` exists
-- **THEN** the notebook is in `<Hermes root>/plugin-data/sourcebook/notebooks/`, the agent's `.env` has `SOURCEBOOK_DATA_DIR`, and after a restart SourceBook shows « UQAC · lims »
+- **THEN** the notebook is in `<Hermes root>/plugin-data/sourcebook/notebooks/`, and is still found at its path in the profile, without a restart
+
+#### Scenario: The same notebook in both folders
+- **WHEN** the profile's copy was updated after the default agent's
+- **THEN** both agents see the profile's copy, and the older one is in `notebooks.anciens-<date>`
+
+#### Scenario: Hermes has a notebook open
+- **WHEN** the profile's folder cannot be renamed
+- **THEN** the agent keeps its notebooks, and the answer asks to restart Hermes and run `/uqac update` again
+
+#### Scenario: Second update
+- **WHEN** the profile's folder is already the link
+- **THEN** nothing changes
+

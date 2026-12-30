@@ -943,47 +943,109 @@ def _install_skills(agent: Agent) -> list[str]:
 SOURCEBOOK_ENV = "SOURCEBOOK_DATA_DIR"  # SourceBook reads it on every call (core/store.py data_root)
 
 
+def _same_folder(a: Path, b: Path) -> bool:
+    try:
+        return a.samefile(b)
+    except OSError:  # one of them is not there
+        return False
+
+
+def _link_folder(link: Path, target: Path) -> None:
+    """*link* becomes another path to the folder *target*. A junction on Windows: it needs no special right."""
+    if sys.platform == "win32":
+        import _winapi
+        _winapi.CreateJunction(str(target), str(link))
+    else:
+        link.symlink_to(target, target_is_directory=True)
+
+
+def _notebook_updated(folder: Path) -> float:
+    try:
+        meta = json.loads((folder / "notebook.json").read_text(encoding="utf-8"))
+        return float(meta.get("updated") or meta.get("created") or 0)
+    except (OSError, ValueError, TypeError, AttributeError):  # not a notebook SourceBook can read: the oldest
+        return 0.0
+
+
+def _free_name(path: Path) -> Path:
+    """*path*, or the first of path-2, path-3… that does not exist."""
+    return next(p for p in (path, *(path.with_name(f"{path.name}-{n}") for n in range(2, 1000))) if not p.exists())
+
+
+def _copy_notebooks(own: Path, shared: Path, aside: Path) -> list[str]:
+    """Copy into *shared* the notebooks of *own* that it lacks or has older. The older one goes in *aside*: nothing
+    is deleted. Returns the names copied. An OSError leaves both folders usable."""
+    copied = []
+    for nb in sorted(p for p in own.iterdir() if p.is_dir()):
+        target = shared / nb.name
+        if target.exists() and _notebook_updated(target) >= _notebook_updated(nb):
+            continue
+        # Copied next to the store, not in it: SourceBook never lists half a notebook.
+        part = _free_name(shared.with_name(f"{nb.name}.copie"))
+        try:
+            shutil.copytree(nb, part)
+            if target.exists():
+                aside.mkdir(parents=True, exist_ok=True)
+                old = _free_name(aside / nb.name)
+                target.rename(old)
+                try:
+                    part.rename(target)
+                except OSError:
+                    old.rename(target)
+                    raise
+            else:
+                part.rename(target)
+        except OSError:
+            shutil.rmtree(part, ignore_errors=True)
+            raise
+        copied.append(nb.name)
+    return copied
+
+
 def _share_sourcebook(agent: Agent) -> str:
     """The agent's SourceBook notebooks go in the default agent's SourceBook (<root>/plugin-data/sourcebook), so
     Hermes Desktop's SourceBook page shows the UQAC projects' notebooks: SourceBook keeps one store per profile.
-    Sets SOURCEBOOK_DATA_DIR in the agent's .env and moves the notebooks it already made there (once; a notebook
-    the default agent already has is left where it is). Hermes reads .env when the agent starts: restart it."""
+    The profile's notebooks folder becomes a link to the shared one. SOURCEBOOK_DATA_DIR in the agent's .env is not
+    enough: Hermes 1.1 runs every agent in one process and does not put a profile's .env in its environment, so the
+    agent went on reading its own folder, emptied. What was in the profile is kept beside the link."""
     root = _root_home()
-    shared = root / "plugin-data" / "sourcebook"
+    data = root / "plugin-data" / "sourcebook"
     if _norm(agent.home) == _norm(root):
         return ""
     lines = []
     try:
-        if _read_env_value(agent.home / ".env", SOURCEBOOK_ENV) != shared.as_posix():
-            _set_env_value(agent.home / ".env", SOURCEBOOK_ENV, shared.as_posix())  # / : no escapes in .env
-            lines.append(f"✓ {agent.label} : ses notebooks SourceBook sont maintenant ceux de l'agent « default » "
-                         "(la page SourceBook de Hermes Desktop les montre).")
+        if _read_env_value(agent.home / ".env", SOURCEBOOK_ENV) != data.as_posix():
+            _set_env_value(agent.home / ".env", SOURCEBOOK_ENV, data.as_posix())  # / : no escapes in .env
     except OSError as exc:
-        return f"⚠ {agent.label} : SourceBook partagé non réglé ({exc}) ; ses notebooks restent dans son profil."
-    own = agent.home / "plugin-data" / "sourcebook" / "notebooks"
-    if own.is_dir():
-        (shared / "notebooks").mkdir(parents=True, exist_ok=True)
-        moved, kept = [], []
-        for nb in sorted(p for p in own.iterdir() if p.is_dir()):
-            target = shared / "notebooks" / nb.name
-            if target.exists():
-                kept.append(nb.name)
-                continue
-            try:
-                shutil.move(str(nb), str(target))
-                moved.append(nb.name)
-            except OSError:  # open by the running agent (Windows): a copy, the agent uses it once restarted
-                try:
-                    shutil.copytree(nb, target)
-                    moved.append(nb.name)
-                except OSError as exc:
-                    shutil.rmtree(target, ignore_errors=True)
-                    kept.append(f"{nb.name} ({exc})")
-        if moved:
-            lines.append(f"✓ {agent.label} : {len(moved)} notebook(s) SourceBook déplacé(s) dans celui de « default » : "
-                         + ", ".join(moved) + ".")
-        if kept:
-            lines.append(f"⚠ {agent.label} : notebook(s) laissé(s) dans son profil : " + ", ".join(kept) + ".")
+        lines.append(f"⚠ {agent.label} : {SOURCEBOOK_ENV} non réglé dans son .env ({exc}).")
+    shared, own = data / "notebooks", agent.home / "plugin-data" / "sourcebook" / "notebooks"
+    if _same_folder(own, shared):
+        return "\n".join(lines)
+    backup, copied = None, []
+    try:
+        shared.mkdir(parents=True, exist_ok=True)
+        own.parent.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        if os.path.lexists(own):
+            if own.is_dir():
+                copied = _copy_notebooks(own, shared, data / f"notebooks.anciens-{stamp}")
+            backup = _free_name(own.with_name(f"notebooks.avant-partage-{stamp}"))
+            own.rename(backup)
+        try:
+            _link_folder(own, shared)
+        except OSError:
+            if backup:
+                backup.rename(own)
+            raise
+    except OSError as exc:  # a notebook open in Hermes (Windows): the agent keeps its own folder, whole
+        lines.append(f"⚠ {agent.label} : ses notebooks SourceBook ne sont pas encore partagés avec l'agent "
+                     f"« default » ({exc}). Il garde les siens, rien n'est perdu. Fermez Hermes, rouvrez-le, puis "
+                     "relancez /uqac update.")
+        return "\n".join(lines)
+    lines.append(f"✓ {agent.label} : ses notebooks SourceBook sont maintenant ceux de l'agent « default » "
+                 "(la page SourceBook de Hermes Desktop les montre)."
+                 + (f" {len(copied)} notebook(s) ajouté(s) ou mis à jour : {', '.join(copied)}." if copied else "")
+                 + (f" L'ancien dossier est gardé : {backup}." if backup else ""))
     return "\n".join(lines)
 
 

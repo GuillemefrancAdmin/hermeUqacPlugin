@@ -48,7 +48,11 @@ The agent SHALL ask with `clarify` which solution the user recommends, one optio
 - **THEN** the tool gives the totals and the percentage of reserves, and the agent gives no total itself
 
 ### Requirement: Annual split, impact and funding
-`write_affaires` SHALL compute the annual split of the planning and execution costs (5.2), the budget impact by year for amortization and recurrence, actual and new (5.3), and the funding by year (5.4). It SHALL report « 5.2 : … les deux doivent être égaux » when a split differs from its cost, and « 5.4 : … » when the funding differs from the total cost.
+`write_affaires` SHALL compute the annual split of the planning and execution costs (5.2), the budget impact by year for amortization and recurrence, actual and new (5.3), and the funding by year (5.4). It SHALL report « 5.2 : … les deux doivent être égaux » when a split differs from its cost, and « 5.4 : … » when the funding differs from the total cost. An unknown amount SHALL be « À préciser », without a unit, in every table; while no source of funding is given, the totals of 5.4 SHALL be « À préciser », not 0.
+
+#### Scenario: Funding not known
+- **WHEN** the dossier has no source of funding
+- **THEN** every total of 5.4 is « À préciser »
 
 #### Scenario: Funding does not match
 - **WHEN** the funding totals a different amount from the total cost of 5.1

@@ -62,11 +62,15 @@ The agent SHALL write the fiche only with `write_fiche`, which saves `1-fiche-in
 - **THEN** the field reads « À préciser » in the Word file
 
 ### Requirement: Layout of the Word documents
-The three Word documents SHALL use the no-break spaces of French, so that no line starts with « ; », « : », « ! », « ? », « » », « % » or « $ » and no number is cut at its thousands; `read_*` SHALL report them as plain spaces. A table's header row SHALL stay on the page of the first row below it. « À préciser » SHALL never be cut inside a word in a narrow column.
+The three Word documents SHALL use the no-break spaces of French, so that no line starts with « ; », « : », « ! », « ? », « » », « % » or « $ » and no number is cut at its thousands; `read_*` SHALL report them as plain spaces. A table's header row SHALL stay on the page of the first row below it. « À préciser » SHALL never be cut inside a word in a narrow column. The fiche SHALL NOT end with a blank page: the paragraph Word needs after its last table is 1 point high.
 
 #### Scenario: Semicolon in a long paragraph
 - **WHEN** a field contains « (hypothèse à confirmer) ; ampleur : À préciser »
 - **THEN** the spaces before « ; » and « : » are no-break spaces in the Word file, and `read_fiche` gives the text as it was written
+
+#### Scenario: The history table ends at the bottom of a page
+- **WHEN** the last row of « Historique du flux » fills page 2
+- **THEN** the document has 2 pages, not a blank third one
 
 ### Requirement: History table has a Version column
 The « Historique du flux » table SHALL have the columns Version, Acteur, Action and Date, with one row per entry of `historique`. A row without a version SHALL show « — ». The rows of a fiche from the STI system SHALL become V1, and the agent's own row SHALL carry the version that `write_fiche` writes.

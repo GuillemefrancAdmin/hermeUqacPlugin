@@ -66,6 +66,11 @@ def _p(text: str = "", *, style: str = "", bold: bool = False, color: str = "", 
     return f"<w:p>{f'<w:pPr>{ppr}</w:pPr>' if ppr else ''}{run}</w:p>"
 
 
+# Word wants a paragraph after a table that ends the document: 1 point high, so it never makes a blank last page.
+LAST_P = ('<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="20" w:lineRule="exact"/><w:rPr><w:sz w:val="2"/>'
+          "</w:rPr></w:pPr></w:p>")
+
+
 def _cell(content: str, width: int, fill: str = "", side: int | None = None) -> str:
     """A table cell; *side* replaces the left and right margins of the table's style."""
     shd = f'<w:shd w:val="clear" w:color="auto" w:fill="{fill}"/>' if fill else ""
@@ -163,7 +168,7 @@ def _document_xml() -> str:
             _row([_cell(_value("{{historique.version}}"), hist[0]), _cell(_value("{{historique.acteur}}"), hist[1]),
                   _cell(_value("{{historique.action}}"), hist[2]), _cell(_value("{{historique.date}}"), hist[3])]),
         ]),
-        _p(after=0),
+        LAST_P,
     ]
     sect = ('<w:sectPr><w:footerReference w:type="default" r:id="rIdFooter"/>'
             '<w:pgSz w:w="12240" w:h="15840"/>'

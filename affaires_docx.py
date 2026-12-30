@@ -238,13 +238,14 @@ def _table_initiatives(fields: dict) -> str:
 
 
 def _table_solutions(fields: dict) -> str:
+    thousands = lambda v: UNKNOWN if v is None else f"{_k(v)} k$"  # noqa: E731
     rows = []
     for i, r in enumerate(_dicts(fields.get("solutions")), 1):
         name = f"{i}. {r.get('nom') or ''}" + (" (recommandée)" if r.get("recommandee") is True else "")
         quo = "statu quo" in str(r.get("nom") or "").lower()
         cost, recur, months, ext = (_num(r.get(k)) for k in ("cout_k", "recurrence_k", "duree_mois", "externes_pct"))
-        facts = [f"Coût : {'S. O.' if quo and cost is None else _k(cost) + ' k$'}",
-                 f"Récurrence/an : {_k(recur)} k$",
+        facts = [f"Coût : {'S. O.' if quo and cost is None else thousands(cost)}",
+                 f"Récurrence/an : {thousands(recur)}",
                  f"Durée : {'S. O.' if quo and months is None else UNKNOWN if months is None else _jp(months) + ' mois'}",
                  f"Ressources externes : {'S. O.' if quo and ext is None else UNKNOWN if ext is None else _jp(ext) + ' %'}"]
         rows.append(([name, r.get("adequation") or UNKNOWN, "\n".join(facts), r.get("avantages") or UNKNOWN,
@@ -464,12 +465,14 @@ def _table_montage(fields: dict) -> str:
     def cells(label: str, values: list[float | None]) -> list[str]:
         return [label, *(_k(v) for v in values), _k(_total(values))]
 
+    # A group without a source gives 0, but only once a source is known: before that, the financing is unknown.
+    empty = 0.0 if any(groups.values()) else None
     rows, group_totals = [], {}
     for key, title in (("gouvernement", "Gouvernement du Québec"), ("autre", "Autres que le gouvernement du Québec")):
         rows.append(_section(title, 2 * n + 2))
         lines = [pairs(s) for s in groups[key]]
         rows += [(cells(str(s.get("nom") or "Source"), line), "") for s, line in zip(groups[key], lines)]
-        group_totals[key] = [_total([l[i] for l in lines]) if lines else 0.0 for i in range(2 * n)]
+        group_totals[key] = [_total([l[i] for l in lines]) if lines else empty for i in range(2 * n)]
     rows.append((cells("Total — gouvernement du Québec", group_totals["gouvernement"]), "total"))
     rows.append((cells("Total — autres que le gouvernement du Québec", group_totals["autre"]), "total"))
     rows.append((cells("Grand total", [_total([a, b]) for a, b in zip(group_totals["gouvernement"],

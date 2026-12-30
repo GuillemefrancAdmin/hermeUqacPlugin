@@ -282,13 +282,18 @@ def word_layout(sb: Sandbox) -> None:
     text = "Coût connu (à confirmer) ; hausse de 30 % : 1 000 $ « environ » ?"
     fields = {"fiche": ("FI", 0, {"titre": "T", "difficultes": text}),
               "dossier": ("DO", 1, {"titre": "T", "problematique": text, "clientele": [{"categorie": "X", "precisions": text}]}),
-              "affaires": ("DA", 2, {"titre": "T", "problematique": text})}
+              "affaires": ("DA", 2, {"titre": "T", "problematique": text, "solutions": [{"nom": "Statu quo"}, {"nom": "X"}]})}
     for kind, (code, folder, given) in fields.items():
         ok(sb.tool(TOOL, {**base, "action": f"write_{kind}", kind: given, "short_title": "Vide"}))
         path = next((root / sb.agent.PHASE_FOLDERS[folder]).glob(f"{code}_*_Vide_V1.docx"))
         with zipfile.ZipFile(path) as z:
             xml = z.read("word/document.xml").decode("utf-8")
-        expect("100 %" not in xml.replace("\u00a0", " "), f"{code}: no « 100 % » without figures")
+        if code == "FI":  # the paragraph after the last table is 1 point high: no blank last page
+            expect(re.search(r'</w:tbl><w:p><w:pPr><w:spacing [^>]*w:line="20" w:lineRule="exact"/>.*?</w:p><w:sectPr', xml),
+                   "FI: no blank last page", xml[-900:])
+        plain = xml.replace("\u00a0", " ")
+        expect("100 %" not in plain, f"{code}: no « 100 % » without figures")
+        expect(">0,0<" not in plain and "À préciser k$" not in plain, f"{code}: an unknown amount is « À préciser » alone")
         headers = re.findall(r"<w:tr><w:trPr><w:tblHeader/>.*?</w:tr>", xml, re.S)
         expect(headers and all(h.count("<w:keepNext/>") == h.count("<w:tc>") for h in headers),
                f"{code}: each header row stays with the next row")
@@ -339,6 +344,55 @@ def sourcebook(sb: Sandbox) -> None:
     project = sb.new_project()
     has(sb.tool(TOOL, {"action": "create_sourcebook", "project": project["folder"]}), "✗", "not loaded")
     finish_step(sb, project["folder"], "initialisation")
+
+
+@check
+def shared_notebooks(sb: Sandbox) -> None:
+    """The uqac agent and the default agent share one notebooks folder: nothing lost, the newest copy used."""
+    home = Path(sb.info()["hermes_home"])
+    agent = next(a for a in sb.agent.bundled_agents() if a.name == "uqac")
+    shared, own = home / "plugin-data" / "sourcebook" / "notebooks", agent.home / "plugin-data" / "sourcebook" / "notebooks"
+
+    def notebook(store: Path, name: str, updated: int) -> None:
+        (store / name / "notes").mkdir(parents=True)
+        (store / name / "notebook.json").write_text(json.dumps({"title": name, "updated": updated}), encoding="utf-8")
+
+    def seen(store: Path) -> dict[str, int]:
+        return {p.name: json.loads((p / "notebook.json").read_text(encoding="utf-8"))["updated"] for p in store.iterdir()}
+
+    notebook(own, "nb_projet", 5)
+    notebook(own, "nb_deux", 9)
+    notebook(own, "nb_vieux", 1)
+    notebook(shared, "nb_deux", 3)
+    notebook(shared, "nb_vieux", 4)
+    notebook(shared, "nb_default", 2)
+    mine, theirs = seen(own), seen(shared)
+
+    # A file open in Hermes: the agent keeps its notebooks, and the user is told.
+    link = sb.agent._link_folder
+
+    def refused(*_: Any) -> None:
+        raise PermissionError("dossier ouvert")
+
+    sb.agent._link_folder = refused
+    try:
+        has(sb.agent._share_sourcebook(agent), "⚠", "dossier ouvert", "/uqac update")
+    finally:
+        sb.agent._link_folder = link
+    expect(seen(own) == mine and set(theirs) <= set(seen(shared)), "a failure leaves the notebooks in place", seen(own))
+
+    has(sb.agent._share_sourcebook(agent), "✓", "L'ancien dossier est gardé")
+    wanted = {"nb_projet": 5, "nb_deux": 9, "nb_vieux": 4, "nb_default": 2}
+    expect(seen(own) == wanted and seen(shared) == wanted, "both agents see every notebook, the newest copy", seen(own))
+    kept = list(own.parent.glob("notebooks.avant-partage-*"))
+    expect(len(kept) == 1 and seen(kept[0]) == mine, "the agent's old folder is kept", kept)
+    replaced = list(shared.parent.glob("notebooks.anciens-*/nb_deux"))
+    expect(len(replaced) == 1, "the older copy is kept", replaced)
+    expect(not list(shared.parent.glob("*.copie*")), "no copy left half done")
+
+    notebook(own, "nb_nouveau", 7)  # made by the agent: the SourceBook page shows it
+    expect("nb_nouveau" in seen(shared), "a new notebook of the agent is in the shared folder", seen(shared))
+    expect(sb.agent._share_sourcebook(agent) == "", "the second time changes nothing")
 
 
 @check
