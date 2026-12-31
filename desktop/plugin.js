@@ -306,10 +306,13 @@ button.uqac-tile:hover{box-shadow:var(--uqac-shadow-up);transform:translateY(-1p
 .uqac-table{width:100%;text-align:left;font-size:12px;border-collapse:collapse}
 .uqac-table th{font-size:11px;font-weight:500;color:var(--ui-text-tertiary);padding:4px 8px}
 .uqac-table td{padding:6px 8px;border-top:1px solid var(--uqac-line);vertical-align:top}
-.uqac-people td{width:50%;padding:10px 8px;line-height:1.5;overflow-wrap:anywhere}
-.uqac-people .uqac-people-group{padding-top:14px;font-weight:600;color:var(--ui-text-secondary)}
-.uqac-person{display:flex;gap:10px;align-items:flex-start;min-width:0}
-.uqac-person-none{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;width:28px;height:28px;border-radius:9px;border:1px dashed var(--uqac-line);color:var(--ui-text-tertiary)}
+.uqac-people td{width:55%;padding:5px 8px;font-size:11.5px;line-height:1.4;overflow-wrap:anywhere}
+.uqac-people td+td{width:45%}
+.uqac-people .uqac-chip{font-size:10px;padding:2px 7px}
+.uqac-person-duty{display:flex;flex-wrap:wrap;align-items:center;gap:2px 6px}
+.uqac-people .uqac-people-group{padding-top:8px;font-weight:600;color:var(--ui-text-secondary)}
+.uqac-person{display:flex;gap:8px;align-items:flex-start;min-width:0}
+.uqac-person-none{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;width:20px;height:20px;border-radius:6px;border:1px dashed var(--uqac-line);color:var(--ui-text-tertiary)}
 .uqac-ico{flex-shrink:0;display:inline-block}
 .uqac-inl{display:inline-flex;align-items:center;gap:6px;min-width:0}
 .uqac-stack{display:flex;flex-direction:column;gap:10px;min-width:0}
@@ -1993,15 +1996,13 @@ function PeopleSection({ data, scope }) {
   const people = data.summary?.people || []
   const row = (p, i) => h('tr', { key: i },
     h('td', null, h('div', { className: 'uqac-person' },
-      p.unknown ? h('span', { className: 'uqac-person-none' }, h(Icon, { name: 'user', size: 14 })) : h(Avatar, { name: p.name, size: 28 }),
+      p.unknown ? h('span', { className: 'uqac-person-none' }, h(Icon, { name: 'user', size: 11 })) : h(Avatar, { name: p.name, size: 20 }),
       h('div', { className: 'uqac-grow' },
         h('div', { className: 'uqac-strong' }, p.name || 'À préciser'),
-        p.roles.length > 0 && h('div', null, p.roles.join(' · ')),
-        p.service && h('div', { className: 'uqac-muted' }, p.service),
-        p.email && h('div', { className: 'uqac-muted' }, p.email)))),
+        (p.roles.length > 0 || p.service || p.email) && h('div', { className: 'uqac-muted' }, [...p.roles, p.service, p.email].filter(Boolean).join(' · '))))),
     h('td', null,
-      p.responsibilities.length ? p.responsibilities.map((r, n) => h('div', { key: n }, r)) : h('span', { className: 'uqac-muted' }, 'À préciser'),
-      (p.unknown || p.to_confirm) && h('div', { className: 'flex flex-wrap gap-1', style: { marginTop: 4 } },
+      h('div', { className: 'uqac-person-duty' },
+        h('span', { className: p.responsibilities.length ? '' : 'uqac-muted' }, p.responsibilities.join(' · ') || 'À préciser'),
         p.unknown && h(Chip, { tone: 'is-waiting' }, 'Nom à préciser'),
         p.to_confirm && h(Chip, { title: 'Hypothèse de l\u2019agent, pas encore confirmée par vous' }, 'À confirmer'))))
   return h(Section, { title: 'Personnes concernées', icon: 'user', aside: people.length ? String(people.length) : null },
@@ -2473,8 +2474,8 @@ const DASHBOARD = {
     folded: [HistorySection]
   },
   phase: {
-    top: [StepsPanel, PeopleSection],
-    main: [PhaseProgressSection, WaitingSection, DeliverablesSection, TimelineSection],
+    top: [StepsPanel],
+    main: [PeopleSection, PhaseProgressSection, WaitingSection, DeliverablesSection, TimelineSection],
     side: [ResumeSection, PhaseSourceBookSection, FiguresSection],
     folded: [HistorySection, RestartSection]
   }
