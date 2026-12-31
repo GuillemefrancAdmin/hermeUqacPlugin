@@ -224,8 +224,13 @@ def phase_summaries(sb: Sandbox) -> None:
     has(sb.tool(TOOL, told), "✗", "n'est pas terminée")
     has(sb.tool(TOOL, {**told, "audio": ""}), "✗")
     for card in cards(sb, project, 1):
-        last = finish_step(sb, folder, card["key"])
+        last = finish_step(sb, folder, card["key"]) if card["key"] != "approbation" else ok(sb.tool(TOOL, {
+            "action": "card_done", "project": folder, "card": "approbation", "summary": "Fiche approuvée.",
+            "gate": "Approuver", "audio": "Vous avez approuvé la fiche."}))
         expect(("phase_summary" in last) is (card["key"] == "approbation"), "asked after the last step only", last)
+    written = sorted((Path(folder) / "1-fiche-initiative" / "audio").glob("*-approbation-resume.md"))
+    expect(len(written) == 1, "the approval step has its written summary too", written)
+    has(written[0].read_text(encoding="utf-8"), "**Décision** : Approuver", "Fiche approuvée.", "Vous avez approuvé la fiche.")
     has(sb.tool(TOOL, {"action": "start_phase", "project": folder, "phase": 2}), "✗", "phase_summary")
     has(sb.tool(TOOL, {"action": "resume", "project": folder}), "Phases terminées sans résumé de phase")
     ok(sb.tool(TOOL, told))
@@ -528,12 +533,13 @@ def warnings(sb: Sandbox) -> None:
     # Figures: missing, unreadable, misnamed, one year too few; the checks that cannot run say so.
     wrong = sb.sample("affaires")
     del wrong["couts"]["execution"]["aleas"]["acquisition"]
+    del wrong["parties_prenantes"], wrong["gouvernance"]
     wrong["couts"]["planification"]["mise_en_oeuvre"] = {"remuneration": "12 à 15", "externes": 3}
     wrong["risques"][0]["impact"] = 7
     wrong["montage"]["sources"][0]["depenses"] = [50]
     wrong["jalons"].append("Fin")
     has(sb.tool(TOOL, {**base, "action": "write_affaires", "affaires": wrong}), "✓", "Réserve pour aléas",
-        "« 12 à 15 » illisible", "mise_en_oeuvre.externes", "3.2 : Adoption lente", "1 montant(s) pour 2 années",
+        "« 12 à 15 » illisible", "Champs vides", "gouvernance, parties_prenantes.", "mise_en_oeuvre.externes", "3.2 : Adoption lente", "1 montant(s) pour 2 années",
         "jalons : 1 ligne(s)", "5.1 : la part des réserves", "5.2 : l'égalité", "5.4 : l'égalité")
     wrong = sb.sample("dossier")
     del wrong["budget"]["aleas"]["impartition"]

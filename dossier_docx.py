@@ -259,6 +259,9 @@ def _grid(titles: list[str], widths: list[int], rows: list[tuple[list[Any], str]
         out.append(fd._row([_text_cell(c, w, bold=kind == "total", fill=fd.PALE if kind == "total" else "",
                                        right=i >= numeric_from)
                             for i, (c, w) in enumerate(zip(cells, widths))]))
+    for i, (cells, _kind) in enumerate(rows[:-1], 1):  # a row that names the part below it stays with that part
+        if len(cells) > 1 and all(c == "" for c in cells[1:]):
+            out[i] = _together(out[i])
     if len(rows) <= 6 and sum(len(str(c)) for cells, _kind in rows for c in cells) <= 600:  # a short table is never cut
         out[:-1] = [_together(row) for row in out[:-1]]
     return fd._table(widths, out)
@@ -473,7 +476,22 @@ def _absent(value: Any) -> bool:
 
 
 def _unreadable(value: Any) -> str:
-    return "" if _absent(value) else f" « {str(value)[:40]} » illisible"
+    if _absent(value) or str(value).strip().lower() == UNKNOWN.lower():  # said to be unknown, not misread
+        return ""
+    return f" « {str(value)[:40]} » illisible"
+
+
+# Filled by the tool or outside the project, or already reported by a check of their own.
+NOT_REPORTED = {"code_projet", "date", "version", "statut", "organisme", "approuve_par", "approuve_le", "historique",
+                "criteres", "jalons", "scenarios", "solutions", "risques", "efforts", "budget", "couts", "repartition",
+                "incidence", "montage", "duree_planification_mois", "duree_execution_mois", "budget_execution_k"}
+
+
+def empty_notes(fields: dict, names: tuple[str, ...], also: tuple[str, ...] = ()) -> list[str]:
+    """The fields nobody filled, all at once: a forgotten section is found at the first version, not the third."""
+    empty = [n for n in names if n not in NOT_REPORTED and n not in also
+             and (fields.get(n) is None or not str(fields[n]).strip())]  # an empty list says « none »
+    return [f"Champs vides, « À préciser » dans le document : {', '.join(empty)}."] if empty else []
 
 
 def list_notes(fields: dict, names: tuple[str, ...]) -> list[str]:
@@ -569,6 +587,7 @@ def check(fields: dict) -> list[str]:
                                                  "budget_execution_k"))
     notes += list_notes(fields, LISTS) + list_notes({"repartition.contributeurs": rep.get("contributeurs")},
                                                     ("repartition.contributeurs",))
+    notes += empty_notes(fields, FIELDS)
     notes += value_note("3.1", "la durée de la phase de planification", months, _range(months))
     notes += value_note("3.1", "la durée de la phase d'exécution", run, _range(run))
     notes += value_note("3.2", "le budget de la phase d'exécution", cost, _range(cost))

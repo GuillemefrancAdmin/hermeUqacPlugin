@@ -2547,6 +2547,13 @@ def step_summary_file(root: Path, phase: int, key: str) -> Path | None:
     return root / PHASE_FOLDERS[phase - 1] / "audio" / f"{step[0]:02d}-{key}{SUMMARY_SUFFIX}"
 
 
+def _write_step_summary(root: Path, phase: int, key: str, summary: str) -> None:
+    path, (number, title) = step_summary_file(root, phase, key), _step_number(root, phase, key)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(f"# Étape {number} · {title.rstrip('.')} : résumé\n\nProjet {_project_name(root)} · phase {phase} · "
+                    f"{_phase_name(phase)} · {datetime.now():%d/%m/%Y %H:%M}\n\n{summary}\n", encoding="utf-8")
+
+
 def step_summary(root: Path, phase: int, key: str, summary: str, audio: str) -> str:
     """``step_summary``: before the step gate, the step's written summary (<NN>-<key>-resume.md) and its spoken
     summary (<NN>-<key>.mp3 and .txt), both in <phase folder>/audio/, for the user to check."""
@@ -2558,9 +2565,7 @@ def step_summary(root: Path, phase: int, key: str, summary: str, audio: str) -> 
         return f"✗ La phase {phase} n'a pas d'étape « {key} »."
     number, title = _step_number(root, phase, key)
     try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(f"# Étape {number} · {title.rstrip('.')} : résumé\n\nProjet {_project_name(root)} · phase {phase} · "
-                        f"{_phase_name(phase)} · {datetime.now():%d/%m/%Y %H:%M}\n\n{summary}\n", encoding="utf-8")
+        _write_step_summary(root, phase, key, summary)
     except OSError as exc:
         return f"✗ Résumé écrit non enregistré ({exc})."
     spoken = record_step_audio(root, phase, key, audio)
@@ -2640,6 +2645,12 @@ def gated_card_done(root: Path, phase: int, key: str, summary: str, audio: str |
     result = complete_card(root, phase, key, summary, audio)
     if result.startswith("✓"):
         result += "\n" + _gate_log(root, phase, key, summary, gate.strip())
+        if decision:  # an approval step has no step_summary: its decision is its written summary
+            parts = [f"**Décision** : {gate.strip()}", (summary or "").strip(), (audio or "").strip()]
+            try:
+                _write_step_summary(root, phase, key, "\n\n".join(p for p in parts if p))
+            except OSError as exc:
+                result += f"\n⚠ Résumé écrit de l'étape non enregistré ({exc})."
         result += "\n" + _quiet_sync(root, phase)  # the step's documents and web references go in the phase's notebook
         if phase_finished(root, phase):
             result += f"\nNow the summary of the whole phase {phase}, before anything else. " + PHASE_SUMMARY_RULE

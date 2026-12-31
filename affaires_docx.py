@@ -562,6 +562,7 @@ def check(fields: dict) -> list[str]:
         notes.append("2.4 : aucun bénéfice ; sans bénéfice démontré, un projet qualifié ne peut pas être autorisé.")
     if not _dicts(fields.get("risques")):
         notes.append("3.2 : aucun risque dans le tableau des risques.")
+    notes += dd.empty_notes(fields, FIELDS, ("benefices", "debut_execution"))  # these two have their note above
     notes += _figure_notes(fields)
     unchecked = "n'a pas pu être vérifiée : il manque des chiffres."
     totals = cost_totals(fields)

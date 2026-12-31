@@ -73,7 +73,7 @@ For each risk, `write_affaires` SHALL compute the gravity as probability multipl
 - **THEN** the tool saves a `_V2.docx` file and the reply gives its link
 
 ### Requirement: SCT guide checks
-After saving, `write_affaires` SHALL report under « ⚠ À revoir selon le guide du SCT » each point that does not follow the guide: no authorization criterion, not 4 to 8 milestones, no start of execution, no status quo, not exactly one recommended solution, no benefit, no risk, reserves outside 15 % to 20 %, or a split or funding that does not equal the costs. It SHALL also report every figure that is missing, unreadable, misnamed or ignored (1.6, 2.1, 3.2, 4.1, 5.1 to 5.4), every malformed row left out, and every check that could not run because figures are missing.
+After saving, `write_affaires` SHALL report under « ⚠ À revoir selon le guide du SCT » each point that does not follow the guide: no authorization criterion, not 4 to 8 milestones, no start of execution, no status quo, not exactly one recommended solution, no benefit, no risk, reserves outside 15 % to 20 %, or a split or funding that does not equal the costs. It SHALL also report every figure that is missing, unreadable, misnamed or ignored (1.6, 2.1, 3.2, 4.1, 5.1 to 5.4), every malformed row left out, every field left empty (in one line, so a forgotten section is found at the first version; an empty list means « none »), and every check that could not run because figures are missing.
 
 #### Scenario: Missing cost column
 - **WHEN** one cost column of 5.1 is left out
