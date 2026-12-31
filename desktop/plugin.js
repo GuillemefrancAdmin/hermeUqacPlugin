@@ -336,6 +336,13 @@ button.uqac-tile:hover{box-shadow:var(--uqac-shadow-up);transform:translateY(-1p
 .uqac-banner-title{font-size:22px;font-weight:680;letter-spacing:-.015em;line-height:1.2;margin:0;text-wrap:balance}
 .uqac-banner-over{font-size:12px;font-weight:600;color:rgba(255,255,255,.88)}
 .uqac-banner-note{font-size:12.5px;line-height:1.5;color:rgba(255,255,255,.9);max-width:90ch}
+.uqac-goal{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;font-size:13px;line-height:1.5}
+.uqac-goal p{margin:0;max-width:90ch}.uqac-goal strong{font-weight:650}
+.uqac-goal-play{flex-shrink:0;padding:2px 10px;border-radius:999px;border:1px solid var(--ui-stroke-secondary);background:transparent;color:inherit;font:inherit;font-size:11.5px;font-weight:600;cursor:pointer}
+.uqac-goal-play:hover{background:color-mix(in srgb,var(--ui-base) 7%,transparent)}
+.uqac-goal.on-banner{color:#fff}.uqac-goal.on-banner .uqac-goal-play{border-color:rgba(255,255,255,.5)}.uqac-goal.on-banner .uqac-goal-play:hover{background:rgba(255,255,255,.16)}
+.uqac-banner-now{display:flex;flex-direction:column;gap:5px;margin-top:6px;padding-top:12px;border-top:1px solid rgba(255,255,255,.28)}
+.uqac-where{font-size:11.5px;font-weight:600;color:var(--ui-text-tertiary)}
 .uqac-banner-steps{display:flex;align-items:center;gap:12px;font-size:12px;color:rgba(255,255,255,.92);font-variant-numeric:tabular-nums;max-width:460px;margin-top:4px}
 .uqac-banner .uqac-bar{background:rgba(255,255,255,.24)}.uqac-banner .uqac-bar>span{background:#fff}
 .uqac-banner .uqac-chip,.uqac-banner .uqac-wip{color:#fff;border-color:transparent;background:rgba(255,255,255,.18)}
@@ -633,8 +640,19 @@ function stopPlayer() {
   emit()
 }
 
-async function playStep(project, phase, card) {
-  const key = `${project.id}:${phase.number}:${card.number}:${card.key}`
+function playStep(project, phase, card) {
+  const where = { phase: phase.number, number: card.number, card: card.key }
+  return playSound(`${project.id}:${phase.number}:${card.number}:${card.key}`, project,
+    `/audio?phase=${where.phase}&number=${where.number}&card=${encodeURIComponent(where.card)}`, where)
+}
+
+/** The goal of the project (no phase), of a phase or of a step, told aloud: the backend records it the first time. */
+const goalKey = (project, phase, card) => `${project.id}:goal:${phase?.number || 0}:${card?.key || ''}`
+function playGoal(project, phase, card) {
+  return playSound(goalKey(project, phase, card), project, `/goal-audio?phase=${phase?.number || 0}&card=${encodeURIComponent(card?.key || '')}`, null, 300000)
+}
+
+async function playSound(key, project, path, where, timeoutMs = 60000) {
   if (player.key === key && player.audio) {
     if (player.audio.paused) await player.audio.play().catch((e) => host.notify?.({ kind: 'error', message: `Lecture impossible : ${e?.message || e}` }))
     else player.audio.pause()
@@ -643,19 +661,18 @@ async function playStep(project, phase, card) {
   stopPlayer()
   Object.assign(player, { key, state: 'loading' })
   emit()
-  const where = { phase: phase.number, number: card.number, card: card.key }
   let res
   try {
-    res = await backendFetch(`/workspace/${encodeURIComponent(project.id)}/audio?phase=${where.phase}&number=${where.number}&card=${encodeURIComponent(where.card)}`,
-      { timeoutMs: 60000 })
+    res = await backendFetch(`/workspace/${encodeURIComponent(project.id)}${path}`, { timeoutMs })
   } catch (e) {
     const message = String(e?.message || e)
     if (player.key === key) stopPlayer()
-    if (/trop gros/i.test(message)) return openInWindows(project, 'audio', where)
+    if (where && /trop gros/i.test(message)) return openInWindows(project, 'audio', where)
     host.notify?.({ kind: 'error', message })
     return
   }
   if (player.key !== key || !res?.data) return
+  if (res.warning) host.notify?.({ kind: 'warning', message: res.warning })
   const raw = atob(res.data)
   const bytes = new Uint8Array(raw.length)
   for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i)
@@ -709,6 +726,25 @@ function AudioButton({ project, phase, card }) {
       className: 'uqac-link uqac-small',
       onClick: () => openInWindows(project, 'audio', { phase: phase.number, number: card.number, card: card.key })
     }, 'Ouvrir dans Windows'))
+}
+
+/**
+ * What a page is for: « But : … » and « Écouter le but », under the name of the project, the phase or the step it shows.
+ * Nothing when no goal is written (a step the agent added).
+ */
+function GoalLine({ project, phase, card, goal, onBanner }) {
+  const p = usePlayer()
+  if (!goal) return null
+  const mine = p.key === goalKey(project, phase, card)
+  const what = card ? 'de cette étape' : phase ? 'de cette phase' : 'du projet'
+  return h('div', { className: `uqac-goal ${onBanner ? 'on-banner' : ''}` },
+    h('p', {}, h('strong', {}, 'But : '), goal),
+    h('button', {
+      type: 'button', className: 'uqac-goal-play uqac-focus', 'aria-label': `Écouter le but ${what}`,
+      title: `Écouter le but ${what} (la première fois, l\u2019enregistrement prend quelques secondes)`,
+      onClick: (e) => { e.stopPropagation(); playGoal(project, phase, card) }
+    }, mine && p.state === 'loading' ? 'Préparation…'
+      : h(Inl, { icon: mine && p.state === 'playing' ? 'pause' : 'play', size: 12 }, mine && p.state === 'playing' ? 'Pause' : 'Écouter le but')))
 }
 
 // ---------------------------------------------------------------------------
@@ -792,13 +828,13 @@ function Icon({ name, size = 14, className = '', strokeWidth = 2 }) {
 // Each phase's own emblem (its identity; the state keeps the theme's colours), phase 0 being the installation: a
 // shape no other phase has, a gradient of its colour, a white icon and its number.
 const PHASE_LOOK = {
-  0: { hue: '#64748b', icon: 'package', shape: 'circle', purpose: 'Installer le plugin et l\u2019agent uqac dans Hermes.' },
-  1: { hue: '#6366f1', icon: 'bulb', shape: 'square', purpose: 'Décrire l\u2019idée et le besoin du projet. Livrable : la fiche d\u2019initiative.' },
-  2: { hue: '#0d9488', icon: 'compass', shape: 'hexagon', purpose: 'Explorer les solutions possibles et leur faisabilité. Livrable : le dossier d\u2019opportunité.' },
-  3: { hue: '#9333ea', icon: 'briefcase', shape: 'shield', purpose: 'Comparer les solutions et recommander la meilleure. Livrable : le dossier d\u2019affaires.' },
-  4: { hue: '#d97706', icon: 'calendar', shape: 'octagon', purpose: 'Planifier le projet : charte, plans de gestion, architecture et backlog.' },
-  5: { hue: '#0284c7', icon: 'rocket', shape: 'diamond', purpose: 'Réaliser le projet, jalon par jalon.' },
-  6: { hue: '#e11d48', icon: 'award', shape: 'seal', purpose: 'Clore le projet et en tirer le bilan.' }
+  0: { hue: '#64748b', icon: 'package', shape: 'circle' },
+  1: { hue: '#6366f1', icon: 'bulb', shape: 'square' },
+  2: { hue: '#0d9488', icon: 'compass', shape: 'hexagon' },
+  3: { hue: '#9333ea', icon: 'briefcase', shape: 'shield' },
+  4: { hue: '#d97706', icon: 'calendar', shape: 'octagon' },
+  5: { hue: '#0284c7', icon: 'rocket', shape: 'diamond' },
+  6: { hue: '#e11d48', icon: 'award', shape: 'seal' }
 }
 const phaseHue = (n) => (PHASE_LOOK[Number(n)] || PHASE_LOOK[1]).hue
 
@@ -1217,6 +1253,13 @@ function DocumentHost() {
   return docViewer.doc ? h(DocumentDialog, { key: docViewer.doc.path, ...docViewer.doc }) : null
 }
 
+/** The project, phase and step a document of the project belongs to, from its path (« 4-planification/audio/05-… »). */
+function whereIs(project, path) {
+  const n = Number((/^([1-6])-/.exec(path) || [])[1])
+  const step = Number((/\/audio\/(\d\d)-/.exec(path) || [])[1])
+  return [project.name, n && `Phase ${n} · ${PHASE_NAMES[n - 1]}`, step && `Étape ${step}`].filter(Boolean).join('  ›  ')
+}
+
 function DocumentDialog({ project, path, name }) {
   const { Dialog, DialogContent, DialogTitle, Codicon, Loader } = sdk
   const { data, error } = useQuery({
@@ -1248,6 +1291,7 @@ function DocumentDialog({ project, path, name }) {
       children: [
         h('header', { key: 'h', className: 'flex items-center gap-2 border-b border-(--ui-stroke-tertiary) px-5 pt-4 pb-3' },
           h('div', { className: 'flex min-w-0 flex-col gap-0.5' },
+            h('span', { className: 'uqac-where truncate' }, whereIs(project, path)),
             jsx(DialogTitle, { className: 'truncate leading-snug', children: name }),
             h('span', { className: 'uqac-muted uqac-small truncate' }, `${path}${data?.when ? ` · modifié ${ago(data.when)}` : ''}`)),
           h('div', { className: 'ml-auto flex shrink-0 items-center gap-1' },
@@ -1600,7 +1644,9 @@ function CardDialog({ project, phase, taskId, numbers, onClose, onOpen }) {
                   onDelete: () => setConfirmDelete(true)
                 }),
                 h(Button, { size: 'icon-xs', variant: 'ghost', 'aria-label': 'Fermer', onClick: onClose, children: Codicon ? jsx(Codicon, { name: 'close' }) : '×' }))),
-            jsx(DialogTitle, { className: 'leading-snug', children: task ? `${numbers.get(taskId) ? `${numbers.get(taskId)}. ` : ''}${task.title || task.id}` : 'Carte' })),
+            h('span', { className: 'uqac-where' }, [project.name, `Phase ${phase.number} · ${phase.name}`, numbers.get(taskId) && `Étape ${numbers.get(taskId)} sur ${numbers.size}`].filter(Boolean).join('  ›  ')),
+            jsx(DialogTitle, { className: 'leading-snug', children: task ? `${numbers.get(taskId) ? `${numbers.get(taskId)}. ` : ''}${task.title || task.id}` : 'Carte' }),
+            h(GoalLine, { project, phase, card, goal: card?.goal })),
           h('div', { key: 'b', className: 'flex min-h-0 flex-1 flex-col' }, body)
         ]
       })
@@ -1685,7 +1731,7 @@ function KanbanBoard({ phase, project }) {
 function ResumeSection({ phase }) {
   const r = phase.resume
   if (!r) return null
-  const rows = [['Étape', r.step], ['Où on en est', r.summary], ['Questions en attente', r.pending], ['Prochaine action', r.next]].filter(([, v]) => v)
+  const rows = [['Étape', r.step], ['Où on en est', r.summary], ['Questions en attente', pendingText(r.pending)], ['Prochaine action', r.next]].filter(([, v]) => v)
   return h(Section, { title: 'Où on en est', icon: 'flag', aside: r.updated && `Mis à jour : ${r.updated}` },
     h('div', { className: 'uqac-rows' },
       rows.map(([label, value]) => h('div', { key: label, className: 'uqac-row' },
@@ -1920,7 +1966,7 @@ function WaitingSection({ data, scope }) {
       if (c.status === 'blocked' && c.id !== shown) items.push({ key: c.id, title: c.title, phase: p, note: (c.comments || []).slice(-1)[0] || '' })
     }
   }
-  const pending = (!scope || scope.number === data.current) ? data.phases.find((p) => p.number === data.current)?.resume?.pending || '' : ''
+  const pending = (!scope || scope.number === data.current) ? pendingText(data.phases.find((p) => p.number === data.current)?.resume?.pending) : ''
   if (!items.length && !pending) return null
   return h(Section, { title: 'En attente de vous', icon: 'alert' },
     h('div', { className: 'uqac-rows' },
@@ -2429,7 +2475,7 @@ function Dashboard({ data, scope, details, onOpenPhase, onSection }) {
   const lists = DASHBOARD[scope ? 'phase' : details ? 'details' : 'project']
   const render = (list) => list.map((S, i) => h(S, { key: i, ...props }))
   return h('div', { className: 'flex flex-col uqac-fade', style: { gap: 18 } },
-    !details && h(PhaseBanner, { data, phase: scope || data.phases.find((p) => p.number === data.current) || data.phases[0], onReview: () => onSection('review') }),
+    !details && h(PhaseBanner, { data, scoped: !!scope, phase: scope || data.phases.find((p) => p.number === data.current) || data.phases[0], onReview: () => onSection('review') }),
     scope && h(ConstructionSection, { phase: scope }),
     !details && h(Tiles, { data, scope, onSection }),
     render(lists.top),
@@ -2450,6 +2496,9 @@ function DashboardSkeleton() {
 // « À faire maintenant » : the step waiting for the user, else the current step
 // ---------------------------------------------------------------------------
 
+/** The questions of the resume note, for the page: a lone one without its list dash. */
+const pendingText = (text) => (text || '').replace(/^\s*-\s*/gm, (text || '').trim().split(/\n\s*-\s/).length > 1 ? '• ' : '')
+
 export function nextAction(data) {
   const phase = (data?.phases || []).find((p) => p.number === data.current) || null
   const cards = phase?.cards || []
@@ -2463,7 +2512,7 @@ export function nextAction(data) {
     approve: /^approbation/.test(card?.key || '') && phase.number <= BUILT_PHASES && (data.summary?.deliverables || []).some((d) => d.phase === phase.number) &&
       !(data.summary?.requests || []).some((r) => r.open && r.phase === phase.number),
     next: phase?.resume?.next || '',
-    asked: (phase?.resume?.pending || '').replace(/^\s*-\s*/gm, ''),
+    asked: pendingText(phase?.resume?.pending),
     // the agent's resume note is also a comment of the card: its lines are for the agent, not for here
     note: (card?.comments || []).filter((c) => !/Mis à jour :/.test(c)).slice(-1)[0] || ''
   }
@@ -2483,27 +2532,34 @@ function PhaseAudio({ project, phase }) {
 }
 
 /**
- * The top of the summary and of each phase: the phase, in its colour, with its steps. The current phase says what to do
- * now, with « Reprendre » as its one action; another phase says what it is for.
+ * The top of the summary and of each phase, in the phase's colour, with its steps. The phase's own page (`scoped`) names
+ * the phase and says what it is for, then, for the current phase, what to do now; the project's summary goes straight to
+ * the step to do now and what it is for. « Reprendre » is the one action.
  */
-function PhaseBanner({ data, phase, onReview }) {
+function PhaseBanner({ data, phase, scoped, onReview }) {
   const { card, waiting, next, note, asked, approve } = nextAction(data)
   const now = phase.number === data.current
   const c = phaseCounts(phase)
   const look = PHASE_LOOK[phase.number] || PHASE_LOOK[1]
   const finished = now && phase.board_exists && c.total > 0 && c.done === c.total
   const title = !now ? phase.name : card ? card.title : !phase.board_exists ? 'La phase n\u2019a pas encore commencé' : finished ? 'Toutes les étapes sont terminées' : 'Rien en cours'
-  const text = !now ? look.purpose : waiting ? asked || note || next : next || note
+  const text = !now ? '' : waiting ? asked || note || next : next || note
+  const step = now && card ? `À faire maintenant · étape ${card.number} sur ${c.total}` : ''
+  const goalLine = (props) => data.project && h(GoalLine, { project: data.project, phase, onBanner: true, ...props })
+  const noteLine = text && h('div', { className: 'uqac-banner-note line-clamp-3 whitespace-pre-line', title: text }, text)
   return h('section', { className: 'uqac-banner uqac-tint', style: { '--hue': look.hue }, 'aria-label': `Phase ${phase.number} · ${phase.name}` },
     h('svg', { className: 'uqac-ghost', width: 300, height: 300, viewBox: '0 0 24 24', 'aria-hidden': true }, h('path', { d: EMBLEM_SHAPES[look.shape], fill: '#fff' })),
     h(PhaseBadge, { number: phase.number, size: 76 }),
     h('div', { className: 'uqac-banner-text' },
       h('div', { className: 'flex flex-wrap items-center gap-2' },
-        h('span', { className: 'uqac-banner-over' }, `Phase ${phase.number} sur ${data.phases.length}${now ? ` · ${phase.name}` : ''}`),
+        h('span', { className: 'uqac-banner-over' }, `Phase ${phase.number} sur ${data.phases.length}${now && !scoped ? ` · ${phase.name}` : ''}`),
         now && waiting ? h(Chip, { tone: 'is-waiting', dot: true }, 'En attente de vous') : !now && h(Chip, {}, STATUS_LABEL[phase.status] || phase.status),
         underConstruction(phase.number) && h(WipBadge, {})),
-      h('h2', { className: 'uqac-banner-title' }, now && card && h('span', { className: 'uqac-banner-over', style: { display: 'block', letterSpacing: 0, marginBottom: 3 } }, 'À faire maintenant'), title),
-      text && h('div', { className: 'uqac-banner-note line-clamp-3 whitespace-pre-line', title: text }, text),
+      h('h2', { className: 'uqac-banner-title' }, !scoped && step && h('span', { className: 'uqac-banner-over', style: { display: 'block', letterSpacing: 0, marginBottom: 3 } }, step), scoped ? phase.name : title),
+      scoped || !now || !card ? goalLine({ goal: phase.goal }) : goalLine({ card, goal: card.goal }),
+      scoped && now
+        ? h('div', { className: 'uqac-banner-now' }, step && h('span', { className: 'uqac-banner-over' }, step), h('strong', { style: { fontSize: 15 } }, title), noteLine)
+        : noteLine,
       phase.board_exists && h('div', { className: 'uqac-banner-steps' }, h(Bar, { done: c.done, total: c.total }), h('span', { style: { whiteSpace: 'nowrap' } }, `${c.done} / ${c.total} étapes`))),
     (now || phase.audio) && h('div', { className: 'uqac-banner-actions' },
       phase.audio && data.project && h(PhaseAudio, { project: data.project, phase }),
@@ -2861,7 +2917,8 @@ function ProjectView({ project, tab, setTab, onBack, onDeleted, menuOpen, setMen
           h(Avatar, { name: proj.name || project.slug, size: 34 }),
           h('h1', { className: 'uqac-h1', title: proj.name || project.slug }, proj.name || project.slug),
           status),
-        h(ProjectFacts, { data, project })),
+        h(ProjectFacts, { data, project }),
+        onDashboard && h(GoalLine, { project: proj, goal: data?.project?.goal })),
       h('div', { className: 'flex items-center gap-2' },
         h(ShortcutsHint, {}),
         !inBanner && !isLoading && h(Button, { size: 'sm', variant: 'outline', title: 'Ouvrir une conversation avec l\u2019agent uqac sur ce projet (R)', onClick: () => resume(proj), children: 'Reprendre' }),

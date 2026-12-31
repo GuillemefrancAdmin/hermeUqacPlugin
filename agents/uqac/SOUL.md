@@ -75,6 +75,10 @@ Le nom du tableau courant est la ligne « Tableau kanban » de l'`AGENTS.md` du 
     d'autre question ; `card_done` avec `gate` = cette décision et `audio` (son résumé à voix haute).
   L'outil enregistre chaque passage (la question et la réponse) dans `<phase>/userreference/<AAAAMMJJ>_<Phase>_
   Questions-Reponses_Passages-etapes.md`.
+- **But du projet.** Une ou deux phrases courtes : ce que le projet doit changer, et pour qui. Dès que la fiche est écrite,
+  et quand la reprise dit qu'il manque : `uqac_project` `project_goal` avec `summary`, à partir de la fiche et des documents
+  approuvés, sans rien inventer ni demander. Refais-le si la portée du projet change. La page UQAC Projets l'affiche en
+  haut du projet et le lit à voix haute ; les buts des phases et des étapes y sont déjà.
 - **Résumé de la phase entière.** Quand la dernière étape d'une phase est terminée, avant `start_phase` :
   `uqac_project` `phase_summary` avec `phase`, `summary` (écrit : le but de la phase, les décisions principales et leur
   raison, le livrable et sa version, ce qui reste « À préciser », la suite) et `audio` (le même à voix haute, 10 à 16

@@ -2282,6 +2282,55 @@ def _phase_name(phase: int) -> str:
     return str(_phase_spec(phase).get("name") or PHASE_FOLDERS[phase - 1].split("-", 1)[1].replace("-", " ").capitalize())
 
 
+def _phase_goal(phase: int) -> str:
+    return str(_phase_spec(phase).get("goal") or "").strip()
+
+
+# --- The project's goal: one line of its AGENTS.md, at the top of the UQAC page and told aloud there --------------
+GOAL_LINE = "But du projet"
+GOAL_MAX = 320
+GOAL_RULE = ("Project goal: call project_goal with « summary »: in French, one or two short sentences (at most "
+             f"{GOAL_MAX} characters) saying what the project must change and for whom, from the fiche and the approved "
+             "documents, without inventing anything and without asking the user. No file name, acronym left unexplained "
+             "or markdown: it is read aloud.")
+
+
+def project_goal(root: Path) -> str:
+    """The project's goal, as the agent wrote it in AGENTS.md; "" when not written yet."""
+    m = re.search(rf"(?m)^{GOAL_LINE}[ \t]*:[ \t]*(\S.*)$", _read_text(root / "AGENTS.md"))
+    return m.group(1).strip() if m else ""
+
+
+def set_project_goal(root: Path, text: str) -> str:
+    """``project_goal``: write or replace the project's goal, before the sections of AGENTS.md."""
+    text = " ".join((text or "").split())
+    if not text:
+        return "✗ project_goal needs « summary ». " + GOAL_RULE
+    if len(text) > GOAL_MAX:
+        return f"✗ Goal too long ({len(text)} characters). " + GOAL_RULE
+    path = root / "AGENTS.md"
+    line = f"{GOAL_LINE} : {text}"
+    try:
+        body = path.read_text(encoding="utf-8")
+        head, mark, rest = body.partition("\n## ")
+        head, count = re.subn(rf"(?m)^{GOAL_LINE}[ \t]*:.*$", lambda _m: line, head, count=1)
+        if not count:
+            head = head.rstrip("\n") + f"\n{line}\n"
+        path.write_text(head + mark + rest, encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        return f"✗ But du projet non enregistré ({exc})."
+    return f"✓ But du projet : {text}"
+
+
+def _latest_goal_source(root: Path) -> bool:
+    """A fiche d'initiative exists: the goal can be written from it."""
+    return any((root / PHASE_FOLDERS[0]).glob("FI_*_V*.docx"))
+
+
+def _goal_reminder(root: Path) -> str:
+    return "" if project_goal(root) else "\nThe project has no goal written yet. " + GOAL_RULE
+
+
 def _phase_cards(phase: int) -> list[dict[str, Any]]:
     cards = []
     for card in _phase_spec(phase).get("cards") or []:
@@ -2289,6 +2338,7 @@ def _phase_cards(phase: int) -> list[dict[str, Any]]:
             listed = lambda field: [str(g).strip() for g in card.get(field) or [] if str(g).strip()] \
                 if isinstance(card.get(field), list) else []
             cards.append({"key": str(card["key"]).strip(), "title": str(card["title"]).strip(),
+                          "goal": str(card.get("goal") or "").strip(),
                           "who": str(card.get("who") or "").strip(), "step": str(card.get("step") or "").strip(),
                           "inputs": listed("inputs"), "questions": listed("questions")})
     return cards
@@ -3592,6 +3642,9 @@ def project_state(root: Path) -> str:
     if untold:
         lines += ["", "Phases terminées sans résumé de phase (fais-le avec phase_summary, à partir du livrable et des résumés "
                   "de leurs étapes) : " + ", ".join(f"{p} · {_phase_name(p)}" for p in untold)]
+    if not project_goal(root) and _latest_goal_source(root):
+        lines += ["", "But du projet : pas encore écrit (fais-le avec project_goal, à partir de la fiche et des documents "
+                  "approuvés : une ou deux phrases, sans rien demander)."]
     lines += _facts_state(root, phase)
     lines += ["", f"## Questions et réponses ({folder.name}/{USER_REF}/)"]
     qa_files = sorted((folder / USER_REF).glob("*.md"))
@@ -3870,10 +3923,10 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
     if action not in ("pick_folder", "pick_file", "save_file", "start_phase", "card_done", "write_fiche",
                       "write_dossier", "read_dossier", "write_affaires", "read_affaires", "open_file", "read_fiche",
                       "list_references", "save_state", "resume", "list_projects", "card_wait", "card_start", "card_note", "card_reopen",
-                      "card_add", "create_sourcebook", "restart_phase", "card_audio", "card_gate", "step_summary", "phase_summary", "phase_sourcebook",
+                      "card_add", "create_sourcebook", "restart_phase", "card_audio", "card_gate", "step_summary", "phase_summary", "project_goal", "phase_sourcebook",
                       "facts", "web_refs", "page_request_done", "compare_versions"):
         return ("Unknown action. Use « create », « create_sourcebook », « pick_folder », « pick_file », « save_file », « start_phase », "
-                "« card_done », « step_summary », « phase_summary », « write_fiche », « write_dossier », « write_affaires », « open_file », « read_fiche », "
+                "« card_done », « step_summary », « phase_summary », « project_goal », « write_fiche », « write_dossier », « write_affaires », « open_file », « read_fiche », "
                 "« read_dossier », « read_affaires », "
                 "« list_references », « save_state », "
                 "« resume », « list_projects », « card_wait », « card_start », « card_note », « card_reopen », « card_add », "
@@ -3887,7 +3940,7 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
                                 2 if action in ("write_dossier", "read_dossier", "create_sourcebook") else
                                 3 if action in ("write_affaires", "read_affaires") else 0))
         if action in ("save_state", "resume", "card_wait", "card_start", "card_note", "card_reopen", "card_add",
-                      "card_done", "card_audio", "card_gate", "step_summary", "phase_summary", "phase_sourcebook", "web_refs", "facts",
+                      "card_done", "card_audio", "card_gate", "step_summary", "phase_summary", "project_goal", "phase_sourcebook", "web_refs", "facts",
                       "page_request_done", "compare_versions") and not args.get("phase"):
             phase = _current_phase_of(root)
     except (TypeError, ValueError):
@@ -3931,7 +3984,8 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
     if action == "open_file":
         return open_file(root, str(args.get("path") or ""))
     if action == "write_fiche":
-        return write_fiche(root, args.get("fiche"), str(args.get("short_title") or ""))
+        written = write_fiche(root, args.get("fiche"), str(args.get("short_title") or ""))
+        return written + _goal_reminder(root) if written.startswith("✓") else written
     if action == "start_phase":
         before = _current_phase_of(root)
         if phase == before + 1 and phase_finished(root, before) and not has_phase_summary(root, before):
@@ -3939,6 +3993,8 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
         return start_phase(root, phase)
     if action == "phase_summary":
         return phase_summary(root, phase, str(args.get("summary") or ""), str(args.get("audio") or ""))
+    if action == "project_goal":
+        return set_project_goal(root, str(args.get("summary") or ""))
     if action == "restart_phase":
         return restart_phase(root, phase)
     if action == "card_audio":
@@ -4017,11 +4073,11 @@ PROJECT_TOOL_SCHEMA = {
                     "« page_request_done » (« path », « summary »): close a request the user made in the UQAC Projets page, "
                     "listed by « resume », once it is done. action « facts »: the facts the phase's document needs. "
                     + FACT_RULE + " " + GATE_RULE + " " + PHASE_SUMMARY_RULE + " "
-                    + WEB_REFS_RULE),
+                    + GOAL_RULE + " " + WEB_REFS_RULE),
     "parameters": {
         "type": "object",
         "properties": {
-            "action": {"type": "string", "enum": ["create", "create_sourcebook", "restart_phase", "pick_folder", "pick_file", "save_file", "start_phase", "card_done", "card_audio", "step_summary", "phase_summary", "write_fiche", "write_dossier", "write_affaires", "open_file", "read_fiche", "read_dossier", "read_affaires", "list_references", "save_state", "resume", "list_projects",
+            "action": {"type": "string", "enum": ["create", "create_sourcebook", "restart_phase", "pick_folder", "pick_file", "save_file", "start_phase", "card_done", "card_audio", "step_summary", "phase_summary", "project_goal", "write_fiche", "write_dossier", "write_affaires", "open_file", "read_fiche", "read_dossier", "read_affaires", "list_references", "save_state", "resume", "list_projects",
                                                    "card_wait", "card_start", "card_note", "card_reopen", "card_add", "card_gate", "phase_sourcebook", "web_refs", "facts", "page_request_done", "compare_versions"]},
             "facts": {"type": "array", "items": {"type": "object", "properties": {"fact": {"type": "string", "description": "as listed by « facts »"}, "state": {"type": "string", "enum": ["known", "unknown", "ask"]}, "value": {"type": "string", "description": "known: the value, as the user or a file gives it; empty when the user will give it in the questions"}, "who": {"type": "string", "description": "ask: the person or service to ask"}}, "required": ["fact", "state"]},
                       "description": "facts: what the user said of each fact the phase needs; leave out to list the facts and where each stands."},
@@ -4042,7 +4098,7 @@ PROJECT_TOOL_SCHEMA = {
                       "decided and why, the files written or changed, what comes next. Plain sentences: no lists, "
                       "markdown, file paths or abbreviations that read badly aloud. The project, phase and step are "
                       "announced before it."},
-            "summary": {"type": "string", "description": "In French. phase_summary: the written summary of the whole phase. step_summary: the written summary of the step (what was examined, decided and why, the files written, what comes next). card_done: one line on what was done. card_gate: what the user wants changed in the step. card_wait: what the user is waiting on. card_note: the comment. card_reopen: why. save_state: a few lines on what is settled and what remains."},
+            "summary": {"type": "string", "description": "In French. project_goal: what the project must change and for whom, one or two sentences. phase_summary: the written summary of the whole phase. step_summary: the written summary of the step (what was examined, decided and why, the files written, what comes next). card_done: one line on what was done. card_gate: what the user wants changed in the step. card_wait: what the user is waiting on. card_note: the comment. card_reopen: why. save_state: a few lines on what is settled and what remains."},
             "step": {"type": "string", "description": "save_state: where the work stands, e.g. « 2 · Comprendre le besoin — ronde 3 »."},
             "pause": {"type": "boolean", "description": "save_state: true when the user pauses: the current step waits for the user."},
             "pending": {"type": "array", "items": {"type": "string"}, "description": "save_state: the questions asked but not answered yet, as asked."},

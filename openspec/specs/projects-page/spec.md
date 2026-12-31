@@ -76,12 +76,31 @@ The page SHALL show the setup of this Hermes: the Hermes version (with its commi
 - **THEN** both buttons are disabled, the update's steps show as they happen, the result lists each agent's update, and « Redémarrer Hermes Desktop » appears; nothing restarts until the user confirms it
 
 ### Requirement: À faire maintenant
-« Résumé » and the view of the current phase SHALL open on a large banner in the phase's colour, the one place that tells the current phase: its emblem, number and name, its steps done, and what to do now: the step waiting for the user first, else the current step of the current phase (with its number in the phase), with the agent's next action from the resume note when there is one, « Relire et approuver » when its document is ready to approve, and one « Reprendre » button (« Répondre à l'agent » when the step waits for the user) that opens the chat as the header's does. The view of another phase SHALL open on the same banner with its name, state and what it is for, without a button.
+« Résumé » and the view of the current phase SHALL open on a large banner in the phase's colour, the one place that tells the current phase: its emblem, number and name, its steps done, and what to do now: the step waiting for the user first, else the current step of the current phase (with its number in the phase), with the agent's next action from the resume note when there is one, « Relire et approuver » when its document is ready to approve, and one « Reprendre » button (« Répondre à l'agent » when the step waits for the user) that opens the chat as the header's does. The view of a phase SHALL open on the same banner with its name, state and goal first; the view of another phase than the current one SHALL have no « Reprendre » there.
 
 #### Scenario: A step waits for the user
 - **GIVEN** the current phase has a card « En attente de vous »
 - **WHEN** the project view opens
 - **THEN** the banner, under « À faire maintenant », names that step and its last comment, marked as waiting for the user
+
+### Requirement: Each page says where the user is and what for
+Every page of a project SHALL start with what it shows: the project (its name), the phase (« Phase n sur 6 » and its name) or the step (project, phase, « Étape n sur m » and its title). Under it SHALL be the goal, as « But : … », in one or two sentences, with « Écouter le but », which tells it aloud. A document opened from the page SHALL name its project, phase and step.
+
+The goals of the phases and steps SHALL come from `agents/phases.yaml` (`goal`). The project's goal SHALL be the line « But du projet : … » of its AGENTS.md, which the agent writes with `uqac_project` `project_goal` once the fiche d'initiative exists, without asking the user; until then the page SHALL show the fiche's title, or nothing. `resume` SHALL tell the agent when it is missing.
+
+A goal SHALL be recorded the first time it is listened to, with the same voices as the steps' summaries, then kept: with the project (`0Commun/audio/`) for its own, in the plugin's data for those of the phases and steps, which are the same for every project. A new text or another chosen voice SHALL make a new recording. When a stand-in voice speaks, the page SHALL say so and not keep the recording.
+
+#### Scenario: Opening phase 4, the current one
+- **WHEN** the user opens the tab of phase 4
+- **THEN** its banner reads « Phase 4 sur 6 », « Planification », its goal with « Écouter le but », then « À faire maintenant · étape 5 sur 6 » and the step
+
+#### Scenario: Opening a step
+- **WHEN** the user opens the card of a step
+- **THEN** its header names the project, the phase and the step's number, and says what the step is for
+
+#### Scenario: Project made before goals existed
+- **WHEN** the user opens a project whose AGENTS.md has no goal
+- **THEN** the page shows the fiche's title as its goal, and the agent writes the goal at the next resume
 
 ### Requirement: Dashboard key-figure tiles
 The dashboard SHALL open with under its banner, with a row of key-figure tiles: steps waiting for the user, values still « À préciser » (a click opens that view), latest deliverable with its version, and the total cost when a dossier gives one.

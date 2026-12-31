@@ -17,6 +17,7 @@ Nothing here raises: a step is done even when its recording could not be made.
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import os
 import re
@@ -202,17 +203,10 @@ def _windows(text: str, out: Path) -> Path:
     return wav
 
 
-def record(phase_folder: Path, number: int, key: str, text: str) -> str:
-    """Write the step's transcript and recording; returns one line for the agent (✓ or ⚠)."""
-    base = step_base(phase_folder, number, key)
-    try:
-        base.parent.mkdir(parents=True, exist_ok=True)
-        base.with_suffix(".txt").write_text(text.strip() + "\n", encoding="utf-8")
-    except OSError as exc:
-        return f"⚠ Résumé audio non enregistré ({base.parent}) : {exc}"
-    for old in EXTENSIONS:  # a step redone: its new account replaces the old one
-        base.with_suffix(old).unlink(missing_ok=True)
-    errors = []
+def speak(text: str, target: Path) -> tuple[Path | None, str, list[str]]:
+    """Say *text* into *target* (.mp3; .wav by the Windows voice), with the first voice that works. Returns the
+    recording (None when no voice could), the voice used when it is not the chosen one (""), and what failed."""
+    errors: list[str] = []
     # Edge twice (a dropped connection is common), then the others; every voice must speak French
     voices = (("voix Edge", _edge), ("voix Edge, 2e essai", _edge), ("synthèse vocale de Hermes", _hermes),
               ("voix Windows", _windows))
@@ -225,16 +219,59 @@ def record(phase_folder: Path, number: int, key: str, text: str) -> str:
     if chosen:
         voices = ((own, _server), *voices)
     for name, make in voices:
-        target = base.with_suffix(".mp3")
         try:
             made = make(text, target)
-            path = made if isinstance(made, Path) else target
-            rel = path.relative_to(phase_folder.parent) if phase_folder.parent in path.parents else path
-            instead = f"\n⚠ {errors[0]}. Enregistré avec une autre voix ({name})." if errors and name != own and (
-                own or errors[0].startswith("réglage")) else ""
-            return f"✓ Résumé audio : {rel}{instead}"
+            instead = name if errors and name != own and (own or errors[0].startswith("réglage")) else ""
+            return made if isinstance(made, Path) else target, instead, errors
         except Exception as exc:  # noqa: BLE001 — try the next voice
             errors.append(f"{name} : {str(exc).strip()[:160] or type(exc).__name__}")
             target.unlink(missing_ok=True)
+    return None, "", errors
+
+
+GOAL_LOCK = threading.Lock()  # two clicks: one recording at a time, the second finds the first one's
+
+
+def goal(folder: Path, text: str, prefix: str = "but") -> tuple[Path | None, bytes, str]:
+    """The recording of a goal (of the project, a phase or a step), made the first time it is asked for and kept in
+    *folder*: its name changes with the text and the chosen voice. Returns (path, sound, problem). A recording by a
+    stand-in voice is not kept: the next time tries the chosen voice again."""
+    try:
+        setting = voice_setting()
+    except Exception:  # noqa: BLE001 — speak() reports it
+        setting = {}
+    mark = hashlib.sha256(json.dumps([text, setting], sort_keys=True, ensure_ascii=False, default=str).encode("utf-8"))
+    base = f"{prefix}-{mark.hexdigest()[:16]}"
+    with GOAL_LOCK:
+        kept = next((folder / (base + e) for e in EXTENSIONS if (folder / (base + e)).is_file()), None)
+        if kept is not None:
+            return kept, kept.read_bytes(), ""
+        folder.mkdir(parents=True, exist_ok=True)
+        path, instead, errors = speak(text, folder / f"{base}.part.mp3")
+        if path is None:
+            return None, b"", "Aucune voix disponible (" + " ; ".join(errors) + ")"
+        sound = path.read_bytes()
+        if instead:
+            path.unlink(missing_ok=True)
+            return path, sound, f"{errors[0]}. Lu avec une autre voix ({instead})."
+        final = folder / (base + path.suffix)
+        path.replace(final)
+        return final, sound, ""
+
+
+def record(phase_folder: Path, number: int, key: str, text: str) -> str:
+    """Write the step's transcript and recording; returns one line for the agent (✓ or ⚠)."""
+    base = step_base(phase_folder, number, key)
+    try:
+        base.parent.mkdir(parents=True, exist_ok=True)
+        base.with_suffix(".txt").write_text(text.strip() + "\n", encoding="utf-8")
+    except OSError as exc:
+        return f"⚠ Résumé audio non enregistré ({base.parent}) : {exc}"
+    for old in EXTENSIONS:  # a step redone: its new account replaces the old one
+        base.with_suffix(old).unlink(missing_ok=True)
+    path, instead, errors = speak(text, base.with_suffix(".mp3"))
+    if path is not None:
+        rel = path.relative_to(phase_folder.parent) if phase_folder.parent in path.parents else path
+        return f"✓ Résumé audio : {rel}" + (f"\n⚠ {errors[0]}. Enregistré avec une autre voix ({instead})." if instead else "")
     return ("⚠ Résumé audio non créé (" + " ; ".join(errors) + "). Son texte est dans "
             f"{base.with_suffix('.txt').name} ; refais-le plus tard avec card_audio.")

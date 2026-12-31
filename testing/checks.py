@@ -260,6 +260,57 @@ def phase_summaries(sb: Sandbox) -> None:
 
 
 @check
+def goals_shown_and_told(sb: Sandbox) -> None:
+    """Every phase and step says what it is for; the agent writes the project's goal; the page tells each one aloud."""
+    project = sb.new_project()
+    folder, view = project["folder"], f"/workspace/{project['id']}"
+    for phase in range(1, 7):
+        expect(sb.agent._phase_goal(phase), f"phase {phase} has a goal")
+        lacking = [c["key"] for c in sb.agent._phase_cards(phase) if not c["goal"]]
+        expect(not lacking, f"steps of phase {phase} without a goal", lacking)
+    page = get(sb, view + "/phases")
+    expect(page["phases"][0]["goal"] == sb.agent._phase_goal(1) and all(c["goal"] for c in page["phases"][0]["cards"]), "the page has them")
+    expect(page["project"]["goal"] == "", "no goal is made up for a new project", page["project"])
+    expect(sb.api("GET", view + "/goal-audio")["status"] == 404, "nothing to tell yet")
+    expect("project_goal" not in sb.tool(TOOL, {"action": "resume", "project": folder}), "not asked before there is a fiche")
+    fiche = {"action": "write_fiche", "project": folder, "fiche": sb.sample("fiche"), "short_title": "Labo"}
+    has(ok(sb.tool(TOOL, fiche)), "project_goal")
+    has(sb.tool(TOOL, {"action": "resume", "project": folder}), "But du projet : pas encore écrit")
+    title = get(sb, view + "/phases")["project"]["goal"]
+    expect(title and title == get(sb, view + "/phases")["summary"]["identity"]["titre"], "the fiche's title meanwhile", title)
+    before = (Path(folder) / "AGENTS.md").read_text(encoding="utf-8")
+    has(sb.tool(TOOL, {"action": "project_goal", "project": folder, "summary": ""}), "✗")
+    has(sb.tool(TOOL, {"action": "project_goal", "project": folder, "summary": "x" * 400}), "✗", "too long")
+    for goal in ("Prêter le matériel\nsans en perdre \\1.", "Savoir où est chaque appareil."):
+        ok(sb.tool(TOOL, {"action": "project_goal", "project": folder, "summary": goal}))
+        expect(get(sb, view + "/phases")["project"]["goal"] == " ".join(goal.split()), "the page shows the agent's goal", goal)
+    after = (Path(folder) / "AGENTS.md").read_text(encoding="utf-8")
+    expect([line for line in after.splitlines() if not line.startswith("But du projet")] == before.splitlines(), "one line, nothing else changed", after)
+    expect("project_goal" not in sb.tool(TOOL, fiche), "asked once")
+
+    def told(**where: Any) -> str:
+        import base64
+        answer = get(sb, view + "/goal-audio", **where)
+        expect(answer["mime"] == "audio/mpeg" and not answer["warning"], "it plays", answer)
+        return base64.b64decode(answer["data"]).decode("utf-8")
+
+    has(told(), "Le but : Savoir où est chaque appareil.")
+    has(told(phase=2), "Phase 2", sb.agent._phase_goal(2))
+    step = sb.agent._phase_cards(4)[4]
+    has(told(phase=4, card=step["key"]), step["title"], step["goal"])
+    kept = sorted((Path(folder) / "0Commun" / "audio").iterdir())
+    expect(len(kept) == 1 and kept[0].suffix == ".mp3", "the project's recording is kept with it", kept)
+    made = kept[0].stat().st_mtime_ns
+    told()
+    expect(kept[0].stat().st_mtime_ns == made, "recorded once")
+    ok(sb.tool(TOOL, {"action": "project_goal", "project": folder, "summary": "Un autre but."}))
+    has(told(), "Un autre but.")
+    expect(len(list((Path(folder) / "0Commun" / "audio").iterdir())) == 1, "the old recording goes")
+    for where in ({"phase": 9}, {"phase": 1, "card": "../x"}, {"phase": 0, "card": "revue"}):
+        expect(sb.api("GET", view + "/goal-audio", query=where)["status"] == 404, "no such goal", where)
+
+
+@check
 def own_speech_server(sb: Sandbox) -> None:
     """A speech server named in config.yaml speaks first, with its provider's key; stopped, another voice does and says so."""
     import importlib
@@ -304,6 +355,9 @@ def own_speech_server(sb: Sandbox) -> None:
         server.server_close()
         said = audio.record(phase, 1, "essai", "Bonjour.")
         has(said, "✓", "⚠ voix zoé de parole", "autre voix")
+        path, sound, problem = audio.goal(sb.work / "buts", "Le but.")
+        expect(sound and "voix zoé de parole" in problem and not list((sb.work / "buts").iterdir()),
+               "a goal told by a stand-in voice says so and is not kept", (path, problem))
         expect("secret-1" not in said, "the key is never shown", said)
     finally:
         for f, content in before.items():

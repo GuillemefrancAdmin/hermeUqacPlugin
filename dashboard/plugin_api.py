@@ -705,6 +705,7 @@ def get_phases(project_id: str):
             cards = None
         cards = _merge_old_cards(cards, ua._phase_cards(number))
         inputs = {c["key"]: c.get("inputs") or [] for c in ua._phase_cards(number)}
+        goals = {c["key"]: c.get("goal") or "" for c in ua._phase_cards(number)}
         questions = {c["key"]: c.get("questions") or [] for c in ua._phase_cards(number)}
         for old_key, new_keys in _old_card_keys().items():  # a board not yet moved to agents/phases.yaml's steps
             for spec in (inputs, questions):
@@ -712,6 +713,7 @@ def get_phases(project_id: str):
                     spec[old_key] = list(dict.fromkeys(g for k in new_keys for g in spec.get(k, [])))
         for index, card in enumerate(cards or [], 1):
             card["number"] = index
+            card["goal"] = goals.get(card.get("key"), "")
             # a step's spoken and written summaries exist from step_summary on, before the user accepts the step
             audio = card.get("key") and card.get("status") != "todo" and _step_audio(root, folder, index, card["key"])
             card["audio"] = bool(audio)
@@ -725,6 +727,7 @@ def get_phases(project_id: str):
             "number": number,
             "folder": folder,
             "name": ua._phase_name(number),
+            "goal": ua._phase_goal(number),
             "status": "done" if number < current or finished else "current" if number == current else "upcoming",
             # the whole phase told aloud and written (uqac_agent.phase_summary)
             "audio": _step_audio(root, folder, 0, ua.PHASE_SUMMARY) is not None,
@@ -744,6 +747,7 @@ def get_phases(project_id: str):
         if d["phase"] in over:
             d["statut"] = "Approuvée par vous" if d["kind"] == "fiche" else "Approuvé par vous"
     return {"project": {"id": proj.get("id"), "name": name, "folder": str(root),
+                        "goal": ua.project_goal(root) or summary["identity"].get("titre", ""),
                         "fiche": fiche.name if fiche else None, "dossier": dossier.name if dossier else None,
                         "affaires": affaires.name if affaires else None},
             "current": current, "phases": phases,
@@ -1188,6 +1192,20 @@ def _docx_compare():
         package.__path__ = [str(Path(__file__).resolve().parent.parent)]
         sys.modules[name] = package
     return importlib.import_module(name + ".docx_compare")
+
+
+def _step_audio_module():
+    """The plugin's step_audio module, with the page's own copy of uqac_agent (homes, config.yaml)."""
+    import importlib.util
+    import sys
+    name = "uqac_project_management_step_audio"
+    if name not in sys.modules:
+        spec = importlib.util.spec_from_file_location(name, Path(__file__).resolve().parent.parent / "step_audio.py")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        spec.loader.exec_module(module)
+        module._agent_module = _uqac_agent
+    return sys.modules[name]
 
 
 def _comparison(path: Path) -> dict[str, Any]:
@@ -1660,6 +1678,53 @@ def get_step_audio(project_id: str, phase: int = Query(0), number: int = Query(0
                             status_code=413)
     mime = {".mp3": "audio/mpeg", ".ogg": "audio/ogg", ".wav": "audio/wav"}[audio.suffix.lower()]
     return {"mime": mime, "size": size, "file": audio.name, "data": base64.b64encode(audio.read_bytes()).decode("ascii")}
+
+
+def _goal_text(root: Path, phase: int, card: str) -> tuple[str, str] | None:
+    """(what is said aloud, the goal) of the project (phase 0), a phase, or a step; None when it has none."""
+    ua = _uqac_agent()
+    if phase == 0 and not card:
+        goal = ua.project_goal(root)
+        fiche = None if goal else _latest_fiche(root)
+        goal = goal or (_row_value(_doc_tables(fiche).get("rows", []), "Titre") if fiche else "")
+        said = f"Projet {ua._project_name(root)}."
+    elif 1 <= phase <= len(ua.PHASE_FOLDERS):
+        said = f"Phase {phase}, {ua._phase_name(phase)}."
+        goal = ua._phase_goal(phase)
+        if card:
+            step = next((c for c in ua._phase_cards(phase) if c["key"] == card), None)
+            goal = step["goal"] if step else ""
+            said += f" Étape : {step['title']}." if step else ""
+    else:
+        return None
+    return (f"{said} Le but : {goal}", goal) if goal else None
+
+
+@router.get("/workspace/{project_id}/goal-audio")
+def get_goal_audio(project_id: str, phase: int = Query(0), card: str = Query("")):
+    """The goal of the project (phase 0), of a phase or of a step, told aloud: ``{mime, size, data, warning}``. Recorded
+    the first time it is asked for. A project's recording is kept with the project (0Commun/audio/); those of the
+    phases and steps, the same for every project, in the plugin's data."""
+    import base64
+    root, error = _uqac_project_root(project_id)
+    if error:
+        return error
+    found = _goal_text(root, phase, card)
+    if found is None:
+        return JSONResponse({"error": {"code": "not_found", "message": "Pas de but écrit ici."}}, status_code=404)
+    folder = root / "0Commun" / "audio" if phase == 0 else _plugin_data_dir() / "buts"
+    try:
+        path, sound, problem = _step_audio_module().goal(folder, found[0])
+    except OSError as exc:
+        path, sound, problem = None, b"", f"Enregistrement impossible : {exc}"
+    if path is None:
+        return JSONResponse({"error": {"code": "no_voice", "message": problem}}, status_code=502)
+    if phase == 0:  # the goal or the voice changed: the older recordings of this project go
+        for old in folder.glob("but-*"):
+            if old != path and old.suffix.lower() in AUDIO_EXTENSIONS:
+                old.unlink(missing_ok=True)
+    mime = {".mp3": "audio/mpeg", ".ogg": "audio/ogg", ".wav": "audio/wav"}[path.suffix.lower()]
+    return {"mime": mime, "size": len(sound), "data": base64.b64encode(sound).decode("ascii"), "warning": problem}
 
 
 DOCUMENT_SUFFIXES = {".md", ".markdown", ".txt"}

@@ -9,10 +9,12 @@
 #
 # <phase folder>:          one of 1-fiche-initiative … 6-cloture
 #   name: <phase name>     shown in the board's name and in AGENTS.md (« Phase courante »)
+#   goal: <1–2 sentences> what the phase is for, in French: shown and told aloud at the top of its page
 #   facts: [<fact>]       optional: the facts the phase's document needs, asked once at its start (uqac_project « facts »)
 #   cards:
 #     - key: <key>         stable id of the card (lowercase, -): the agent marks it done with it
 #       title: <title>     the card's title
+#       goal: <sentence>   what the step is for, in French: shown and told aloud at the top of its page
 #       who: usager|agent  who does the task: the cards have no assignee, so no agent runs them on its own
 #       step: <text>       optional: the step of the phase's skill this card follows (shown to the agent)
 #       inputs: [<glob>]   optional: the documents the step works from, relative to the phase folder (../ for another
@@ -22,6 +24,7 @@
 
 1-fiche-initiative:
   name: Fiche d'initiative
+  goal: "Décrire l'idée du projet, le besoin et les personnes concernées, pour décider s'il vaut la peine d'aller plus loin. Livrable : la fiche d'initiative."
   facts:
     - "Personne promotrice (nom, courriel, service)"
     - "Personne mandataire (nom, courriel)"
@@ -31,17 +34,18 @@
     - "Indicateur de réussite et cible"
     - "Loi ou règlement en cause"
   cards:
-    - {key: initialisation, title: "Initialisation du projet : nom, dossier et documents de référence", who: usager, step: "/uqac newProject, puis 1a. Documents de référence", inputs: ["userfileinput/*"], questions: ["userreference/*_FI_Questions-Reponses_1-Projet.md"]}
-    - {key: revue, title: "Revue des documents de référence", who: agent, step: "1b. Revoir tous les documents", inputs: ["userfileinput/*"]}
-    - {key: depart, title: "Idée ou fiche de départ", who: usager, step: "1c. L'idée ou la fiche existante, puis 1d. Les faits nécessaires", inputs: ["userreference/*_FI_Revue-documents.md", "userfileinput/*"], questions: ["userreference/*_FI_Questions-Reponses_1-Projet.md"]}
-    - {key: personnes, title: "Questions : personnes promotrice, mandataire, initiatrice", who: usager, step: "2. Comprendre le besoin — thème 2-Personnes", inputs: ["userreference/*_FI_Revue-documents.md", "userreference/*_FI_Questions-Reponses_1-Projet.md"], questions: ["userreference/*_FI_Questions-Reponses_2-Personnes.md"]}
-    - {key: besoin, title: "Questions : besoin (découverte, situations, difficultés, bénéfices, parties prenantes)", who: usager, step: "2. Comprendre le besoin — thème 3-Besoin", inputs: ["userreference/*_FI_Revue-documents.md", "userreference/*_FI_Questions-Reponses_2-Personnes.md"], questions: ["userreference/*_FI_Questions-Reponses_3-Besoin.md"]}
-    - {key: qualification, title: "Questions : qualification (cartographie, actif, obligation légale)", who: usager, step: "2. Comprendre le besoin — thème 4-Qualification", inputs: ["userreference/*_FI_Revue-documents.md", "userreference/*_FI_Questions-Reponses_3-Besoin.md"], questions: ["userreference/*_FI_Questions-Reponses_4-Qualification.md"]}
-    - {key: redaction, title: "Rédaction de la fiche d'initiative V1 (Word)", who: agent, step: "3–4. Rédiger et enregistrer", inputs: ["userreference/*_FI_Faits.md", "userreference/*_FI_Revue-documents.md", "userreference/*_FI_Questions-Reponses_*.md"]}
-    - {key: approbation, title: "Relecture et approbation de la fiche V1", who: usager, step: "5. Faire relire et approuver", inputs: ["FI_*_V*.docx"], questions: ["userreference/*_FI_Questions-Reponses_5-Approbation.md"]}
+    - {key: initialisation, title: "Initialisation du projet : nom, dossier et documents de référence", goal: "Donner un nom et un dossier au projet, et réunir les documents qui existent déjà.", who: usager, step: "/uqac newProject, puis 1a. Documents de référence", inputs: ["userfileinput/*"], questions: ["userreference/*_FI_Questions-Reponses_1-Projet.md"]}
+    - {key: revue, title: "Revue des documents de référence", goal: "Lire tous les documents fournis, pour ne pas vous demander ce qu'ils disent déjà.", who: agent, step: "1b. Revoir tous les documents", inputs: ["userfileinput/*"]}
+    - {key: depart, title: "Idée ou fiche de départ", goal: "Partir de votre idée ou d'une fiche existante, et savoir quels faits sont connus ou manquants.", who: usager, step: "1c. L'idée ou la fiche existante, puis 1d. Les faits nécessaires", inputs: ["userreference/*_FI_Revue-documents.md", "userfileinput/*"], questions: ["userreference/*_FI_Questions-Reponses_1-Projet.md"]}
+    - {key: personnes, title: "Questions : personnes promotrice, mandataire, initiatrice", goal: "Savoir qui propose le projet, qui le demande et qui en décide.", who: usager, step: "2. Comprendre le besoin — thème 2-Personnes", inputs: ["userreference/*_FI_Revue-documents.md", "userreference/*_FI_Questions-Reponses_1-Projet.md"], questions: ["userreference/*_FI_Questions-Reponses_2-Personnes.md"]}
+    - {key: besoin, title: "Questions : besoin (découverte, situations, difficultés, bénéfices, parties prenantes)", goal: "Comprendre la situation actuelle, ses difficultés et ce que le projet doit améliorer.", who: usager, step: "2. Comprendre le besoin — thème 3-Besoin", inputs: ["userreference/*_FI_Revue-documents.md", "userreference/*_FI_Questions-Reponses_2-Personnes.md"], questions: ["userreference/*_FI_Questions-Reponses_3-Besoin.md"]}
+    - {key: qualification, title: "Questions : qualification (cartographie, actif, obligation légale)", goal: "Situer le projet dans l'organisation : processus et actifs touchés, obligations légales.", who: usager, step: "2. Comprendre le besoin — thème 4-Qualification", inputs: ["userreference/*_FI_Revue-documents.md", "userreference/*_FI_Questions-Reponses_3-Besoin.md"], questions: ["userreference/*_FI_Questions-Reponses_4-Qualification.md"]}
+    - {key: redaction, title: "Rédaction de la fiche d'initiative V1 (Word)", goal: "Écrire la fiche d'initiative dans Word, à partir de vos réponses et de vos documents.", who: agent, step: "3–4. Rédiger et enregistrer", inputs: ["userreference/*_FI_Faits.md", "userreference/*_FI_Revue-documents.md", "userreference/*_FI_Questions-Reponses_*.md"]}
+    - {key: approbation, title: "Relecture et approbation de la fiche V1", goal: "Relire la fiche, la faire corriger au besoin et décider de l'approuver.", who: usager, step: "5. Faire relire et approuver", inputs: ["FI_*_V*.docx"], questions: ["userreference/*_FI_Questions-Reponses_5-Approbation.md"]}
 
 2-dossier-opportunite:
   name: Dossier d'opportunité
+  goal: "Explorer les solutions possibles et leur faisabilité, pour décider si le projet doit se poursuivre. Livrable : le dossier d'opportunité."
   facts:
     - "Clientèle touchée, en nombre"
     - "Données sensibles ou renseignements personnels en jeu"
@@ -52,16 +56,17 @@
     - "Personnes disponibles et leurs jours"
     - "Soumissions ou estimations reçues"
   cards:
-    - {key: sourcebook, title: "Constituer le SourceBook du projet : meilleures solutions actuelles", who: agent, step: "1. Demander les faits nécessaires (facts), puis constituer le SourceBook (create_sourcebook, recherche approfondie, état de l'art)", inputs: ["../1-fiche-initiative/FI_*_V*.docx", "../1-fiche-initiative/userfileinput/*", "userfileinput/*"]}
-    - {key: faisabilite, title: "Analyser la faisabilité et l'alignement stratégique", who: agent, step: "2. Analyser (relire la phase 1, nouveaux documents, analyse)", inputs: ["../1-fiche-initiative/FI_*_V*.docx", "userreference/*_DO_Etat-de-l-art.md", "userfileinput/*"]}
-    - {key: valider-analyse, title: "Valider l'analyse", who: usager, step: "3. Valider l'analyse — thèmes 1-Contexte, 2-Besoins, 3-Portee", inputs: ["userreference/*_DO_Analyse.md", "userreference/*_DO_Etat-de-l-art.md"], questions: ["userreference/*_DO_Questions-Reponses_1-Contexte.md", "userreference/*_DO_Questions-Reponses_2-Besoins.md", "userreference/*_DO_Questions-Reponses_3-Portee.md"]}
-    - {key: options, title: "Proposer les options de solution", who: agent, step: "4. Proposer les options (initiatives comparables, scénarios, un SourceBook par solution)", inputs: ["userreference/*_DO_Analyse.md", "userreference/*_DO_Questions-Reponses_*.md"]}
-    - {key: evaluer-options, title: "Évaluer les options", who: usager, step: "5. Évaluer les options et chiffrer — thèmes 4 à 6", inputs: ["userreference/*_DO_Options.md"], questions: ["userreference/*_DO_Questions-Reponses_4-Options.md", "userreference/*_DO_Questions-Reponses_5-Echeancier-Budget.md", "userreference/*_DO_Questions-Reponses_6-Planification.md"]}
-    - {key: redaction, title: "Rédiger le dossier d'opportunité", who: agent, step: "6. Rédiger (write_dossier)", inputs: ["userreference/*_DO_Faits.md", "userreference/*_DO_Analyse.md", "userreference/*_DO_Options.md", "userreference/*_DO_Etat-de-l-art.md", "userreference/*_DO_Questions-Reponses_*.md"]}
-    - {key: approbation, title: "Valider la recommandation de poursuite", who: usager, step: "7. Faire relire et approuver", inputs: ["DO_*_V*.docx"], questions: ["userreference/*_DO_Questions-Reponses_7-Approbation.md"]}
+    - {key: sourcebook, title: "Constituer le SourceBook du projet : meilleures solutions actuelles", goal: "Réunir des sources fiables sur les meilleures solutions actuelles, pour appuyer l'analyse.", who: agent, step: "1. Demander les faits nécessaires (facts), puis constituer le SourceBook (create_sourcebook, recherche approfondie, état de l'art)", inputs: ["../1-fiche-initiative/FI_*_V*.docx", "../1-fiche-initiative/userfileinput/*", "userfileinput/*"]}
+    - {key: faisabilite, title: "Analyser la faisabilité et l'alignement stratégique", goal: "Vérifier que le projet est réalisable et qu'il sert les priorités de l'université.", who: agent, step: "2. Analyser (relire la phase 1, nouveaux documents, analyse)", inputs: ["../1-fiche-initiative/FI_*_V*.docx", "userreference/*_DO_Etat-de-l-art.md", "userfileinput/*"]}
+    - {key: valider-analyse, title: "Valider l'analyse", goal: "Confirmer ou corriger l'analyse du contexte, des besoins et de la portée avant de chercher des solutions.", who: usager, step: "3. Valider l'analyse — thèmes 1-Contexte, 2-Besoins, 3-Portee", inputs: ["userreference/*_DO_Analyse.md", "userreference/*_DO_Etat-de-l-art.md"], questions: ["userreference/*_DO_Questions-Reponses_1-Contexte.md", "userreference/*_DO_Questions-Reponses_2-Besoins.md", "userreference/*_DO_Questions-Reponses_3-Portee.md"]}
+    - {key: options, title: "Proposer les options de solution", goal: "Présenter les solutions possibles, avec leurs forces, leurs limites et des exemples comparables.", who: agent, step: "4. Proposer les options (initiatives comparables, scénarios, un SourceBook par solution)", inputs: ["userreference/*_DO_Analyse.md", "userreference/*_DO_Questions-Reponses_*.md"]}
+    - {key: evaluer-options, title: "Évaluer les options", goal: "Choisir les solutions à garder, et estimer leur échéancier et leur budget.", who: usager, step: "5. Évaluer les options et chiffrer — thèmes 4 à 6", inputs: ["userreference/*_DO_Options.md"], questions: ["userreference/*_DO_Questions-Reponses_4-Options.md", "userreference/*_DO_Questions-Reponses_5-Echeancier-Budget.md", "userreference/*_DO_Questions-Reponses_6-Planification.md"]}
+    - {key: redaction, title: "Rédiger le dossier d'opportunité", goal: "Écrire le dossier d'opportunité dans Word, à partir de l'analyse, des options et de vos réponses.", who: agent, step: "6. Rédiger (write_dossier)", inputs: ["userreference/*_DO_Faits.md", "userreference/*_DO_Analyse.md", "userreference/*_DO_Options.md", "userreference/*_DO_Etat-de-l-art.md", "userreference/*_DO_Questions-Reponses_*.md"]}
+    - {key: approbation, title: "Valider la recommandation de poursuite", goal: "Relire le dossier d'opportunité et décider si le projet se poursuit.", who: usager, step: "7. Faire relire et approuver", inputs: ["DO_*_V*.docx"], questions: ["userreference/*_DO_Questions-Reponses_7-Approbation.md"]}
 
 3-dossier-affaires:
   name: Dossier d'affaires
+  goal: "Comparer les solutions selon des critères, recommander la meilleure et chiffrer son exécution. Livrable : le dossier d'affaires."
   facts:
     - "Coût de chaque solution (soumission ou estimation, k$)"
     - "Coût d'exploitation actuel, par année (k$)"
@@ -72,37 +77,40 @@
     - "Sources de financement et montants par année"
     - "Personnes du comité directeur et responsable des bénéfices"
   cards:
-    - {key: relecture, title: "Relire le dossier d'opportunité, la planification et les SourceBook", who: agent, step: "1. Relire (DO approuvé, notebooks, nouveaux documents) écrire le point de départ et demander les faits nécessaires (facts)", inputs: ["../2-dossier-opportunite/DO_*_V*.docx", "../2-dossier-opportunite/userreference/*_DO_Options.md", "userfileinput/*"]}
-    - {key: besoins-portee, title: "Préciser les besoins, la portée, l'échéancier et les parties prenantes", who: usager, step: "2. Préciser — thèmes 1-Besoins, 2-Portee, 3-Parties-prenantes", inputs: ["userreference/*_DA_Point-de-depart.md"], questions: ["userreference/*_DA_Questions-Reponses_1-Besoins.md", "userreference/*_DA_Questions-Reponses_2-Portee.md", "userreference/*_DA_Questions-Reponses_3-Parties-prenantes.md"]}
-    - {key: comparer, title: "Comparer les solutions selon des critères", who: agent, step: "3. Comparer les solutions (critères, avantages, inconvénients, sécurité, infonuagique, services communs)", inputs: ["userreference/*_DA_Point-de-depart.md", "userreference/*_DA_Questions-Reponses_*.md"]}
-    - {key: choisir, title: "Choisir la solution recommandée", who: usager, step: "4. Choisir — thème 4-Solution", inputs: ["userreference/*_DA_Comparaison.md"], questions: ["userreference/*_DA_Questions-Reponses_4-Solution.md"]}
-    - {key: benefices-risques, title: "Résultats, bénéfices, gouvernance et risques", who: usager, step: "5. Résultats, bénéfices, gouvernance et risques — thèmes 5 et 6", inputs: ["userreference/*_DA_Comparaison.md", "userreference/*_DA_Questions-Reponses_*.md"], questions: ["userreference/*_DA_Questions-Reponses_5-Resultats-Benefices.md", "userreference/*_DA_Questions-Reponses_6-Gouvernance-Risques.md"]}
-    - {key: efforts-couts, title: "Échéancier, efforts et coûts de l'exécution", who: usager, step: "6. Chiffrer l'exécution — thème 7-Efforts-Couts", inputs: ["userreference/*_DA_Comparaison.md", "userreference/*_DA_Questions-Reponses_*.md"], questions: ["userreference/*_DA_Questions-Reponses_7-Efforts-Couts.md"]}
-    - {key: redaction, title: "Rédiger le dossier d'affaires", who: agent, step: "7. Rédiger (write_affaires)", inputs: ["userreference/*_DA_Faits.md", "userreference/*_DA_Point-de-depart.md", "userreference/*_DA_Comparaison.md", "userreference/*_DA_Questions-Reponses_*.md"]}
-    - {key: approbation, title: "Faire approuver le dossier d'affaires", who: usager, step: "8. Faire relire et approuver", inputs: ["DA_*_V*.docx"], questions: ["userreference/*_DA_Questions-Reponses_8-Approbation.md"]}
+    - {key: relecture, title: "Relire le dossier d'opportunité, la planification et les SourceBook", goal: "Repartir des décisions déjà prises et repérer les faits qui manquent encore.", who: agent, step: "1. Relire (DO approuvé, notebooks, nouveaux documents) écrire le point de départ et demander les faits nécessaires (facts)", inputs: ["../2-dossier-opportunite/DO_*_V*.docx", "../2-dossier-opportunite/userreference/*_DO_Options.md", "userfileinput/*"]}
+    - {key: besoins-portee, title: "Préciser les besoins, la portée, l'échéancier et les parties prenantes", goal: "Préciser ce que le projet doit livrer, pour qui et pour quand.", who: usager, step: "2. Préciser — thèmes 1-Besoins, 2-Portee, 3-Parties-prenantes", inputs: ["userreference/*_DA_Point-de-depart.md"], questions: ["userreference/*_DA_Questions-Reponses_1-Besoins.md", "userreference/*_DA_Questions-Reponses_2-Portee.md", "userreference/*_DA_Questions-Reponses_3-Parties-prenantes.md"]}
+    - {key: comparer, title: "Comparer les solutions selon des critères", goal: "Évaluer chaque solution selon les mêmes critères, pour les comparer équitablement.", who: agent, step: "3. Comparer les solutions (critères, avantages, inconvénients, sécurité, infonuagique, services communs)", inputs: ["userreference/*_DA_Point-de-depart.md", "userreference/*_DA_Questions-Reponses_*.md"]}
+    - {key: choisir, title: "Choisir la solution recommandée", goal: "Décider quelle solution recommander, et pourquoi.", who: usager, step: "4. Choisir — thème 4-Solution", inputs: ["userreference/*_DA_Comparaison.md"], questions: ["userreference/*_DA_Questions-Reponses_4-Solution.md"]}
+    - {key: benefices-risques, title: "Résultats, bénéfices, gouvernance et risques", goal: "Définir les résultats attendus, qui en répond et les risques à surveiller.", who: usager, step: "5. Résultats, bénéfices, gouvernance et risques — thèmes 5 et 6", inputs: ["userreference/*_DA_Comparaison.md", "userreference/*_DA_Questions-Reponses_*.md"], questions: ["userreference/*_DA_Questions-Reponses_5-Resultats-Benefices.md", "userreference/*_DA_Questions-Reponses_6-Gouvernance-Risques.md"]}
+    - {key: efforts-couts, title: "Échéancier, efforts et coûts de l'exécution", goal: "Estimer les dates, les jours de travail et les coûts de l'exécution.", who: usager, step: "6. Chiffrer l'exécution — thème 7-Efforts-Couts", inputs: ["userreference/*_DA_Comparaison.md", "userreference/*_DA_Questions-Reponses_*.md"], questions: ["userreference/*_DA_Questions-Reponses_7-Efforts-Couts.md"]}
+    - {key: redaction, title: "Rédiger le dossier d'affaires", goal: "Écrire le dossier d'affaires dans Word, à partir de la comparaison et de vos réponses.", who: agent, step: "7. Rédiger (write_affaires)", inputs: ["userreference/*_DA_Faits.md", "userreference/*_DA_Point-de-depart.md", "userreference/*_DA_Comparaison.md", "userreference/*_DA_Questions-Reponses_*.md"]}
+    - {key: approbation, title: "Faire approuver le dossier d'affaires", goal: "Relire le dossier d'affaires et décider de l'approuver, pour passer à la planification.", who: usager, step: "8. Faire relire et approuver", inputs: ["DA_*_V*.docx"], questions: ["userreference/*_DA_Questions-Reponses_8-Approbation.md"]}
 
 4-planification:
   name: Planification
+  goal: "Préparer l'exécution : qui fait quoi, comment et quand. Livrables : la charte de projet, l'architecture et le backlog."
   cards:
-    - {key: charte, title: "Élaborer la charte de projet et les plans de gestion", who: agent}
-    - {key: valider-charte, title: "Valider la charte et les plans", who: usager}
-    - {key: architecture, title: "Préparer l'analyse détaillée et l'architecture", who: agent}
-    - {key: valider-architecture, title: "Valider l'analyse et l'architecture", who: usager}
-    - {key: backlog, title: "Générer le backlog initial", who: agent}
-    - {key: approbation, title: "Donner l'accord pour démarrer", who: usager}
+    - {key: charte, title: "Élaborer la charte de projet et les plans de gestion", goal: "Fixer les règles du projet : objectifs, rôles, autorité, suivi et gestion des changements.", who: agent}
+    - {key: valider-charte, title: "Valider la charte et les plans", goal: "Relire la charte et confirmer que ses règles conviennent à tous.", who: usager}
+    - {key: architecture, title: "Préparer l'analyse détaillée et l'architecture", goal: "Décrire en détail ce que la solution doit faire et comment elle sera construite.", who: agent}
+    - {key: valider-architecture, title: "Valider l'analyse et l'architecture", goal: "Confirmer que l'analyse et l'architecture répondent aux besoins avant de découper le travail.", who: usager}
+    - {key: backlog, title: "Générer le backlog initial", goal: "Découper le travail en tâches classées par priorité, avec leur estimation et leur critère d'acceptation.", who: agent}
+    - {key: approbation, title: "Donner l'accord pour démarrer", goal: "Décider si la planification est complète et si l'exécution peut commencer.", who: usager}
 
 5-realisation:
   name: Réalisation
+  goal: "Réaliser le projet jalon par jalon, en suivant l'avancement, les risques et les changements. Livrables : les rapports d'avancement et les livrables de chaque jalon."
   cards:
-    - {key: travaux, title: "Guider les travaux de la phase", who: agent}
-    - {key: rapport, title: "Produire le rapport d'avancement", who: agent}
-    - {key: valider-rapport, title: "Valider le rapport d'avancement", who: usager}
-    - {key: decisions, title: "Décider : enjeux, risques, demandes de changement", who: usager}
-    - {key: approbation, title: "Approuver les livrables du jalon", who: usager}
+    - {key: travaux, title: "Guider les travaux de la phase", goal: "Organiser les tâches du jalon et régler les points ouverts avant et pendant les travaux.", who: agent}
+    - {key: rapport, title: "Produire le rapport d'avancement", goal: "Dresser l'état du projet : tâches, efforts, coûts, jalons et risques.", who: agent}
+    - {key: valider-rapport, title: "Valider le rapport d'avancement", goal: "Vérifier que le rapport d'avancement est juste avant de le remettre au comité directeur.", who: usager}
+    - {key: decisions, title: "Décider : enjeux, risques, demandes de changement", goal: "Trancher les enjeux, les risques et les demandes de changement qui touchent le projet.", who: usager}
+    - {key: approbation, title: "Approuver les livrables du jalon", goal: "Vérifier que les livrables du jalon respectent leurs critères et décider de les accepter.", who: usager}
 
 6-cloture:
   name: Clôture et bilan
+  goal: "Faire approuver les livrables finaux, fermer le projet et en tirer les leçons. Livrable : le rapport de fermeture et bilan."
   cards:
-    - {key: livrables, title: "Approuver les livrables finaux", who: usager}
-    - {key: redaction, title: "Rédiger le rapport de fermeture et le bilan (modèle SCT)", who: agent}
-    - {key: approbation, title: "Valider et clore officiellement le projet", who: usager}
+    - {key: livrables, title: "Approuver les livrables finaux", goal: "Confirmer que tout ce qui était prévu est livré et accepté.", who: usager}
+    - {key: redaction, title: "Rédiger le rapport de fermeture et le bilan (modèle SCT)", goal: "Écrire le rapport de fermeture : résultats, écarts, coûts réels et leçons apprises.", who: agent}
+    - {key: approbation, title: "Valider et clore officiellement le projet", goal: "Approuver le bilan et fermer officiellement le projet.", who: usager}
