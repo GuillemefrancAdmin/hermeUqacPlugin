@@ -1256,6 +1256,31 @@ def document_reading(sb: Sandbox) -> None:
 
 
 @check
+def people_concerned(sb: Sandbox) -> None:
+    """The people of the project on the page, each with what they do: from the fiche, then the dossier d'affaires."""
+    project = sb.new_project()
+    base, route = {"project": project["folder"], "short_title": "Labo"}, f"/workspace/{project['id']}/phases"
+    expect(get(sb, route)["summary"]["people"] == [], "nobody before the fiche")
+    fiche = {**sb.sample("fiche"), "promotrice_nom": "Ann Roy", "promotrice_courriel": "ann@example.org", "promotrice_service": "STI",
+             "initiatrice_nom": "Ann Roy", "mandataire_nom": "À préciser (un membre du STI ; hypothèse à confirmer)",
+             "parties_prenantes": ["Bibliothèque — responsabilité : Met à l'essai la solution", "Labo — Vice-rectorat", "Registrariat (hypothèse à confirmer)"]}
+    ok(sb.tool(TOOL, {**base, "action": "write_fiche", "fiche": fiche}))
+    ann, lead, library, labo, registrar = get(sb, route)["summary"]["people"]
+    expect(ann["roles"] == ["Personne promotrice", "Personne initiatrice"] and len(ann["responsibilities"]) == 2
+           and (ann["email"], ann["service"]) == ("ann@example.org", "STI"), "one entry for two roles", ann)
+    expect(lead["unknown"] and lead["to_confirm"] and lead["name"] == "À préciser (un membre du STI)", "an unknown name stays", lead)
+    expect((library["name"], library["responsibilities"]) == ("Bibliothèque", ["Met à l'essai la solution"]), "its duty", library)
+    expect(labo["name"] == "Labo — Vice-rectorat", "a dash in a name is not a duty", labo)
+    expect(registrar["name"] == "Registrariat" and registrar["to_confirm"] and registrar["responsibilities"] == ["Bénéficie du projet"],
+           "a group without a duty", registrar)
+    affaires = {**sb.sample("affaires"), "parties_prenantes": [{"partie": "Finances (nom À préciser)", "roles": "• Budget\n• Suivi"}]}
+    ok(sb.tool(TOOL, {**base, "action": "write_affaires", "affaires": affaires}))
+    last = get(sb, route)["summary"]["people"][5:]
+    expect([(p["name"], p["unknown"], p["group"], p["responsibilities"]) for p in last] == [("Finances", True, "execution", ["Budget", "Suivi"])],
+           "who carries the project out", last)
+
+
+@check
 def page_review(sb: Sandbox) -> None:
     """Reading, completing and approving a deliverable in the page: bound to the version shown, done by the agent."""
     project = sb.new_project()

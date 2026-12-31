@@ -118,6 +118,14 @@ The dashboard SHALL show, in « Résumé » or « Détails », as grouped rows a
 - **WHEN** its dashboard opens
 - **THEN** a tile reads « Coût total 2 664,2 k$ » and the deliverables list the dossier d'affaires with its version and an « Ouvrir » action
 
+### Requirement: People concerned, with their responsibilities
+The view of phase 1 (« Fiche d'initiative ») SHALL list under its steps, in « Personnes concernées », everyone the project concerns with what they do in it: the fiche's personne promotrice (with the service), mandataire and initiatrice, one entry for a person who has several roles; the groups the fiche says benefit, written « <groupe> — responsabilité : <…> »; and, once a dossier d'affaires exists, its « Parties prenantes à la réalisation du projet » with their roles. A name still « À préciser » SHALL stay in the list, marked « Nom à préciser », and what is only a hypothesis SHALL be marked « À confirmer ». Before the first fiche, the section SHALL say where the list will come from.
+
+#### Scenario: One person with two roles
+- **GIVEN** a fiche whose personne promotrice and personne initiatrice are the same person
+- **WHEN** the user opens phase 1
+- **THEN** that person shows once, with both roles and both responsibilities
+
 ### Requirement: Views of the dashboard
 Under the tab bar, a project's dashboard SHALL offer five views, the chosen one kept while the app is open: « Résumé » (the banner with what to do now, the tiles, the requests to the agent, « Avancement », what waits, the deliverables, the key figures), « À préciser », « Relecture », « Solutions » and « Détails » (« Activité récente », « Résumés audio », the SourceBook card, « Le projet » and « Historique »). « À préciser » SHALL show in its name how many values the latest deliverable still misses.
 

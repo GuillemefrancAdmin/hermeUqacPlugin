@@ -1,7 +1,7 @@
 ---
 name: fiche-initiative
 description: "Rédiger la nouvelle version de la fiche d'initiative d'un projet UQAC (formulaire FO-STI-001), en document Word, à partir des documents de référence de l'usager, d'une idée ou d'une fiche existante, après des rondes grill-me."
-version: 0.9.3
+version: 0.9.4
 author: "GuillemefrancAdmin"
 license: MIT
 platforms: [linux, macos, windows]
@@ -180,7 +180,7 @@ ronde thème par thème, dans cet ordre :
 | 3-Besoin | Difficultés rencontrées | Les problèmes concrets, et les contraintes ou risques à considérer. |
 | 3-Besoin | Situation souhaitée | Le résultat visé, sans imposer de solution. |
 | 3-Besoin | Bénéfices | Les gains attendus ; mesurables quand c'est possible (coûts, temps, sécurité, conformité). |
-| 3-Besoin | Parties prenantes | Les services de l'UQAC qui en bénéficient. |
+| 3-Besoin | Parties prenantes | Les personnes, services ou groupes qui en bénéficient ou y participent, et **ce que chacun fait dans le projet** (décide, fournit les données, met à l'essai, utilise…). |
 | 4-Qualification | Cartographie du processus | Existe-t-elle ? Oui ou Non. |
 | 4-Qualification | Maintien d'un actif informationnel | Oui, Non ou Partiellement. |
 | 4-Qualification | Obligation légale ou réglementaire | Oui ou Non ; si Oui, quelle loi ou quel règlement. |
@@ -312,7 +312,9 @@ l'outil `uqac_project`, qui remplit le gabarit.
 3. Texte : en français, phrases courtes, uniquement ce que l'usager a dit ou ce que tu as trouvé dans
    une source réelle. Un fait de ta mémoire est marqué [non vérifié]. Ce qui reste inconnu : « À préciser ».
    Un texte de plusieurs paragraphes : sépare-les par un saut de ligne. **benefices** et **parties_prenantes** sont
-   des listes, un élément par bénéfice ou par service.
+   des listes, un élément par bénéfice ou par partie prenante. Une partie prenante s'écrit
+   « <personne, service ou groupe> — responsabilité : <ce qu'il fait dans le projet> », exactement ainsi : la page
+   UQAC Projets en fait la liste « Personnes concernées ». Responsabilité inconnue : « — responsabilité : À préciser ».
 4. **historique** : pour une fiche existante, garde ses lignes et ajoute la tienne à la fin ; pour une idée, une
    seule ligne : `{"version": "V<n>", "acteur": "agent uqac", "action": "Rédaction de la version V<n> par l'agent
    uqac", "date": <JJ/MM/AAAA>}`. Chaque ligne a sa colonne **version** : celle de la fiche produite par cette

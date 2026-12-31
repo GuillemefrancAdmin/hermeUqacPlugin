@@ -1240,7 +1240,7 @@ def _comparison(path: Path) -> dict[str, Any]:
 
 
 def _doc_tables(path: Path) -> dict[str, Any]:
-    """A Word deliverable's tables, as rows of cells under their heading, and its count of comments.
+    """A Word deliverable's tables, as rows of cells under their heading, its other lines by heading, and its count of comments.
     Read again only when the file changes; {} when Word holds it or it cannot be read."""
     try:
         key = (str(path), path.stat().st_mtime)
@@ -1254,6 +1254,7 @@ def _doc_tables(path: Path) -> dict[str, Any]:
         _warn(f"Document illisible : {path.name} (ouvert dans Word ?) ; ses chiffres manquent dans la page", exc)
         return {}
     rows: list[tuple[str, list[str]]] = []
+    texts: dict[str, list[str]] = {}
     heading, comments = "", 0
     for line in text.splitlines():
         if line.startswith("#"):
@@ -1263,9 +1264,11 @@ def _doc_tables(path: Path) -> dict[str, Any]:
                 comments = int(m.group(1))
         elif line.startswith("|") and line.endswith("|"):
             rows.append((heading, [c.strip() for c in line.strip("|").split(" | ")]))
+        elif line.strip():
+            texts.setdefault(heading, []).append(line.strip())
     if len(_DOC_CACHE) > 50:
         _DOC_CACHE.clear()
-    _DOC_CACHE[key] = result = {"rows": rows, "comments": comments}
+    _DOC_CACHE[key] = result = {"rows": rows, "texts": texts, "comments": comments}
     return result
 
 
@@ -1413,6 +1416,11 @@ def _summary(root: Path, fiche: Path | None, dossier: Path | None, affaires: Pat
             deliverables.append(_deliverable(path, item.phase, item.label, item.kind, doc.get("comments", 0),
                                              re.split(r"\s+—\s+", _row_value(rows, "Statut"))[0]))
             history += _history(rows, item.label, (0, 3, 1, 2), item.phase)
+    people = []
+    if fiche:
+        doc = _doc_tables(fiche)
+        people = _doc_review().people(doc.get("rows", []), doc.get("texts", {}),
+                                      _doc_tables(affaires).get("rows", []) if affaires else [])
     activity = []
     for number, folder in enumerate(ua.PHASE_FOLDERS, 1):
         base = root / folder
@@ -1423,7 +1431,7 @@ def _summary(root: Path, fiche: Path | None, dossier: Path | None, affaires: Pat
             activity.append({"phase": number, "rounds": len(rounds), "files": len(given), "notes": len(notes),
                              "themes": sorted(re.sub(r"^.*Questions-Reponses_", "", f.stem) for f in rounds)})
     return {"created": created, "notebook": notebook, "solution_notebooks": _solution_notebooks(agents_md), "identity": {k: v for k, v in identity.items() if v},
-            "deliverables": deliverables, "figures": figures, "history": history, "activity": activity}
+            "people": people, "deliverables": deliverables, "figures": figures, "history": history, "activity": activity}
 
 
 TIMELINE_MAX = 200

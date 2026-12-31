@@ -306,6 +306,10 @@ button.uqac-tile:hover{box-shadow:var(--uqac-shadow-up);transform:translateY(-1p
 .uqac-table{width:100%;text-align:left;font-size:12px;border-collapse:collapse}
 .uqac-table th{font-size:11px;font-weight:500;color:var(--ui-text-tertiary);padding:4px 8px}
 .uqac-table td{padding:6px 8px;border-top:1px solid var(--uqac-line);vertical-align:top}
+.uqac-people td{width:50%;padding:10px 8px;line-height:1.5;overflow-wrap:anywhere}
+.uqac-people .uqac-people-group{padding-top:14px;font-weight:600;color:var(--ui-text-secondary)}
+.uqac-person{display:flex;gap:10px;align-items:flex-start;min-width:0}
+.uqac-person-none{display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;width:28px;height:28px;border-radius:9px;border:1px dashed var(--uqac-line);color:var(--ui-text-tertiary)}
 .uqac-ico{flex-shrink:0;display:inline-block}
 .uqac-inl{display:inline-flex;align-items:center;gap:6px;min-width:0}
 .uqac-stack{display:flex;flex-direction:column;gap:10px;min-width:0}
@@ -1976,6 +1980,42 @@ function IdentitySection({ data }) {
     !id.titre && h('div', { className: 'uqac-muted uqac-small' }, 'Ces renseignements viendront de la fiche d\u2019initiative, une fois rédigée.'))
 }
 
+const PEOPLE_GROUPS = [
+  ['roles', 'Rôles de l\u2019initiative'],
+  ['beneficiaries', 'Services et groupes qui en bénéficient'],
+  ['execution', 'Réalisation du projet (dossier d\u2019affaires)']
+]
+
+/** « Personnes concernées », in the view of phase 1: everyone the fiche names, and who carries the project out once
+ * the dossier d'affaires says it, each with what they do in the project. */
+function PeopleSection({ data, scope }) {
+  if (scope?.number !== 1) return null
+  const people = data.summary?.people || []
+  const row = (p, i) => h('tr', { key: i },
+    h('td', null, h('div', { className: 'uqac-person' },
+      p.unknown ? h('span', { className: 'uqac-person-none' }, h(Icon, { name: 'user', size: 14 })) : h(Avatar, { name: p.name, size: 28 }),
+      h('div', { className: 'uqac-grow' },
+        h('div', { className: 'uqac-strong' }, p.name || 'À préciser'),
+        p.roles.length > 0 && h('div', null, p.roles.join(' · ')),
+        p.service && h('div', { className: 'uqac-muted' }, p.service),
+        p.email && h('div', { className: 'uqac-muted' }, p.email)))),
+    h('td', null,
+      p.responsibilities.length ? p.responsibilities.map((r, n) => h('div', { key: n }, r)) : h('span', { className: 'uqac-muted' }, 'À préciser'),
+      (p.unknown || p.to_confirm) && h('div', { className: 'flex flex-wrap gap-1', style: { marginTop: 4 } },
+        p.unknown && h(Chip, { tone: 'is-waiting' }, 'Nom à préciser'),
+        p.to_confirm && h(Chip, { title: 'Hypothèse de l\u2019agent, pas encore confirmée par vous' }, 'À confirmer'))))
+  return h(Section, { title: 'Personnes concernées', icon: 'user', aside: people.length ? String(people.length) : null },
+    people.length
+      ? h('table', { className: 'uqac-table uqac-people' },
+        h('thead', null, h('tr', null, h('th', { scope: 'col' }, 'Personne ou groupe'), h('th', { scope: 'col' }, 'Responsabilité dans le projet'))),
+        PEOPLE_GROUPS.map(([id, label]) => {
+          const list = people.filter((p) => p.group === id)
+          return list.length > 0 && h('tbody', { key: id },
+            h('tr', null, h('th', { colSpan: 2, scope: 'rowgroup', className: 'uqac-people-group' }, label)), list.map(row))
+        }))
+      : h(Empty, { icon: 'user' }, 'Les personnes et leurs responsabilités viendront de la fiche d\u2019initiative, une fois rédigée.'))
+}
+
 /** Opens in Word a copy of the latest version where what changed since the one before is in tracked changes. */
 function CompareButton({ project, kind, version, ...rest }) {
   return h(Button, {
@@ -2433,7 +2473,7 @@ const DASHBOARD = {
     folded: [HistorySection]
   },
   phase: {
-    top: [StepsPanel],
+    top: [StepsPanel, PeopleSection],
     main: [PhaseProgressSection, WaitingSection, DeliverablesSection, TimelineSection],
     side: [ResumeSection, PhaseSourceBookSection, FiguresSection],
     folded: [HistorySection, RestartSection]

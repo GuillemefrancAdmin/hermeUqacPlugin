@@ -224,6 +224,64 @@ def hypotheses(doc: list[dict[str, Any]]) -> int:
     return sum(len(HYPOTHESIS.findall(t)) for t in texts)
 
 
+# The fiche's three roles: its row, the role on the page, and what the form says the person does.
+FICHE_ROLES = (
+    ("Personne promotrice", "Personne promotrice", "Porte l'initiative au nom de son service"),
+    ("Personne mandataire", "Personne mandataire", "Mène le travail"),
+    ("Personne initiatrice", "Personne initiatrice", "A soumis l'idée"),
+)
+_TO_CONFIRM = re.compile(r"\s*\(hypothèses? à confirmer\)|\s*[;,]\s*hypothèses? à confirmer(?=\s*[);]|$)", re.I)
+
+_DUTY = re.compile(r"\s+—\s+responsabilités?\s*:\s*", re.I)  # a dash alone may be part of the name
+_NO_NAME = re.compile(r"\s*\(noms? à préciser\)", re.I)
+
+
+def _person(name: str, group: str, roles: list[str], duties: list[str], email: str = "", service: str = "") -> dict[str, Any]:
+    texts = [name, service, *duties]
+    known = [_TO_CONFIRM.sub("", t).strip() for t in texts]
+    shown = _NO_NAME.sub("", known[0])
+    return {"name": shown, "unknown": not shown or shown != known[0] or shown.lower().startswith("à préciser"),
+            "to_confirm": known != [t.strip() for t in texts], "group": group, "roles": roles,
+            "responsibilities": [d for d in known[2:] if d], "service": known[1],
+            "email": email if "@" in email else ""}
+
+
+def people(fiche_rows: list, fiche_texts: dict[str, list[str]], affaires_rows: list) -> list[dict[str, Any]]:
+    """Who the project concerns and what each one does in it: the fiche's three roles (one entry for a person who
+    has several), the groups it says benefit (« <groupe> — responsabilité : <…> »), then the dossier d'affaires' table
+    of who carries the project out."""
+    out: list[dict[str, Any]] = []
+    cells = [c for heading, c in fiche_rows if heading.startswith("Personne promotrice")]
+    service = next((c[1] for c in cells if c[0].startswith("Service de la personne promotrice") and len(c) > 1), "")
+    for label, role, duty in FICHE_ROLES:
+        row = next((c for c in cells if c[0].startswith(label) and len(c) > 1), None)
+        if row is None:
+            continue
+        new = _person(row[1], "roles", [role], [duty], row[2] if len(row) > 2 else "", service if role == FICHE_ROLES[0][1] else "")
+        same = next((p for p in out if not new["unknown"] and p["name"].lower() == new["name"].lower()), None)
+        if same:
+            same["roles"] += new["roles"]
+            same["responsibilities"] += new["responsibilities"]
+            same["email"] = same["email"] or new["email"]
+        else:
+            out.append(new)
+    for heading, lines in fiche_texts.items():
+        if heading.startswith("Partie(s) prenante(s)"):
+            for line in lines:
+                name, duty = (_DUTY.split(line.lstrip("•- "), maxsplit=1) + [""])[:2]
+                if name.strip():
+                    out.append(_person(name, "beneficiaries", [], [duty or "Bénéficie du projet"]))
+    inside = ""
+    for heading, row in affaires_rows:
+        if row and row[0].startswith("Parties prenantes à la réalisation"):
+            inside = heading
+        elif inside and heading != inside:
+            break
+        elif inside and len(row) > 1 and row[0] and row[0] != "À préciser":
+            out.append(_person(row[0], "execution", [], [d.strip(" •") for d in re.split(r"\s*/\s*(?=•)", row[1])]))
+    return out
+
+
 def fingerprint(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
