@@ -243,6 +243,10 @@ def phase_summaries(sb: Sandbox) -> None:
     expect((first["number"], first["title"], first["text"]) == (0, "Résumé de la phase", "Voici la phase."), "listed first", first)
     expect(get(sb, view + "/audio", phase=1, number=0, card="phase")["size"] > 0, "it plays")
     expect(sb.api("GET", view + "/audio", query={"phase": 1, "number": 0, "card": "revue"})["status"] == 404, "0 is the phase only")
+    # « Résumés » of « Avancement »: every written summary opens, and what a recording says when there is no other text
+    step = page["phases"][0]["cards"][0]
+    for path in (page["phases"][0]["summary_file"]["path"], step["summary_file"]["path"], first["file"].replace(".mp3", ".txt")):
+        expect(get(sb, view + "/document", path=path)["text"].strip(), "a summary opens in the page", path)
     expect(page["summary"]["deliverables"][0]["statut"] == "Approuvée par vous", "the approval shows", page["summary"]["deliverables"])
 
 

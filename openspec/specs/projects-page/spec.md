@@ -212,6 +212,32 @@ The dashboard SHALL have in « Détails » a « Résumés audio » card listing 
 - **WHEN** no step has a recording
 - **THEN** the card says that each finished step will have one
 
+### Requirement: Every summary at hand in « Avancement »
+In the project's « Avancement », each phase that has a summary SHALL show « Résumés » under its stop. It SHALL open, under the line, the phase's own summary first, then each of its steps begun, each with « Lire » (the written summary, rendered in Hermes) and « Écouter » (its recording, played in the page). The furthest phase that has summaries SHALL be open at first; the user's choice, or that they closed it, SHALL be kept while the app is open. A step that has a recording but no written summary SHALL open what the recording says; a step with neither, and a finished phase not yet summed up, SHALL say « Pas encore de résumé ».
+
+#### Scenario: Reading and hearing a step of phase 1
+- **WHEN** the user clicks « Résumés » under phase 1, then « Lire » and « Écouter » on step 3
+- **THEN** the step's written summary opens in Hermes and its recording plays in the page
+
+#### Scenario: A step closed before written summaries existed
+- **WHEN** a finished step has a recording and its transcript only
+- **THEN** « Lire » opens the transcript
+
+#### Scenario: Phase not started
+- **WHEN** a phase has no summary yet
+- **THEN** its stop has no « Résumés »
+
+### Requirement: The steps of a phase on one line
+Each phase view SHALL have, across its full width above its two columns, an « Étapes » card that shows the phase's steps as « Avancement » shows the phases: stops on one line in process order, the steps done in the phase's colour with a check mark, the current one ringed, the one waiting for the user marked « ! », the later ones faded, one under the other when the page is narrow. Under each stop SHALL be its state and, once it has them, « Lire » and « Écouter » for its summaries; under the line, those of the whole phase. A click on a stop SHALL open the step's card. A phase not started SHALL show its planned steps, without a click.
+
+#### Scenario: Opening phase 1, finished
+- **WHEN** the user opens phase 1 with its eight steps done
+- **THEN** « Étapes » shows eight stops with a check mark, each with « Lire » and « Écouter », and « 8 / 8 étapes terminées »
+
+#### Scenario: Phase not started
+- **WHEN** the user opens phase 5 before it starts
+- **THEN** « Étapes » shows its five planned steps, faded, « À venir »
+
 ### Requirement: The summary of a phase
 A phase that has a summary (`audio/00-phase.mp3`) SHALL play it from its banner (« Écouter la phase »), and « Résumés audio » SHALL list it first in its phase. The deliverable of a finished phase SHALL show « Approuvé par vous » in place of the document's own « Brouillon », which only the STI's system changes. Phase 6 SHALL show as finished once its steps are all done. The banner SHALL NOT show the agent's resume note: a paused step shows the question that waits.
 
@@ -284,7 +310,7 @@ The project's dashboard and each phase's view SHALL be built from the same secti
 - « Avancement »: for the project, the installation and the six phases as stops on one line, the phases done in their colour with a check mark, the current one ringed, the later ones faded, one under the other when the page is narrow (a click on a stop opens it); « Avancement de la phase » (its steps) for a phase;
 - the SourceBook card: « SourceBook du projet » or « SourceBook de la phase »;
 - « En attente de vous », « Activité récente », the deliverables (« Livrable de la phase »), the key figures (shown in the phase whose dossier they come from) and « Historique », each filtered to the phase.
-The dashboard SHALL lay its sections out as: the banner; the tiles; « Avancement » across the full width (the project only); the main work in a left column two thirds wide (« Avancement de la phase », « En attente de vous », the deliverables, « Activité récente », « Résumés audio ») and the context in a right column one third wide (the resume note, the SourceBook card, the key figures, « Le projet »), one column when the page is narrow (the project's dashboard splits them between « Résumé » and « Détails »); then « Historique » and « Recommencer cette phase à zéro », folded until the user opens them. « Le projet » SHALL start folded too. A folded card SHALL remember whether the user opened it. The phase view SHALL leave out « Résumés audio » (each step plays its own) and « Le projet ». A phase still in construction SHALL show its banner first.
+The dashboard SHALL lay its sections out as: the banner; the tiles; « Avancement » across the full width (« Étapes » for a phase); the main work in a left column two thirds wide (« Avancement de la phase », « En attente de vous », the deliverables, « Activité récente », « Résumés audio ») and the context in a right column one third wide (the resume note, the SourceBook card, the key figures, « Le projet »), one column when the page is narrow (the project's dashboard splits them between « Résumé » and « Détails »); then « Historique » and « Recommencer cette phase à zéro », folded until the user opens them. « Le projet » SHALL start folded too. A folded card SHALL remember whether the user opened it. The phase view SHALL leave out « Résumés audio » (each step plays its own) and « Le projet ». A phase still in construction SHALL show its banner first.
 
 #### Scenario: Phase 2 of a project in phase 3
 - **WHEN** the user opens phase 2

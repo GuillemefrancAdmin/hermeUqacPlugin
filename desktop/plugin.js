@@ -365,6 +365,31 @@ button.uqac-tile:hover{box-shadow:var(--uqac-shadow-up);transform:translateY(-1p
 .uqac-stop-text{display:flex;flex-direction:column;align-items:center;gap:4px;min-width:0;max-width:100%;color:var(--ui-text-secondary)}
 @container (max-width:860px){.uqac-path{grid-template-columns:minmax(0,1fr);gap:14px}.uqac-stop{flex-direction:row;text-align:left;gap:14px;align-items:center;padding:0}
  .uqac-stop:not(:last-child)::after{left:32px;top:50%;width:4px;height:calc(100% + 14px)}.uqac-stop-open{flex-direction:row;gap:14px;text-align:left;flex:1;min-width:0}.uqac-stop-text{align-items:flex-end;text-align:right;flex:0 1 auto}}
+.uqac-path.is-steps{grid-template-columns:repeat(var(--stops),minmax(0,1fr))}
+.uqac-path.is-steps .uqac-stop-mark{width:56px;height:56px}
+.uqac-path.is-steps .uqac-stop:not(:last-child)::after{top:26px}
+.uqac-path.is-steps .uqac-stop-check{right:2px;bottom:2px;width:17px;height:17px}
+.uqac-path.is-steps .uqac-stop-name{font-size:12px}
+.uqac-path.is-steps .uqac-sum-actions{justify-content:center;max-width:100%;gap:2px 4px}
+.uqac-path.is-steps .uqac-audio{justify-content:center}
+.uqac-stop-open:disabled{cursor:default}
+.uqac-stop-num{position:relative;width:38px;height:38px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:15px;font-weight:700;color:#fff;background:linear-gradient(145deg,color-mix(in srgb,var(--hue) 78%,#fff),var(--hue))}
+.uqac-stop.is-upcoming .uqac-stop-num{color:var(--ui-text-tertiary);background:var(--uqac-ink-wash);box-shadow:inset 0 0 0 1.5px var(--uqac-line-strong)}
+.uqac-stop-sums.is-open{border-color:var(--hue);color:var(--hue-ink);background:color-mix(in srgb,var(--hue) 10%,transparent)}
+/* Under the line: the summaries of one phase, to read or to hear, step by step */
+.uqac-sums{margin-top:12px;padding:12px 14px 6px;border:1px solid color-mix(in srgb,var(--hue) 34%,var(--uqac-line));border-radius:10px;background:color-mix(in srgb,var(--hue) 5%,transparent)}
+.uqac-sums-head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px}
+.uqac-sums-title{margin:0;font-size:13px;font-weight:650;color:var(--hue-ink)}
+.uqac-sums-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));column-gap:28px;list-style:none;margin:0;padding:0}
+.uqac-sum{display:flex;align-items:center;gap:10px;min-width:0;min-height:42px;padding:5px 0;border-top:1px solid var(--uqac-line)}
+.uqac-sum.is-phase{grid-column:1/-1}
+.uqac-sum>.uqac-stepicon{flex-shrink:0}
+.uqac-stepicon.tone-phase{background:var(--hue);border-color:var(--hue);color:#fff}
+.uqac-sum-title{flex:1;min-width:0;font-size:12.5px;line-height:1.35}
+.uqac-sum.is-phase .uqac-sum-title{font-weight:650}
+.uqac-sum-actions{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-end;gap:4px 8px;flex-shrink:0;max-width:75%}
+@container (max-width:860px){.uqac-path.is-steps{grid-template-columns:minmax(0,1fr)}.uqac-path.is-steps .uqac-stop:not(:last-child)::after{left:26px;top:50%}.uqac-path.is-steps .uqac-sum-actions,.uqac-path.is-steps .uqac-audio{justify-content:flex-end}}
+@container (max-width:860px){.uqac-sums-list{grid-template-columns:minmax(0,1fr)}}
 /* The home: a ring per project, what to do today */
 .uqac-ring{position:relative;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
 .uqac-ring>svg:first-child{position:absolute;inset:0;transform:rotate(-90deg)}
@@ -1169,7 +1194,7 @@ const docViewer = { doc: null, listeners: new Set() }
 
 function openDocument(project, file) {
   if (file.folder || !isMarkdown(file.name)) return openInWindows(project, 'file', { path: file.path })
-  docViewer.doc = { project, path: file.path, name: file.name }
+  docViewer.doc = { project, path: file.path, name: file.title || file.name }
   docViewer.listeners.forEach((l) => l())
 }
 
@@ -1740,6 +1765,84 @@ function Tiles({ data, scope, onSection }) {
     cost && tile('Coût total', cost, (data.summary?.deliverables || []).some((d) => d.kind === 'affaires') ? 'Dossier d\u2019affaires' : 'Dossier d\u2019opportunité'))
 }
 
+/** A step's short name: its title before « : »; « Questions » alone says nothing, so it keeps its first subject. */
+function stepName(title) {
+  const [name, rest = ''] = String(title || '').split(' : ')
+  const subject = rest.split(/[,(]/)[0].trim()
+  return name === 'Questions' && subject ? `${name} : ${subject}` : name
+}
+
+/** Everything there is to read or hear about a phase's steps: the phase's own summary first, then each step begun. A
+ * step without a written summary (closed before they existed) is read from what its recording says. */
+function phaseSummaries(data, phase) {
+  const recordings = (data.summary?.audio || []).filter((a) => a.phase === phase.number)
+  const row = (number, key, title, src) => {
+    const spoken = recordings.find((a) => a.number === number && a.key === key)
+    const text = src.summary_file || (spoken?.text && { path: spoken.file.replace(/\.[^./]+$/, '.txt') })
+    return { number, key, title, status: src.status, audio: !!src.audio, file: text ? { path: text.path, name: text.path.split('/').pop() } : null }
+  }
+  const steps = (phase.cards || []).filter((c) => c.status !== 'todo').map((c) => row(c.number, c.key, stepName(c.title), c))
+  const whole = row(0, 'phase', 'Résumé de la phase', { ...phase, status: phase.status })
+  return whole.audio || whole.file || (steps.length && phase.status === 'done') ? [whole, ...steps] : steps
+}
+
+/** The summaries of the phase chosen under « Avancement »: « Lire » and « Écouter » on each row. */
+function SummariesPanel({ data, phase, rows, onClose }) {
+  return h('section', { id: 'uqac-summaries', className: 'uqac-sums uqac-tint', style: { '--hue': phaseHue(phase.number) }, 'aria-label': `Résumés de la phase ${phase.number}` },
+    h('div', { className: 'uqac-sums-head' },
+      h('h4', { className: 'uqac-sums-title' }, `Résumés · Phase ${phase.number} · ${phase.name}`),
+      h('button', { type: 'button', className: 'uqac-file uqac-focus', 'aria-label': 'Fermer les résumés', onClick: onClose }, h(Icon, { name: 'x', size: 12 }), h('span', {}, 'Fermer'))),
+    h('ol', { className: 'uqac-sums-list' }, rows.map((r) => h('li', { key: `${r.number}:${r.key}`, className: `uqac-sum ${r.number ? '' : 'is-phase'}` },
+      h('span', { className: `uqac-stepicon tone-${r.number ? STEP_TONE[r.status] || 'upcoming' : 'phase'}`, 'aria-hidden': true }, r.number || h(Icon, { name: 'notes', size: 13 })),
+      h('span', { className: 'uqac-sum-title', title: r.title }, r.title),
+      h(SummaryActions, { data, phase, row: r })))))
+}
+
+/** « Lire » and « Écouter » of one summary. */
+function SummaryActions({ data, phase, row }) {
+  return h('div', { className: 'uqac-sum-actions' },
+    row.file && h('button', {
+      type: 'button', className: 'uqac-file uqac-focus', 'aria-label': `Lire : ${row.title}`, title: `Lire le résumé écrit · ${row.file.path}`,
+      onClick: () => openDocument(data.project, { ...row.file, title: row.number ? `Étape ${row.number} · ${row.title}` : `Phase ${phase.number} · ${row.title}` })
+    }, h(Icon, { name: 'file-text', size: 12 }), h('span', {}, 'Lire')),
+    row.audio && h(AudioButton, { project: data.project, phase, card: row }),
+    !row.file && !row.audio && h('span', { className: 'uqac-muted uqac-small' }, 'Pas encore de résumé'))
+}
+
+/** « Étapes » of a phase's view: its steps as stops on one line, as « Avancement » shows the phases. A click on a
+ * stop opens the step's card; under it, its state and its summaries; under the line, the summary of the whole phase. */
+function StepsPanel({ data, phase }) {
+  const [openId, setOpenId] = useState(null)
+  const c = phaseCounts(phase)
+  const cards = phase.cards || []
+  const steps = phase.board_exists ? cards : (phase.planned_cards || []).map((title, i) => ({ id: `p${i}`, number: i + 1, title, status: 'todo', planned: true }))
+  if (!steps.length) return null
+  const rows = phaseSummaries(data, phase)
+  const whole = rows.find((r) => r.number === 0)
+  return h(Section, { title: 'Étapes', icon: 'activity', aside: phase.board_exists ? `${c.done} / ${c.total} étapes terminées` : plural(c.total, 'étape prévue', 'étapes prévues') },
+    h('ol', { className: 'uqac-path is-steps', style: { '--stops': steps.length } }, steps.map((s) => {
+      const tone = STEP_TONE[s.status] || 'upcoming'
+      const active = tone === 'current' || tone === 'waiting'
+      const row = rows.find((r) => r.number === s.number)
+      const hue = tone === 'waiting' ? 'var(--uqac-attention)' : phaseHue(phase.number)
+      return h('li', { key: s.id, className: `uqac-stop uqac-tint is-${tone === 'done' ? 'done' : active ? 'current' : 'upcoming'}`, style: { '--hue': hue, '--next': phaseHue(phase.number) }, 'aria-current': active ? 'step' : undefined },
+        h('button', { type: 'button', className: 'uqac-stop-open uqac-focus', disabled: !!s.planned, title: s.planned ? s.title : `Ouvrir l\u2019étape : ${s.title}`, onClick: () => setOpenId(s.id) },
+          h('span', { className: 'uqac-stop-mark' },
+            h('span', { className: 'uqac-stop-num', 'aria-hidden': true }, tone === 'waiting' ? '!' : s.number),
+            tone === 'done' && h('span', { className: 'uqac-stop-check' }, h(Icon, { name: 'check', size: 10, strokeWidth: 3.5 }))),
+          h('span', { className: 'uqac-stop-name' }, `${s.number} · ${stepName(s.title)}`)),
+        h('div', { className: 'uqac-stop-text' },
+          h('span', { style: tone === 'waiting' ? { color: 'var(--uqac-attention)', fontWeight: 600 } : undefined }, STEP_LABEL[s.status] || 'À venir'),
+          row && (row.file || row.audio) && h(SummaryActions, { data, phase, row })))
+    })),
+    whole && h('div', { className: 'uqac-sums uqac-tint', style: { '--hue': phaseHue(phase.number), paddingBottom: 12 } },
+      h('div', { className: 'uqac-sum is-phase', style: { border: 0, minHeight: 0, padding: 0 } },
+        h('span', { className: 'uqac-stepicon tone-phase', 'aria-hidden': true }, h(Icon, { name: 'notes', size: 13 })),
+        h('span', { className: 'uqac-sum-title' }, whole.title),
+        h(SummaryActions, { data, phase, row: whole }))),
+    openId && data.project && h(CardDialog, { project: data.project, phase, taskId: openId, numbers: new Map(cards.map((x) => [x.id, x.number])), onClose: () => setOpenId(null), onOpen: setOpenId }))
+}
+
 // « Avancement » : the LGGRI overview diagram (docs/diagrams/1. Vue d'ensemble LGGRI.drawio) — 0 · Installation then
 // the six phases — as stops on one line: the phases done in their colour, the current one ringed, the later ones faded.
 function PhasesPanel({ data, onOpenPhase }) {
@@ -1749,6 +1852,12 @@ function PhasesPanel({ data, onOpenPhase }) {
   const deliverables = data.summary?.deliverables || []
   const solutions = data.summary?.solution_notebooks || []
   const notebook = data.summary?.notebook
+  // The phase whose summaries are open: the user's choice (0: closed), else the furthest phase that has some
+  const key = `uqac-summaries-${data.project?.id}`
+  const [chosen, setChosen] = useState(() => readStore('sessionStorage', key, null))
+  const choose = (n) => { setChosen(n); writeStore('sessionStorage', key, n) }
+  const summaries = data.phases.map((p) => ({ phase: p, rows: phaseSummaries(data, p) })).filter((s) => s.rows.some((r) => r.file || r.audio))
+  const opened = chosen === 0 ? null : summaries.find((s) => s.phase.number === chosen) || summaries[summaries.length - 1]
   const stop = (number, name, status, text) => h('li', { key: number, className: `uqac-stop uqac-tint is-${status}`, style: { '--hue': phaseHue(number), '--next': phaseHue(number + 1) }, 'aria-current': status === 'current' ? 'step' : undefined },
     h('button', { type: 'button', className: 'uqac-stop-open uqac-focus', title: number ? `Ouvrir la phase ${number}` : 'Ouvrir l\u2019installation', onClick: () => onOpenPhase?.(number ? String(number) : 'install') },
       h('span', { className: 'uqac-stop-mark' },
@@ -1759,6 +1868,7 @@ function PhasesPanel({ data, onOpenPhase }) {
   const items = data.phases.map((p, i) => {
     const c = all[i]
     const doc = deliverables.find((d) => d.phase === p.number)
+    const mine = opened?.phase.number === p.number
     return stop(p.number, p.name, p.status, [
       h('span', { key: 's' }, `${STATUS_LABEL[p.status]} · ${p.board_exists ? `${c.done} / ${c.total} étapes` : plural(c.total, 'étape prévue', 'étapes prévues')}`),
       p.status === 'current' && p.board_exists && h(Bar, { key: 'b', done: c.done, total: c.total }),
@@ -1766,11 +1876,16 @@ function PhasesPanel({ data, onOpenPhase }) {
       underConstruction(p.number) && h('span', { key: 'wip', className: 'uqac-inl uqac-muted' }, h(Icon, { name: 'lock', size: 11 }), 'En construction'),
       doc && h('button', { key: 'd', type: 'button', className: 'uqac-link uqac-small uqac-focus', style: { textDecoration: 'underline' }, title: `Ouvrir ${doc.label} ${doc.version} dans Word`, onClick: () => openInWindows(data.project, doc.kind) }, `Ouvrir la ${doc.version} dans Word`),
       p.number === 2 && (notebook || solutions.length > 0) && h('span', { key: 'n', className: 'uqac-muted' },
-        [notebook && plural(notebook.sources ?? 0, 'source'), solutions.length > 0 && plural(solutions.length, 'solution')].filter(Boolean).join(' · '))
+        [notebook && plural(notebook.sources ?? 0, 'source'), solutions.length > 0 && plural(solutions.length, 'solution')].filter(Boolean).join(' · ')),
+      summaries.some((s) => s.phase === p) && h('button', {
+        key: 'r', type: 'button', className: `uqac-file uqac-focus uqac-stop-sums ${mine ? 'is-open' : ''}`, 'aria-expanded': mine, 'aria-controls': mine ? 'uqac-summaries' : undefined,
+        title: `Lire ou écouter les résumés de la phase ${p.number}, étape par étape`, onClick: () => choose(mine ? 0 : p.number)
+      }, h(Icon, { name: 'headphones', size: 12 }), h('span', {}, 'Résumés'))
     ])
   })
   return h(Section, { title: 'Avancement', icon: 'activity', aside: `${done} / ${total} étapes terminées` },
-    h('ol', { className: 'uqac-path' }, stop(0, 'Installation', 'done', [h('span', { key: 'i' }, 'Terminée')]), items))
+    h('ol', { className: 'uqac-path' }, stop(0, 'Installation', 'done', [h('span', { key: 'i' }, 'Terminée')]), items),
+    opened && h(SummariesPanel, { key: opened.phase.number, data, phase: opened.phase, rows: opened.rows, onClose: () => choose(0) }))
 }
 
 const TIMELINE_ICON = { step: 'check', version: 'file-text', round: 'message', file: 'download' }
@@ -2256,7 +2371,7 @@ function Gravity({ value }) {
 // The project's dashboard and each phase's are one layout, for the whole project or scoped to one phase (« scope »):
 // the tiles, the full-width cards (the six phases), then the main work on the left (2/3) and the context on the right
 // (1/3), then the folded cards. A phase
-// has its own « Avancement de la phase » (its steps, or its kanban board) and « SourceBook de la phase », and the
+// has its own « Étapes » (its steps as stops on one line), « Avancement de la phase » (its steps, or its kanban board) and « SourceBook de la phase », and the
 // resume note of the current phase; it leaves out « Résumés audio » (each step plays its own) and « Le projet ».
 // To show more, add a component to one of the lists: each receives { data, scope, phase, project, onOpenPhase }.
 const DASHBOARD = {
@@ -2273,7 +2388,7 @@ const DASHBOARD = {
     folded: [HistorySection]
   },
   phase: {
-    top: [],
+    top: [StepsPanel],
     main: [PhaseProgressSection, WaitingSection, DeliverablesSection, TimelineSection],
     side: [ResumeSection, PhaseSourceBookSection, FiguresSection],
     folded: [HistorySection, RestartSection]
