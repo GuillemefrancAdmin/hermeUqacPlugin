@@ -772,6 +772,17 @@ def version_comparison(sb: Sandbox) -> None:
 
 
 @check
+def phase_colours(sb: Sandbox) -> None:
+    """The Word documents of phases 1 to 3, and their templates, have the colour of their phase on the page."""
+    page = (REPO / "desktop" / "plugin.js").read_text(encoding="utf-8")
+    for number, module, template in ((1, "fiche_docx", "fiche-initiative"), (2, "dossier_docx", "dossier-opportunite"), (3, "affaires_docx", "dossier-affaires")):
+        hue = re.search(rf"(?m)^  {number}: \{{ hue: '#(\w+)'", page)[1].upper()
+        expect(sb.module(module).ACCENT == hue, f"the accent of {module}", hue)
+        with zipfile.ZipFile(REPO / "agents" / "uqac" / "templates" / f"{template}.docx") as docx:
+            expect(hue in docx.read("word/styles.xml").decode("utf-8"), f"the template of phase {number} is built again", hue)
+
+
+@check
 def word_layout(sb: Sandbox) -> None:
     """Word documents without figures: no false « 100 % », headers kept with their rows, French no-break spaces."""
     project = sb.new_project()

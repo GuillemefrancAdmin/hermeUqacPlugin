@@ -53,7 +53,7 @@ _num, _total, _k, _jp, _pct, _dicts, _grid = dd._num, dd._total, dd._k, dd._jp, 
 _obj, _amounts, _years = dd._obj, dd._amounts, dd._years
 
 
-ACCENT = "9333EA"  # the colour of phase 3 (see fiche_docx.ACCENT)
+ACCENT = "B84FD3"  # the colour of phase 3 (see fiche_docx.ACCENT)
 
 
 # --- Building the template ------------------------------------------------------------------------

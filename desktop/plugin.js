@@ -10,11 +10,11 @@
  *  - « Versions et mises à jour » (button with a status dot at the top of the home, InstallationPage): what is about this Hermes and not
  *    about a project: versions, agents, plugins, updates. The home shows an alert when it needs the user. Data: GET /setup.
  *  - Project: « ← Projets », name, status badge, a line of facts (promoteur, created, last activity,
- *    latest deliverable), « Reprendre » when the banner does not show it, a « ⋯ » menu (Ouvrir le dossier, Ouvrir the latest deliverable, Recommencer
- *    la phase, Supprimer), one tab bar (Tableau de bord, phases 1 to 6), the phase's banner (PhaseBanner: what
- *    to do now, « Reprendre »), then the dashboard: tiles, « Avancement » (full width), the main work on the left (2/3),
+ *    latest deliverable), a « ⋯ » menu (Ouvrir le dossier, Ouvrir the latest deliverable, Recommencer
+ *    la phase, Supprimer), « Tableau de bord » and the six phases, what the phase is for and what to do
+ *    now, « Reprendre » (ProjectHero), then the dashboard: tiles, « Avancement » (full width), the main work on the left (2/3),
  *    the context on the right (1/3), and folded cards below (DASHBOARD). Data: GET /workspace/{id}/phases.
- *  - Phase (from the tab bar): the same dashboard scoped to the phase, with « Avancement de la phase » (its steps as a
+ *  - Phase (from the header): the same dashboard scoped to the phase, with « Avancement de la phase » (its steps as a
  *    checklist with their gate, files and audio, or its kanban board drawn like Hermes's Kanban page), the agent's
  *    resume note, « SourceBook de la phase » and « Recommencer cette phase à zéro » (folded). To show more, add a
  *    component to DASHBOARD.phase.
@@ -22,9 +22,10 @@
  * (what the latest deliverable leaves unknown, to fill in), Relecture (its text, corrections, approval), Solutions
  * (the options side by side) and Détails (activity, audio, SourceBook, history).
  * Sidebar: the entry counts what waits for the user, with Windows notifications (watchProjects).
- * The project has its own header card (ProjectHeader) on each of its pages, above the tabs and the phase's banner.
+ * Every page of a project starts with one header (ProjectHero): the project, then the six phases on a wave (they are the
+ * tabs), then the phase shown. It scrolls with the page.
  * Icons: one inline line-icon set (ICONS, Icon), no emoji. Colours: the states take the theme's (--uqac-done, -current,
- * -attention); a phase's colour tints its banner, bars and buttons (uqac-tint); each phase has its own emblem: shape, colour and icon (PHASE_LOOK, PhaseBadge), each project a badge of its initials
+ * -attention); a phase's colour tints the header, bars and buttons (uqac-tint); each phase has its own emblem: shape, colour and icon (PHASE_LOOK, PhaseBadge), each project a badge of its initials
  * (Avatar), each file a type badge (FileType), each section and tile a tinted icon badge.
  * A done step with a spoken summary plays it in the page (« Écouter »: GET /workspace/{id}/audio, one at a time;
  * over 20 MB or on request it opens in Windows: POST /workspace/{id}/open, what « audio »).
@@ -216,7 +217,7 @@ const CSS = `
 .uqac-pcard{display:flex;flex-direction:column;gap:16px;padding:20px;cursor:pointer;text-align:left;position:relative;overflow:hidden;transition:box-shadow .18s ease-out,transform .18s ease-out}
 .uqac-pcard::before{content:'';position:absolute;inset:0 0 auto;height:4px;background:linear-gradient(90deg,var(--hue),color-mix(in srgb,var(--hue) 45%,transparent))}
 .uqac-pcard:hover{box-shadow:var(--uqac-shadow-up);transform:translateY(-2px)}
-.uqac-focus:focus-visible,.uqac-pcard:focus-visible,.uqac-step:focus-visible,.uqac-link:focus-visible{outline:2px solid var(--uqac-current);outline-offset:2px}
+.uqac-focus:focus-visible,.uqac-pcard:focus-visible,.uqac-link:focus-visible{outline:2px solid var(--uqac-current);outline-offset:2px}
 .uqac-pname{font-size:16px;font-weight:600;line-height:1.25;margin:0;word-break:break-word;overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
 .uqac-row-between{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .uqac-tiles{display:grid;gap:18px;grid-template-columns:repeat(auto-fit,minmax(min(100%,210px),1fr))}
@@ -266,18 +267,6 @@ button.uqac-tile:hover{box-shadow:var(--uqac-shadow-up);transform:translateY(-1p
 .uqac-mini>span.is-done{background:var(--hue)}
 .uqac-mini>span.is-current{background:linear-gradient(90deg,var(--hue) 50%,color-mix(in srgb,var(--hue) 30%,transparent) 50%)}
 .uqac-stepper{display:flex;align-items:center;gap:2px;overflow-x:auto;padding:2px 0}
-.uqac-step{display:flex;align-items:center;gap:6px;background:none;border:0;padding:5px 8px;border-radius:6px;color:var(--ui-text-tertiary);font:inherit;font-size:12px;cursor:pointer;white-space:nowrap}
-.uqac-step:hover{background:var(--uqac-ink-wash)}
-.uqac-step[disabled]{cursor:default;background:none}
-.uqac-step.is-selected{background:color-mix(in srgb,var(--uqac-current) 14%,transparent);color:var(--ui-text-primary)}
-.uqac-step.is-done{color:var(--ui-text-secondary)}
-.uqac-step.is-current{color:var(--ui-text-primary)}
-.uqac-step-num{width:20px;height:20px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;font-size:11px;font-weight:600;border:1.5px solid var(--uqac-line-strong);flex-shrink:0}
-.uqac-step.is-done .uqac-step-num{background:var(--uqac-done);border-color:var(--uqac-done);color:#fff}
-.uqac-step.is-current .uqac-step-num{border-color:var(--uqac-current);color:var(--uqac-current);box-shadow:0 0 0 3px color-mix(in srgb,var(--uqac-current) 18%,transparent)}
-.uqac-step.is-waiting .uqac-step-num{border-color:var(--uqac-attention);color:var(--uqac-attention);background:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--uqac-attention) 18%,transparent)}
-.uqac-step-line{flex:1 1 10px;min-width:6px;max-width:40px;height:2px;background:var(--uqac-line)}
-.uqac-step-line.is-done{background:var(--uqac-done)}
 .uqac-view-tab{border:1px solid transparent;background:none;border-radius:999px;padding:6px 13px;font:inherit;font-size:12px;color:var(--ui-text-secondary);cursor:pointer;white-space:nowrap}
 .uqac-view-tab:hover{background:var(--uqac-ink-wash)}
 .uqac-view-tab.is-selected{color:var(--hue-ink,var(--ui-text-primary));font-weight:600;background:color-mix(in srgb,var(--hue,var(--uqac-current)) 14%,transparent)}
@@ -319,40 +308,55 @@ button.uqac-tile:hover{box-shadow:var(--uqac-shadow-up);transform:translateY(-1p
 /* Project header: back link, name and badges, facts */
 .uqac-back{display:inline-flex;align-items:center;gap:4px}
 .uqac-header.is-project{flex-direction:column;align-items:stretch;flex-wrap:nowrap;gap:8px;padding:14px 24px 10px}
-.uqac-project{display:flex;align-items:flex-start;gap:16px;padding:14px 18px}
-.uqac-project-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
-.uqac-project-over{display:flex;align-items:center;gap:8px;font-size:11px;font-weight:600;color:var(--ui-text-tertiary)}
 .uqac-facts{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:12px;color:var(--ui-text-secondary);margin-top:4px}
 .uqac-fact{display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%}
 .uqac-fact>.uqac-ico{color:var(--ui-text-tertiary)}
 .uqac-fact>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-/* Project navigation: dashboard, the six phases, as one tab bar */
-.uqac-nav{display:flex;align-items:center;gap:2px;overflow:auto hidden;width:calc(100% - 48px);max-width:1592px;margin:0 auto 16px;border-bottom:1px solid var(--uqac-line)}
-.uqac-nav .uqac-step{border-radius:6px 6px 0 0;padding:8px 10px;border-bottom:2px solid transparent}
-.uqac-nav .uqac-step.is-selected{background:none;border-bottom-color:var(--tab,var(--uqac-current));color:var(--ui-text-primary)}
-.uqac-nav .uqac-step .uqac-badge{margin-right:-2px}
-.uqac-nav-sep{width:1px;height:18px;background:var(--uqac-line);margin:0 6px;flex-shrink:0}
-/* The phase's banner: its colour, its emblem, what to do now and « Reprendre » */
-.uqac-banner{position:relative;overflow:hidden;display:flex;flex-wrap:wrap;align-items:center;gap:20px 24px;padding:26px 28px;border-radius:calc(var(--uqac-radius) + 4px);color:#fff;
- background:radial-gradient(120% 160% at 100% 0,color-mix(in srgb,var(--hue) 88%,#000),transparent 62%),linear-gradient(120deg,color-mix(in srgb,var(--hue) 74%,#000),color-mix(in srgb,var(--hue) 46%,#000));box-shadow:0 14px 34px -16px color-mix(in srgb,var(--hue) 75%,#000)}
-.uqac-banner>*{position:relative}
-.uqac-banner>.uqac-ghost{position:absolute;right:-50px;top:-60px;opacity:.08;transform:rotate(14deg);pointer-events:none}
-.uqac-banner-text{display:flex;flex-direction:column;gap:7px;min-width:min(100%,260px);flex:1}
-.uqac-banner-title{font-size:22px;font-weight:680;letter-spacing:-.015em;line-height:1.2;margin:0;text-wrap:balance}
-.uqac-banner-over{font-size:12px;font-weight:600;color:rgba(255,255,255,.88)}
-.uqac-banner-note{font-size:12.5px;line-height:1.5;color:rgba(255,255,255,.9);max-width:90ch}
+/* The header of a project's pages: the project on a sky in the phase's colours, a wave that carries the six phases, the
+   phase shown under it. --sky is the phase's colour there, --before and --after its neighbours'. */
+.uqac-hero{position:relative;flex-shrink:0;border-radius:28px;background:var(--uqac-card);box-shadow:0 20px 48px -26px color-mix(in srgb,var(--hue) 70%,transparent)}
+.uqac-hero-sky{position:relative;color:#fff;padding:26px 30px 0;border-radius:28px;background:radial-gradient(60% 90% at 62% 104%,rgba(255,255,255,.17),transparent 70%),linear-gradient(102deg in oklab,var(--before),var(--sky) 52%,var(--after))}
+.uqac-hero:not(.is-compact)>.uqac-hero-sky{border-radius:28px 28px 0 0}.uqac-hero:not(.is-compact) .uqac-hero-sea>svg{border-radius:0}
+.uqac-hero-top{position:relative;z-index:3;display:flex;align-items:flex-start;gap:16px}
+.uqac-hero-id{flex:1;min-width:0;display:flex;flex-direction:column;gap:6px}
+.uqac-hero-name{display:flex;align-items:center;gap:6px 12px;flex-wrap:wrap}
+.uqac-hero h1{margin:0;font-size:27px;font-weight:700;letter-spacing:-.022em;line-height:1.15;overflow-wrap:anywhere}
+.uqac-hero-sky .uqac-avatar{border:1px solid rgba(255,255,255,.4)}
+.uqac-hero-sky .uqac-facts,.uqac-hero-sky .uqac-fact>.uqac-ico{color:rgba(255,255,255,.9)}
+.uqac-hero-sky .uqac-chip{background:rgba(255,255,255,.2);color:#fff}.uqac-hero-sky .uqac-chip.is-waiting{background:#ffe2ad;color:#7a3d00}
+.uqac-hero-act{display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:flex-end}
+.uqac-hero-btn,.uqac-hero .uqac-goal-play{display:inline-flex;align-items:center;gap:6px;padding:6px 14px;border-radius:999px;border:1px solid var(--uqac-line-strong);background:transparent;color:var(--ui-text-primary);font:inherit;font-size:12px;font-weight:600;white-space:nowrap;cursor:pointer;transition:background-color .15s ease-out,transform .15s ease-out}
+.uqac-hero-btn:hover{transform:translateY(-1px)}
+.uqac-hero-btn:not(.is-main):hover{background:var(--uqac-ink-wash)}
+.uqac-hero-btn.is-main{background:var(--hue-deep);border-color:transparent;color:#fff}
+.uqac-hero-sky .uqac-hero-btn,.uqac-hero-sky .uqac-goal-play,.uqac-hero-sky .uqac-menu-wrap>button{background:rgba(255,255,255,.13)!important;border:1px solid rgba(255,255,255,.4)!important;color:#fff!important}
+.uqac-hero-sky .uqac-hero-btn:hover,.uqac-hero-sky .uqac-goal-play:hover{background:rgba(255,255,255,.24)!important}
+.uqac-hero-sky .uqac-hero-btn.is-main{background:#fff!important;color:#2b2466!important}
+.uqac-hero-sea{position:relative;height:158px;margin:0 -30px}
+.uqac-hero-sea>svg{position:absolute;inset:0;width:100%;height:100%;border-radius:0 0 28px 28px}
+.uqac-hero-stop{position:absolute;z-index:1;transform:translate(-50%,-50%);display:flex;padding:0;background:none;border:0;border-radius:12px;color:var(--ui-text-secondary);font:inherit;font-size:12px;cursor:pointer}
+.uqac-hero-stop>b{position:absolute;top:calc(100% + 6px);left:50%;transform:translateX(-50%);white-space:nowrap;font-weight:600}
+.uqac-hero-stop:hover>b{color:var(--ui-text-primary)}
+.uqac-hero-stop.is-on>b{font-size:13.5px;color:var(--hue-ink)}
+.uqac-hero-em{position:relative;display:inline-flex}
+.uqac-hero-em>svg{transition:width .35s cubic-bezier(.3,1.3,.5,1),height .35s cubic-bezier(.3,1.3,.5,1)}
+.uqac-hero-em.is-later>svg{filter:saturate(.5) brightness(1.3) contrast(.85)}
+.uqac-hero-mark{position:absolute;right:-6px;bottom:-5px;width:16px;height:16px;border-radius:50%;display:grid;place-items:center;background:#0f6b4a;color:#fff;border:1.5px solid #fff;font-size:10px;font-weight:800}
+.uqac-hero-mark.is-waiting{background:#f5a524;color:#4a2600}
+.uqac-hero-phase{display:flex;align-items:center;gap:14px 22px;flex-wrap:wrap;padding:8px 30px 24px}
+.uqac-hero-text{flex:1;min-width:min(100%,320px);display:flex;flex-direction:column;gap:4px}
+.uqac-hero-text h2{margin:0;font-size:20px;font-weight:680;letter-spacing:-.012em}
+.uqac-hero-over{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;color:var(--ui-text-secondary)}
+.uqac-hero-now{margin-top:4px}.uqac-hero-now>span,.uqac-hero-note{color:var(--ui-text-secondary)}
+.uqac-hero-note{font-size:12.5px;line-height:1.5;max-width:90ch}
+.uqac-hero-steps{width:190px;display:flex;flex-direction:column;gap:6px;font-size:12px;color:var(--ui-text-secondary);font-variant-numeric:tabular-nums}
+@container (max-width:860px){.uqac-hero-stop:not(.is-on)>b{display:none}}
+@container (max-width:560px){.uqac-hero-top{flex-wrap:wrap}.uqac-hero-stop:not(.is-on) .uqac-emblem{width:28px;height:28px}}
 .uqac-goal{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;font-size:13px;line-height:1.5}
 .uqac-goal p{margin:0;max-width:90ch}.uqac-goal strong{font-weight:650}
 .uqac-goal-play{flex-shrink:0;padding:2px 10px;border-radius:999px;border:1px solid var(--ui-stroke-secondary);background:transparent;color:inherit;font:inherit;font-size:11.5px;font-weight:600;cursor:pointer}
 .uqac-goal-play:hover{background:color-mix(in srgb,var(--ui-base) 7%,transparent)}
-.uqac-goal.on-banner{color:#fff}.uqac-goal.on-banner .uqac-goal-play{border-color:rgba(255,255,255,.5)}.uqac-goal.on-banner .uqac-goal-play:hover{background:rgba(255,255,255,.16)}
-.uqac-banner-now{display:flex;flex-direction:column;gap:5px;margin-top:6px;padding-top:12px;border-top:1px solid rgba(255,255,255,.28)}
 .uqac-where{font-size:11.5px;font-weight:600;color:var(--ui-text-tertiary)}
-.uqac-banner-steps{display:flex;align-items:center;gap:12px;font-size:12px;color:rgba(255,255,255,.92);font-variant-numeric:tabular-nums;max-width:460px;margin-top:4px}
-.uqac-banner .uqac-bar{background:rgba(255,255,255,.24)}.uqac-banner .uqac-bar>span{background:#fff}
-.uqac-banner .uqac-chip{color:#fff;border-color:transparent;background:rgba(255,255,255,.18)}
-.uqac-banner .uqac-chip.is-waiting{color:#7a3d00;background:#ffe2ad}
-.uqac-banner-actions{display:flex;flex-wrap:wrap;gap:10px}
 .uqac-hero-title{font-size:15px;font-weight:600;line-height:1.3}
 /* Dashboard: main work on the left, context on the right; one column when narrow */
 .uqac-layout{display:grid;gap:18px;grid-template-columns:minmax(0,2fr) minmax(280px,1fr);align-items:start}
@@ -487,7 +491,7 @@ button.uqac-tile:hover{box-shadow:var(--uqac-shadow-up);transform:translateY(-1p
 /* Motion: tabs fade in, controls ease */
 .uqac-fade{animation:uqac-fade .24s ease-out}
 @keyframes uqac-fade{from{opacity:0;transform:translateY(8px)}}
-.uqac-link,.uqac-step,.uqac-view-tab,.uqac-file,.uqac-menu-item,.uqac-toggle>button{transition:background-color .12s ease-out,border-color .12s ease-out,color .12s ease-out}
+.uqac-link,.uqac-view-tab,.uqac-file,.uqac-menu-item,.uqac-toggle>button{transition:background-color .12s ease-out,border-color .12s ease-out,color .12s ease-out}
 /* The project's views: « À préciser », « Relecture », « Solutions » */
 .uqac-views{display:flex;flex-wrap:wrap;gap:6px}
 .uqac-viewbar{display:flex;flex-wrap:wrap;align-items:center;gap:10px 16px}
@@ -737,12 +741,12 @@ function AudioButton({ project, phase, card }) {
  * What a page is for: « But : … » and « Écouter le but », under the name of the project, the phase or the step it shows.
  * Nothing when no goal is written (a step the agent added).
  */
-function GoalLine({ project, phase, card, goal, onBanner }) {
+function GoalLine({ project, phase, card, goal }) {
   const p = usePlayer()
   if (!goal) return null
   const mine = p.key === goalKey(project, phase, card)
   const what = card ? 'de cette étape' : phase ? 'de cette phase' : 'du projet'
-  return h('div', { className: `uqac-goal ${onBanner ? 'on-banner' : ''}` },
+  return h('div', { className: 'uqac-goal' },
     h('p', {}, h('strong', {}, 'But : '), goal),
     h('button', {
       type: 'button', className: 'uqac-goal-play uqac-focus', 'aria-label': `Écouter le but ${what}`,
@@ -831,16 +835,20 @@ function Icon({ name, size = 14, className = '', strokeWidth = 2 }) {
 }
 
 // Each phase's own emblem (its identity; the state keeps the theme's colours), phase 0 being the installation: a
-// shape no other phase has, a gradient of its colour, a white icon and its number.
+// shape no other phase has, a gradient of its colour, a white icon and its number. The six colours follow one another
+// smoothly, from indigo to gold: neighbours blend in the header without a muddy middle. The Word documents of phases 1
+// to 3 take theirs (ACCENT in fiche_docx.py, dossier_docx.py, affaires_docx.py).
 const PHASE_LOOK = {
   0: { hue: '#64748b', icon: 'package', shape: 'circle' },
-  1: { hue: '#6366f1', icon: 'bulb', shape: 'square' },
-  2: { hue: '#0d9488', icon: 'compass', shape: 'hexagon' },
-  3: { hue: '#9333ea', icon: 'briefcase', shape: 'shield' },
-  4: { hue: '#d97706', icon: 'calendar', shape: 'octagon' },
-  5: { hue: '#0284c7', icon: 'rocket', shape: 'diamond' },
-  6: { hue: '#e11d48', icon: 'award', shape: 'seal' }
+  1: { hue: '#6366f1', sky: '#4b48cc', icon: 'bulb', shape: 'square' },
+  2: { hue: '#8b5cf6', sky: '#6b3fd4', icon: 'compass', shape: 'hexagon' },
+  3: { hue: '#b84fd3', sky: '#9638b8', icon: 'briefcase', shape: 'shield' },
+  4: { hue: '#dc4f93', sky: '#bb367c', icon: 'calendar', shape: 'octagon' },
+  5: { hue: '#ea6a57', sky: '#c2463c', icon: 'rocket', shape: 'diamond' },
+  6: { hue: '#d98e2b', sky: '#a8611c', icon: 'award', shape: 'seal' }
 }
+// The colours of the header's sky, dark enough for white text: each phase's own (`sky`) and one on each side of the six
+const phaseSky = (n) => n < 1 ? '#2c62cf' : n > 6 ? '#9a5418' : PHASE_LOOK[n].sky
 const phaseHue = (n) => (PHASE_LOOK[Number(n)] || PHASE_LOOK[1]).hue
 
 /** A seal (a 24-point rosette), for the closing phase. */
@@ -902,10 +910,8 @@ function PhaseBadge({ number, size = 26, solid, dim, title }) {
     h('text', { x: 19.6, y: 21.7, textAnchor: 'middle', fontSize: 5.6, fontWeight: 800, fill: shade(look.hue, -0.28), fontFamily: 'system-ui, sans-serif' }, String(n))))
 }
 
-// Buttons in the phase's colour (inside « uqac-tint »), and on the banner
+// Buttons in the phase's colour (inside « uqac-tint »)
 const CTA = { background: 'var(--hue-deep)', color: '#fff', borderColor: 'transparent' }
-const ON_BANNER = { background: '#fff', color: 'var(--hue-deep)', borderColor: 'transparent', fontWeight: 650 }
-const ON_BANNER_QUIET = { background: 'rgba(255,255,255,.12)', color: '#fff', borderColor: 'rgba(255,255,255,.45)' }
 
 /** A ring that fills with the steps done, the phase's emblem in its middle. */
 function Ring({ number, done, total, finished, dim, size = 84 }) {
@@ -992,35 +998,6 @@ function MiniStepper({ current, done }) {
       style: { '--hue': phaseHue(i + 1) },
       className: i + 1 < current || (done && i + 1 === current) ? 'is-done' : i + 1 === current ? 'is-current' : ''
     })))
-}
-
-/**
- * The project's one tab bar: « Tableau de bord », then the phase stepper — the six phases,
- * each numbered circle showing its state (✓ done, ! waiting for the user, the number otherwise). The selected tab is underlined.
- */
-function ProjectNav({ phases, selected, onSelect }) {
-  const tab = (key, value, className, title, children) => h('button', {
-    key,
-    type: 'button',
-    style: /^\d$/.test(value) ? { '--tab': phaseHue(value) } : undefined,
-    className: `uqac-step uqac-focus ${className} ${selected === value ? 'is-selected' : ''}`,
-    'aria-current': selected === value ? 'page' : undefined,
-    title,
-    onClick: () => onSelect(value)
-  }, children)
-  const items = [
-    tab('dash', 'dashboard', 'is-current', 'Tableau de bord du projet (0)', [h(Icon, { key: 'i', name: 'grid' }), 'Tableau de bord']),
-    h('span', { key: 'sep', className: 'uqac-nav-sep', 'aria-hidden': true })
-  ]
-  for (const p of phases) {
-    if (p !== phases[0]) items.push(h('span', { key: `l${p.number}`, className: `uqac-step-line ${p.status !== 'upcoming' ? 'is-done' : ''}` }))
-    const c = phaseCounts(p)
-    const mark = p.status === 'done' ? h(Icon, { name: 'check', size: 12, strokeWidth: 3 }) : c.waiting ? '!' : p.number
-    items.push(tab(`s${p.number}`, String(p.number), `is-${p.status} ${c.waiting ? 'is-waiting' : ''}`,
-      `${STATUS_LABEL[p.status]} · ${c.done} / ${c.total} étapes${c.waiting ? ` · ${c.waiting} en attente de vous` : ''} (touche ${p.number})`,
-      [h('span', { key: 'n', className: 'uqac-step-num' }, mark), p.name]))
-  }
-  return h('nav', { className: 'uqac-nav', 'aria-label': 'Vues du projet' }, items)
 }
 
 function phaseCounts(phase) {
@@ -1779,7 +1756,7 @@ function totalCost(summary) {
 const TILE_HUE = { 'À préciser': '#0284c7', 'En attente de vous': '#d97706', Livrable: '#4f46e5', 'Dernier livrable': '#4f46e5', SourceBook: '#0d9488', 'Coût total': '#059669' }
 const TILE_ICON = { 'À préciser': 'notes', 'En attente de vous': 'alert', Livrable: 'file-text', 'Dernier livrable': 'file-text', SourceBook: 'book', 'Coût total': 'chart' }
 
-// The key figures; the phase and its steps are in the banner above.
+// The key figures; the phase and its steps are in the header above.
 function Tiles({ data, scope, onSection }) {
   const waiting = []
   for (const p of scope ? [scope] : data.phases) for (const card of p.cards || []) if (card.status === 'blocked') waiting.push(card)
@@ -1949,7 +1926,7 @@ function TimelineSection({ data, scope }) {
 
 function WaitingSection({ data, scope }) {
   const items = []
-  const shown = !scope || scope.number === data.current ? nextAction(data).card?.id : null  // in the banner already
+  const shown = !scope || scope.number === data.current ? nextAction(data).card?.id : null  // in the header already
   for (const p of scope ? [scope] : data.phases) {
     for (const c of p.cards || []) {
       if (c.status === 'blocked' && c.id !== shown) items.push({ key: c.id, title: c.title, phase: p, note: (c.comments || []).slice(-1)[0] || '' })
@@ -2498,7 +2475,6 @@ function Dashboard({ data, scope, details, onOpenPhase, onSection }) {
   const lists = DASHBOARD[scope ? 'phase' : details ? 'details' : 'project']
   const render = (list) => list.map((S, i) => h(S, { key: i, ...props }))
   return h('div', { className: 'flex flex-col uqac-fade', style: { gap: 18 } },
-    !details && h(PhaseBanner, { data, scoped: !!scope, phase: scope || data.phases.find((p) => p.number === data.current) || data.phases[0], onReview: () => onSection('review') }),
     !details && h(Tiles, { data, scope, onSection }),
     render(lists.top),
     h('div', { className: 'uqac-layout' },
@@ -2538,59 +2514,6 @@ export function nextAction(data) {
     // the agent's resume note is also a comment of the card: its lines are for the agent, not for here
     note: (card?.comments || []).filter((c) => !/Mis à jour :/.test(c)).slice(-1)[0] || ''
   }
-}
-
-/** « Écouter la phase »: the whole phase told aloud (audio/00-phase.mp3), on its banner. */
-function PhaseAudio({ project, phase }) {
-  const p = usePlayer()
-  const mine = p.key === `${project.id}:${phase.number}:0:phase`
-  return h(Button, {
-    style: ON_BANNER_QUIET,
-    title: 'Écouter le résumé de toute la phase',
-    onClick: () => playStep(project, phase, { number: 0, key: 'phase' }),
-    children: mine && p.state === 'loading' ? 'Chargement…'
-      : h(Inl, { icon: mine && p.state === 'playing' ? 'pause' : 'play', size: 13 }, mine && p.state === 'playing' ? 'Pause' : 'Écouter la phase')
-  })
-}
-
-/**
- * The top of the summary and of each phase, in the phase's colour, with its steps. The phase's own page (`scoped`) names
- * the phase and says what it is for, then, for the current phase, what to do now; the project's summary goes straight to
- * the step to do now and what it is for. « Reprendre » is the one action.
- */
-function PhaseBanner({ data, phase, scoped, onReview }) {
-  const { card, waiting, next, note, asked, approve } = nextAction(data)
-  const now = phase.number === data.current
-  const c = phaseCounts(phase)
-  const look = PHASE_LOOK[phase.number] || PHASE_LOOK[1]
-  const finished = now && phase.board_exists && c.total > 0 && c.done === c.total
-  const title = !now ? phase.name : card ? card.title : !phase.board_exists ? 'La phase n\u2019a pas encore commencé' : finished ? 'Toutes les étapes sont terminées' : 'Rien en cours'
-  const text = !now ? '' : waiting ? asked || note || next : next || note
-  const step = now && card ? `À faire maintenant · étape ${card.number} sur ${c.total}` : ''
-  const goalLine = (props) => data.project && h(GoalLine, { project: data.project, phase, onBanner: true, ...props })
-  const noteLine = text && h('div', { className: 'uqac-banner-note line-clamp-3 whitespace-pre-line', title: text }, text)
-  return h('section', { className: 'uqac-banner uqac-tint', style: { '--hue': look.hue }, 'aria-label': `Phase ${phase.number} · ${phase.name}` },
-    h('svg', { className: 'uqac-ghost', width: 300, height: 300, viewBox: '0 0 24 24', 'aria-hidden': true }, h('path', { d: EMBLEM_SHAPES[look.shape], fill: '#fff' })),
-    h(PhaseBadge, { number: phase.number, size: 76 }),
-    h('div', { className: 'uqac-banner-text' },
-      h('div', { className: 'flex flex-wrap items-center gap-2' },
-        h('span', { className: 'uqac-banner-over' }, `Phase ${phase.number} sur ${data.phases.length}${now && !scoped ? ` · ${phase.name}` : ''}`),
-        now && waiting ? h(Chip, { tone: 'is-waiting', dot: true }, 'En attente de vous') : !now && h(Chip, {}, STATUS_LABEL[phase.status] || phase.status)),
-      h('h2', { className: 'uqac-banner-title' }, !scoped && step && h('span', { className: 'uqac-banner-over', style: { display: 'block', letterSpacing: 0, marginBottom: 3 } }, step), scoped ? phase.name : title),
-      scoped || !now || !card ? goalLine({ goal: phase.goal }) : goalLine({ card, goal: card.goal }),
-      scoped && now
-        ? h('div', { className: 'uqac-banner-now' }, step && h('span', { className: 'uqac-banner-over' }, step), h('strong', { style: { fontSize: 15 } }, title), noteLine)
-        : noteLine,
-      phase.board_exists && h('div', { className: 'uqac-banner-steps' }, h(Bar, { done: c.done, total: c.total }), h('span', { style: { whiteSpace: 'nowrap' } }, `${c.done} / ${c.total} étapes`))),
-    (now || phase.audio) && h('div', { className: 'uqac-banner-actions' },
-      phase.audio && data.project && h(PhaseAudio, { project: data.project, phase }),
-      now && approve && h(Button, { style: ON_BANNER, title: 'Lire le document, demander des corrections ou l\u2019approuver', onClick: onReview, children: 'Relire et approuver' }),
-      now && data.project?.folder && h(Button, {
-        style: approve ? ON_BANNER_QUIET : ON_BANNER,
-        title: 'Ouvrir une conversation avec l\u2019agent uqac sur ce projet (R)',
-        onClick: () => resume(data.project),
-        children: waiting ? 'Répondre à l\u2019agent' : 'Reprendre'
-      })))
 }
 
 // ---------------------------------------------------------------------------
@@ -2705,22 +2628,90 @@ function DeleteReport({ lines, onClose }) {
     lines.map((line, i) => h('div', { key: i, className: `uqac-small ${line.startsWith('✗') ? 'text-destructive' : ''}` }, line)))
 }
 
-// ---------------------------------------------------------------------------
-// Project view: header, stepper, « À faire maintenant », then the dashboard or a phase
-// ---------------------------------------------------------------------------
+// The wave of the header, on a drawing 1200 wide and 158 high that stretches with the page; the phases sit on it
+const waveY = (x) => 66 + 25 * Math.sin((x / 1200) * Math.PI * 2.6 + 0.5)
+const stopX = (n) => 100 + (n - 1) * 200
+const wavePath = (to, y = waveY) => {
+  const points = []
+  for (let x = 0; x <= to; x += 10) points.push(`${x} ${y(x).toFixed(1)}`)
+  return `M${points.join('L')}`
+}
 
-/** The project's own header, on each of its pages: which project it is, its state, its goal (told aloud on demand) and
- * its facts; « children »: its buttons. The phase's banner comes below, under the tabs. */
-function ProjectHeader({ data, project, home, status, children }) {
+/**
+ * The top of every page of a project: the project (name, status, goal, facts, « Tableau de bord », « ⋯ ») on the sky,
+ * then the six phases on the wave, each opening its page, and, unless `compact`, the phase shown: what it is for, its
+ * steps and, for the current one, what to do now. `phase` is missing until the phases are read.
+ */
+function ProjectHero({ data, project, home, status, phase, onDashboard, compact, onSelect, onReview, menu }) {
+  const player = usePlayer()
   const name = project.name || home.slug
-  return h('section', { className: 'uqac-card uqac-project', 'aria-label': `Projet ${name}` },
-    h(Avatar, { name, size: 52 }),
-    h('div', { className: 'uqac-project-text' },
-      h('div', { className: 'uqac-project-over' }, 'Projet', status),
-      h('h1', { className: 'uqac-h1', title: name }, name),
-      h(GoalLine, { project, goal: data?.project?.goal }),
-      h(ProjectFacts, { data, project: home })),
-    h('div', { className: 'flex items-center gap-2' }, children))
+  const number = phase?.number || home.phase || 1
+  const button = (label, icon, title, onClick, main) => h('button', { key: label, type: 'button', className: `uqac-hero-btn uqac-focus ${main ? 'is-main' : ''}`, title, onClick },
+    icon && h(Icon, { name: icon, size: 12 }), label)
+  const { card, waiting, next, note, asked, approve } = nextAction(data)
+  const now = !!phase && phase.number === data.current
+  const c = phase ? phaseCounts(phase) : { done: 0, total: 0 }
+  const chat = (label, main) => button(label, null, 'Ouvrir une conversation avec l\u2019agent uqac sur ce projet (R)', () => resume(project), main)
+
+  const stop = (p) => {
+    const on = p === phase
+    const n = phaseCounts(p)
+    return h('button', {
+      key: p.number, type: 'button', className: `uqac-hero-stop uqac-focus uqac-tint ${on ? 'is-on' : ''}`,
+      style: { '--hue': phaseHue(p.number), left: `${stopX(p.number) / 12}%`, top: waveY(stopX(p.number)) },
+      'aria-current': on && !onDashboard ? 'page' : undefined,
+      title: `${p.name} · ${STATUS_LABEL[p.status]} · ${n.done} / ${n.total} étapes${n.waiting ? ` · ${n.waiting} en attente de vous` : ''} (touche ${p.number})`,
+      onClick: () => onSelect(String(p.number))
+    },
+    h('span', { className: `uqac-hero-em ${p.status === 'upcoming' && !on ? 'is-later' : ''}` },
+      h(PhaseBadge, { number: p.number, size: on ? 64 : 39 }),
+      n.waiting ? h('span', { className: 'uqac-hero-mark is-waiting' }, '!') : p.status === 'done' && h('span', { className: 'uqac-hero-mark' }, h(Icon, { name: 'check', size: 9, strokeWidth: 4 }))),
+    h('b', {}, p.name))
+  }
+  const line = (to, opacity) => h('path', { d: wavePath(to), fill: 'none', stroke: '#fff', strokeOpacity: opacity, strokeWidth: 4, strokeLinecap: 'round', vectorEffect: 'non-scaling-stroke' })
+
+  const detail = () => {
+    const finished = now && phase.board_exists && c.total > 0 && c.done === c.total
+    const title = card ? card.title : !phase.board_exists ? 'La phase n\u2019a pas encore commencé' : finished ? 'Toutes les étapes sont terminées' : 'Rien en cours'
+    const text = !now ? '' : waiting ? asked || note || next : next || note
+    const told = player.key === `${project.id}:${phase.number}:0:phase` ? player.state : ''
+    return h('div', { className: 'uqac-hero-phase' },
+      h('div', { className: 'uqac-hero-text' },
+        h('div', { className: 'uqac-hero-over' }, `Phase ${phase.number} sur ${data.phases.length}`,
+          now && waiting ? h(Chip, { tone: 'is-waiting', dot: true }, 'En attente de vous') : h(Chip, { tone: STATUS_CHIP[phase.status] }, STATUS_LABEL[phase.status] || phase.status)),
+        h('h2', {}, phase.name),
+        h(GoalLine, { project, phase, goal: phase.goal }),
+        now && h('div', { className: 'uqac-hero-now' }, card && h('span', {}, `À faire maintenant · étape ${card.number} sur ${c.total} : `), h('strong', {}, title)),
+        text && h('div', { className: 'uqac-hero-note line-clamp-2 whitespace-pre-line', title: text }, text)),
+      phase.board_exists && h('div', { className: 'uqac-hero-steps' }, `${c.done} / ${c.total} étapes`, h(Bar, { done: c.done, total: c.total })),
+      h('div', { className: 'uqac-hero-act' },
+        phase.audio && button(told === 'loading' ? 'Chargement…' : told === 'playing' ? 'Pause' : 'Écouter la phase', told === 'playing' ? 'pause' : 'play', 'Écouter le résumé de toute la phase', () => playStep(project, phase, { number: 0, key: 'phase' })),
+        now && approve && button('Relire et approuver', null, 'Lire le document, demander des corrections ou l\u2019approuver', onReview, true),
+        now && project.folder && chat(waiting ? 'Répondre à l\u2019agent' : 'Reprendre', !approve)))
+  }
+
+  return h('header', {
+    className: `uqac-hero uqac-tint ${phase && !compact ? '' : 'is-compact'}`, 'aria-label': `Projet ${name}`,
+    style: { '--hue': phaseHue(number), '--before': phaseSky(number - 1), '--sky': phaseSky(number), '--after': phaseSky(number + 1) }
+  },
+  h('div', { className: 'uqac-hero-sky' },
+    h('div', { className: 'uqac-hero-top' },
+      h(Avatar, { name, size: 52 }),
+      h('div', { className: 'uqac-hero-id' },
+        h('div', { className: 'uqac-hero-name' }, h('h1', { title: name }, name), status),
+        h(GoalLine, { project, goal: data?.project?.goal }),
+        h(ProjectFacts, { data, project: home })),
+      h('div', { className: 'uqac-hero-act' },
+        phase && (compact || !now) && project.folder && chat('Reprendre'),
+        phase && button('Tableau de bord', 'grid', 'Tableau de bord du projet (0)', () => onSelect('dashboard'), onDashboard),
+        menu)),
+    h('nav', { className: 'uqac-hero-sea', 'aria-label': 'Phases du projet' },
+      h('svg', { viewBox: '0 0 1200 158', preserveAspectRatio: 'none', 'aria-hidden': true },
+        h('path', { d: `${wavePath(1200, (x) => waveY(x + 150) - 9)}L1200 158L0 158Z`, fill: '#fff', fillOpacity: 0.13 }),
+        h('path', { d: `${wavePath(1200)}L1200 158L0 158Z`, fill: 'var(--uqac-card)' }),
+        line(1200, 0.35), phase && line(stopX(data.current), 1)),
+      (data?.phases || []).map(stop))),
+  phase && !compact && detail())
 }
 
 // The header's line of facts: who the project is for (from the fiche), when it was created, its last activity and its
@@ -2933,8 +2924,6 @@ function ProjectView({ project, tab, setTab, onBack, onDeleted, menuOpen, setMen
   const onDashboard = tab === 'dashboard'
   const phase = data?.phases?.find((p) => String(p.number) === tab)
   const [approved, closeApproved] = useApprovedPhase(project.id, data?.phases)
-  // « Reprendre » is in the banner when the page shows the current phase; the header has it everywhere else
-  const inBanner = data?.phases && (onDashboard || !phase ? section === 'summary' : phase.number === current)
   const status = project.done
     ? h(Chip, { tone: 'is-done', dot: true }, 'Projet terminé')
     : project.waiting
@@ -2946,13 +2935,15 @@ function ProjectView({ project, tab, setTab, onBack, onDeleted, menuOpen, setMen
       h('div', { className: 'uqac-row-between' },
         h('button', { type: 'button', className: 'uqac-link uqac-focus uqac-back', style: { textAlign: 'left' }, onClick: onBack, title: 'Revenir aux projets (Échap)' },
           h(Icon, { name: 'arrow-left', size: 13 }), 'Projets'),
-        h(ShortcutsHint, {})),
-      h(ProjectHeader, { data, project: proj, home: project, status },
-        !inBanner && !isLoading && h(Button, { size: 'sm', variant: 'outline', title: 'Ouvrir une conversation avec l\u2019agent uqac sur ce projet (R)', onClick: () => resume(proj), children: 'Reprendre' }),
-        h(MoreMenu, { items: menu, open: menuOpen, setOpen: setMenuOpen }))),
-    data?.phases && h(ProjectNav, { phases: data.phases, selected: onDashboard || !phase ? 'dashboard' : tab, onSelect: setTab }),
+        h(ShortcutsHint, {}))),
     h(ScrollArea, { className: 'min-h-0 flex-1' },
       h('div', { className: 'uqac-body uqac-tint', style: { '--hue': phaseHue(phase && !onDashboard ? phase.number : current) } },
+        h(ProjectHero, {
+          data: data?.phases ? data : null, project: proj, home: project, status, phase: data?.phases ? phase || currentPhase : null,
+          onDashboard: onDashboard || !phase, compact: (onDashboard || !phase) && section !== 'summary', onSelect: setTab,
+          onReview: () => { setTab('dashboard'); setSection('review') },
+          menu: h(MoreMenu, { items: menu, open: menuOpen, setOpen: setMenuOpen })
+        }),
         isLoading
           ? h(DashboardSkeleton, {})
           : error || !data?.phases

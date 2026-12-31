@@ -51,7 +51,7 @@ BUDGET_ROWS = (("mise_en_oeuvre", "Travaux de mise en œuvre"), ("gestion_projet
                ("gestion_risques", "Gestion des risques"))
 RESERVE_ROWS = (("aleas", "Réserve pour aléas (risques connus)"), ("imprevus", "Réserve pour imprévus (risques inconnus)"))
 
-ACCENT = "0D9488"  # the colour of phase 2 (see fiche_docx.ACCENT)
+ACCENT = "8B5CF6"  # the colour of phase 2 (see fiche_docx.ACCENT)
 WIDTH = 10224  # the text width of a letter page with the fiche's margins, in twentieths of a point
 
 
