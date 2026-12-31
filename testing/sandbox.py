@@ -6,6 +6,7 @@ the plugin the way Hermes does: as a package of ``hermes_plugins``, ``register(c
 - the file and folder dialogs: answered by ``answer_dialog``;
 - the voice: a small fake .mp3 (the transcript is the real one);
 - SourceBook: an in-memory copy of the functions the plugin calls;
+- the video renderer and ffprobe: a stand-in .mp4, lengths from ``speech_rate`` (``renderer(False)``: not installed);
 - opening a file or a folder in Windows: recorded in ``calls``;
 - ``hermes kanban …``: run by Hermes's own code in this process;
 - other programs and the network: refused and recorded (guard.py).
@@ -200,6 +201,7 @@ class Sandbox:
         package = self._module(PACKAGE, REPO / "__init__.py", [str(REPO)])
         self.agent = importlib.import_module(PACKAGE + ".uqac_agent")
         self._replace_outside(self.agent, importlib.import_module(PACKAGE + ".step_audio"))
+        self._replace_renderer(importlib.import_module(PACKAGE + ".phase_video"))
         self.context = _Context()
         package.register(self.context)
 
@@ -225,6 +227,47 @@ class Sandbox:
         agent.subprocess = _Subprocess(self)
         if audio is not None:
             audio._edge = lambda text, out: out.write_bytes(b"ID3 UQAC test recording: " + text.encode("utf-8"))
+
+    def _replace_renderer(self, video: types.ModuleType) -> None:
+        """No Node.js, browser or FFmpeg: every program of phase_video is answered here."""
+        self.speech_rate = 15.5  # characters a second
+        self.programs: list[list[str]] = []  # what phase_video ran
+        self.program_fails = ""  # a word of a command that must fail
+
+        def run(cmd: list[str], cwd: Path, timeout: int) -> tuple[int, str]:
+            self.programs.append([str(part) for part in cmd])
+            if self.program_fails and self.program_fails in [str(part) for part in cmd]:
+                return 1, "panne simulée"
+            if "render" in cmd:
+                Path(cmd[cmd.index("-o") + 1]).write_bytes(b"UQAC test video")
+            elif "format=duration" in cmd:
+                spoken = Path(cmd[-1]).read_bytes().partition(b": ")[2].decode("utf-8")
+                return 0, str(len(spoken) / self.speech_rate)
+            elif "--version" in cmd:
+                return 0, "v24.0.0"
+            elif "ffmpeg" in str(cmd[0]):
+                Path(cmd[-1]).write_bytes(b"UQAC test clip")
+            elif "install" in cmd:
+                self._fake_renderer(Path(cwd))
+            return 0, ""
+
+        video._run = run
+
+    def _fake_renderer(self, folder: Path) -> None:
+        for name in ("hyperframes/bin/hyperframes.mjs", "gsap/dist/gsap.min.js"):
+            path = folder / "node_modules" / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("", encoding="utf-8")
+
+    def renderer(self, installed: bool = True) -> None:
+        """The video renderer, installed or not."""
+        video = self.module("phase_video")
+        folder = video.renderer_dir()
+        if installed:
+            self._fake_renderer(folder)
+            (folder / "installed.json").write_text(json.dumps({"hyperframes": video.HYPERFRAMES}), encoding="utf-8")
+        else:
+            shutil.rmtree(folder, ignore_errors=True)
 
     def info(self) -> dict[str, Any]:
         return {"plugin_version": self.agent._read_yaml(REPO / "plugin.yaml").get("version"), "plugin_code": str(REPO),

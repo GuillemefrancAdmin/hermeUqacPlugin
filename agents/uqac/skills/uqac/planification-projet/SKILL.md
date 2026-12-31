@@ -86,7 +86,7 @@ nouvelle version, et dis à l'usager, dans la question d'approbation, ce qu'il l
 
 ## Fin de la phase
 
-« Approuver » à la carte 6 : `card_done`, puis `phase_summary`, puis `start_phase` avec `"phase": 5` et le skill
+« Approuver » à la carte 6 : `card_done`, puis `phase_summary`, propose sa vidéo de présentation comme l'outil le demande (seulement les documents de cette phase ; l'usager approuve le scénario), puis `start_phase` avec `"phase": 5` et le skill
 `realisation-projet`.
 
 ## Journal

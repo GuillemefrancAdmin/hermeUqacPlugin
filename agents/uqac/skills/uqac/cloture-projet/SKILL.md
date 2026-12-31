@@ -54,7 +54,7 @@ l'usager. S'il en fournit une copie, suis-la.
 Donne le lien, **n'ouvre pas Word de toi-même**, puis un seul `clarify` : « Approuver : clore officiellement le projet »,
 « Ouvrir dans Word pour relire » (`open_file`, `card_wait`, `save_state` en pause), « Modifier : je décris les changements
 ici », « Pause : on continue plus tard ». Après des commentaires ou un changement : `read_document`, version suivante, même
-question. « Approuver » : `card_done`, `phase_summary`, puis `save_state` (« Projet clos », et la date de mesure des
+question. « Approuver » : `card_done`, `phase_summary`, propose sa vidéo de présentation comme l'outil le demande (seulement les documents de cette phase ; l'usager approuve le scénario), puis `save_state` (« Projet clos », et la date de mesure des
 bénéfices comme prochaine action). La page montre « Projet terminé ».
 
 ## Journal

@@ -90,7 +90,7 @@ fait et ce qui reste, puis une seule question : « Approuver avec réserves : <s
 
 ## Fin de la phase
 
-Après le dernier jalon : `phase_summary`, puis `clarify` [« Passer à la clôture », « Pas maintenant »] ; `start_phase` avec
+Après le dernier jalon : `phase_summary`, propose sa vidéo de présentation comme l'outil le demande (seulement les documents de cette phase ; l'usager approuve le scénario), puis `clarify` [« Passer à la clôture », « Pas maintenant »] ; `start_phase` avec
 `"phase": 6` et le skill `cloture-projet`. L'outil refuse la clôture tant qu'un jalon reste ouvert. Si l'usager arrête
 l'exécution plus tôt, c'est une décision à inscrire au registre, puis `milestones` avec les seuls jalons commencés.
 

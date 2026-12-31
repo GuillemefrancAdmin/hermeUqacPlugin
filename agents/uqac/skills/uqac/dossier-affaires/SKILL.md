@@ -221,7 +221,8 @@ Comme pour le dossier d'opportunité, avec `read_affaires` :
 - Enregistre la question, la décision et chaque commentaire dans `<AAAAMMJJ>_DA_Questions-Reponses_8-Approbation.md`.
 - **Approuver** : le dossier est prêt à être présenté pour autoriser l'exécution (c'est l'usager qui le dépose,
   avec l'avis du dirigeant de l'information). Rappelle `create_sourcebook` (le dossier approuvé et les documents
-  de la phase rejoignent le notebook), termine la carte d'approbation, fais le résumé de la phase (`phase_summary`), puis `start_phase` avec `"phase": 4`
+  de la phase rejoignent le notebook), termine la carte d'approbation, fais le résumé de la phase (`phase_summary`),
+  propose sa vidéo de présentation comme l'outil le demande (seulement les documents de cette phase ; l'usager approuve le scénario), puis `start_phase` avec `"phase": 4`
   (planification). Termine par un formulaire `clarify` : « Suite du projet » [« Passer à la planification »,
   « Pas maintenant »] ; « Je peux aussi : » (`multi_select`) [« Enregistrer la décision dans Memory Wiki »].
   À « Passer à la planification », suis le skill `planification-projet`.

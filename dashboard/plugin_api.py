@@ -757,6 +757,7 @@ def get_phases(project_id: str):
             "resume": state if number == current and state else None,
             "notebook": _phase_notebook(agents_md, number),
             "web_refs": _web_refs(root, folder, ua.PHASE_CODES[number - 1]),
+            "video": _phase_video(root, number, cards),
         })
     fiche, dossier, affaires = _latest_fiche(root), _latest_dossier(root), _latest_affaires(root)
     summary = _summary(root, fiche, dossier, affaires)
@@ -1226,6 +1227,49 @@ def _step_audio_module():
         spec.loader.exec_module(module)
         module._agent_module = _uqac_agent
     return sys.modules[name]
+
+
+def _phase_video_module():
+    """The plugin's phase_video module, with the page's own copy of uqac_agent."""
+    import importlib.util
+    import sys
+    name = "uqac_project_management_phase_video"
+    if name not in sys.modules:
+        spec = importlib.util.spec_from_file_location(name, Path(__file__).resolve().parent.parent / "phase_video.py")
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        spec.loader.exec_module(module)
+        module._ua = _uqac_agent
+    return sys.modules[name]
+
+
+def _phase_video(root: Path, number: int, cards: list[dict[str, Any]] | None) -> dict[str, Any] | None:
+    """The presentation video of a finished phase; None for the others. A phase with a step reopened keeps the video it
+    has (« reopened »: marked out of date, no new one can be asked for)."""
+    if not cards:
+        return None
+    reopened = any(c.get("status") != "done" for c in cards)
+    if reopened and not (root / _uqac_agent().PHASE_FOLDERS[number - 1] / "video").is_dir():
+        return None
+    found = {**_phase_video_module().view(root, number, cards), "reopened": reopened}
+    return found if not reopened or found["file"] or found["running"] else None
+
+
+@router.post("/workspace/{project_id}/phase-video")
+def ask_phase_video(project_id: str, body: dict = Body(...)):
+    """« Créer la vidéo »: keeps the request for the agent, which prepares the scenario and asks for its approval."""
+    root, error = _uqac_project_root(project_id)
+    if error:
+        return error
+    ua, phase = _uqac_agent(), body.get("phase")
+    if not isinstance(phase, int) or isinstance(phase, bool) or not 1 <= phase <= len(ua.PHASE_FOLDERS):
+        return _refuse("bad_phase", "Phase inconnue.")
+    cards = _board_cards(ua._board_slug_for(ua._project_name(root), phase)) or []
+    try:
+        refused = _phase_video_module().ask_from_page(root, phase, bool(cards) and all(c["status"] == "done" for c in cards))
+    except OSError as exc:
+        return _refuse("not_saved", f"La demande n'a pas pu être enregistrée : {exc}", 500)
+    return _refuse("no_video", refused, 409) if refused else {"ok": True}
 
 
 def _comparison(path: Path) -> dict[str, Any]:

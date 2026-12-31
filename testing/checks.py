@@ -260,6 +260,332 @@ def phase_summaries(sb: Sandbox) -> None:
     expect(page["summary"]["deliverables"][0]["statut"] == "Approuvée par vous", "the approval shows", page["summary"]["deliverables"])
 
 
+def _finished_phase(sb: Sandbox, name: str = "Projet test") -> dict[str, Any]:
+    """A project whose phase 1 is finished and summed up, with a note that has figures."""
+    project = sb.new_project(name)
+    folder = project["folder"]
+    ok(sb.tool(TOOL, {"action": "write_fiche", "project": folder, "fiche": sb.sample("fiche"), "short_title": "Labo"}))
+    sb.write(f"{folder}/1-fiche-initiative/userfileinput/note.md", "Budget demandé : 48000,00 $ pour 12 postes. Prévu en 2027.")
+    for card in cards(sb, project, 1):
+        if card["key"] == "approbation":
+            ok(sb.tool(TOOL, {"action": "card_done", "project": folder, "card": "approbation", "summary": "Approuvée.",
+                              "gate": "Approuver", "audio": "Vous avez approuvé la fiche."}))
+        else:
+            finish_step(sb, folder, card["key"])
+    project["summed"] = ok(sb.tool(TOOL, {"action": "phase_summary", "project": folder, "phase": 1, "summary": "En bref.", "audio": "Voici."}))
+    return project
+
+
+def _scenes(letters: int = 300) -> list[dict[str, Any]]:
+    """A scenario that is accepted; six narrations of *letters* characters: 300 make about 2 minutes."""
+    said = ("Voici ce que la phase a donné, avec des mots simples pour tout le monde. " * 9)[:letters].strip()
+    common = {"narration": said, "sources": ["userfileinput/note.md"]}
+    return [{"kind": "titre", "titre": "Le projet en bref", "sous_titre": "Phase 1", "image": "a calm campus in winter", **common},
+            {"kind": "points", "titre": "Le besoin", "points": ["Des postes trop vieux", "Une salle fermée"], **common},
+            {"kind": "chiffres", "titre": "Le budget", "chiffres": [{"valeur": "48 000 $", "libelle": "demandés"}], **common},
+            {"kind": "comparaison", "titre": "Les choix", "colonnes": [{"nom": "Louer", "points": ["Souple"]},
+                                                                     {"nom": "Acheter", "points": ["Moins cher"], "retenue": True}], **common},
+            {"kind": "decision", "titre": "La décision", "decision": "Acheter les postes", "raisons": [], **common},
+            {"kind": "suite", "titre": "La suite", "points": ["Étudier les solutions"], "image": "an open road", **common}]
+
+
+def _video(sb: Sandbox, project: dict[str, Any], action: str, **more: Any) -> str:
+    return sb.tool(TOOL, {"action": f"video_{action}", "project": project["folder"], "phase": 1, **more})
+
+
+def _render(sb: Sandbox, project: dict[str, Any], gate: str = "Approuver") -> dict[str, Any]:
+    """Render to the end; the phase's video as the page gets it."""
+    ok(sb.module("phase_video").start(Path(project["folder"]), 1, gate, wait=True))
+    return get(sb, f"/workspace/{project['id']}/phases")["phases"][0]["video"]
+
+
+@check
+def video_offer(sb: Sandbox) -> None:
+    """A phase video is offered once the phase is summed up, never before, and the next phase never waits for it."""
+    fresh = sb.new_project("Pas finie")
+    sb.renderer()
+    for action in ("brief", "scenario", "render"):
+        has(_video(sb, fresh, action, scenes=_scenes(), gate="Approuver"), "✗ La phase 1", "n'est pas terminée")
+    expect(not (Path(fresh["folder"]) / "1-fiche-initiative" / "video").exists(), "nothing is written")
+    expect(get(sb, f"/workspace/{fresh['id']}/phases")["phases"][0]["video"] is None, "no section for an unfinished phase")
+    # phase 5: the steps of the first of three milestones are done, not those of the others
+    root = Path(fresh["folder"])
+    sb.agent.set_milestones(root, ["Un", "Deux", "Trois"])
+    ok(sb.agent.start_phase(root, 5))
+    board = sb.module("uqac_kanban")
+    slug = sb.agent._board_slug_for(sb.agent._project_name(root), 5)
+    for card in [c for c in sb.agent._board_cards(root, 5) if c.get("milestone") in (None, 0, 1)]:
+        ok("✓ " + board.done(slug, card["key"], "Fait."))
+    has(sb.tool(TOOL, {"action": "video_brief", "project": fresh["folder"], "phase": 5}), "n'est pas terminée")
+
+    sb.renderer(False)
+    project = _finished_phase(sb)
+    has(project["summed"], "/uqac init video")
+    again = {"action": "phase_summary", "project": project["folder"], "phase": 1, "summary": "En bref.", "audio": "Voici."}
+    expect("init video" not in sb.tool(TOOL, again), "said once")
+    sb.renderer()
+    has(sb.tool(TOOL, again), "« Créer la vidéo »", "« Plus tard »", "« Pas pour cette phase »")
+    ok(_video(sb, project, "status", gate="Plus tard"))
+    has(sb.tool(TOOL, again), "« Créer la vidéo »")
+    ok(_video(sb, project, "status", gate="Pas pour cette phase"))
+    expect("Créer la vidéo" not in sb.tool(TOOL, again), "not offered again")
+    has(_video(sb, project, "status", gate="Peut-être"), "✗")
+    expect("Vidéos de présentation" not in sb.tool(TOOL, {"action": "resume", "project": project["folder"]}), "nor at resume")
+    ok(sb.tool(TOOL, {"action": "start_phase", "project": project["folder"], "phase": 2}))
+    # without any answer either; and the page can still ask
+    other = _finished_phase(sb, "Sans réponse")
+    ok(sb.tool(TOOL, {"action": "start_phase", "project": other["folder"], "phase": 2}))
+    route = f"/workspace/{project['id']}/phase-video"
+    post(sb, route, {"phase": 1})
+    post(sb, route, {"phase": 2}, 409, "no_video")
+    post(sb, route, {"phase": "x"}, 400, "bad_phase")
+    has(sb.tool(TOOL, {"action": "resume", "project": project["folder"]}), "vient de demander sa vidéo dans la page")
+    sb.renderer(False)
+    has(post(sb, route, {"phase": 1}, 409)["error"]["message"], "/uqac init video")
+
+
+@check
+def video_scenario_checked(sb: Sandbox) -> None:
+    """The scenario uses only this phase's documents and their figures, fits the slides, and needs the user's approval."""
+    sb.renderer()
+    project = _finished_phase(sb)
+    folder = project["folder"]
+    ok(sb.tool(TOOL, {"action": "write_fiche", "project": folder, "fiche": sb.sample("fiche"), "short_title": "Labo"}))
+    sb.write(f"{folder}/2-dossier-opportunite/autre.md", "48 000")
+    sb.write(f"{folder}/1-fiche-initiative/_archive/vieux.md", "48 000")
+    listed = has(_video(sb, project, "brief"), "direction de l'UQAC", "À laisser de côté", "Labo_V2.docx", "userfileinput/note.md", "« À préciser »")
+    expect(not re.search(r"Labo_V1|autre\.md|vieux\.md|image \(", listed), "only the latest documents of the phase", listed)
+
+    def refused(change: Callable[[list[dict[str, Any]]], Any], *wanted: str) -> None:
+        scenes = _scenes()
+        change(scenes)
+        has(_video(sb, project, "scenario", scenes=scenes), "✗", *wanted)
+        expect(not (Path(folder) / "1-fiche-initiative" / "video" / "scenario.json").exists(), "nothing is kept")
+
+    v1 = next(p.name for p in (Path(folder) / "1-fiche-initiative").glob("FI_*_V1.docx"))
+    refused(lambda s: s[1].update(sources=["../2-dossier-opportunite/autre.md"]), "Scène 2", "autre.md")
+    refused(lambda s: s[1].update(sources=[f"{folder}/2-dossier-opportunite/autre.md"]), "Scène 2", "autre.md")
+    refused(lambda s: s[1].update(sources=["absent.md"]), "Scène 2", "absent.md")
+    refused(lambda s: s[1].update(sources=[v1]), "Scène 2", v1)
+    refused(lambda s: s[1].update(sources=[]), "Scène 2", "sources")
+    refused(lambda s: s[1].update(points=["Un point"] * 9), "Scène 2", "« points » a 9", "2 à 5")
+    refused(lambda s: s[1].update(titre="T" * 61), "Scène 2", "61 caractères", "60")
+    refused(lambda s: s[2]["chiffres"][0].update(valeur="49 000 $"), "Scène 3", "« 49 000 »")
+    refused(lambda s: s[4].update(narration="Il faudra compter 3,5 semaines de travail pour y arriver."), "Scène 5", "« 3,5 »")
+    refused(lambda s: s[4].update(decision="Voir FI_Labo.docx"), "Scène 5", "nom de fichier")
+    refused(lambda s: s[4].update(texte="perdu"), "Scène 5", "texte")
+    refused(lambda s: s[0].update(image="2 people"), "Scène 1", "image")
+    refused(lambda s: s.pop(), "dernière")
+    has(_video(sb, project, "scenario", scenes="pas une liste"), "✗")
+    has(_video(sb, project, "render", gate="Approuver"), "✗", "Pas encore de scénario")
+    asked = ok(_video(sb, project, "scenario", scenes=json.dumps(_scenes())))
+    has(asked, "48 000 $", "(retenue)", "Narration : Voici", "Sources : userfileinput/note.md", "Microsoft", "« Approuver »", "« Corriger »")
+    has(_video(sb, project, "render"), "✗", "n'a pas approuvé")
+    has(_video(sb, project, "render", gate="Corriger"), "✗", "n'a pas approuvé")
+    kept = Path(folder) / "1-fiche-initiative" / "video" / "scenario.json"
+    changed = json.loads(kept.read_text(encoding="utf-8"))
+    changed["scenes"][0]["titre"] = "Autre chose"
+    kept.write_text(json.dumps(changed), encoding="utf-8")
+    has(_video(sb, project, "render", gate="Approuver"), "✗", "a changé")
+
+
+@check
+def video_rendered(sb: Sandbox) -> None:
+    """The video lasts 2 to 3 minutes, in one voice, in numbered versions; a failure or an interruption is told."""
+    sb.renderer()
+    project = _finished_phase(sb)
+    folder, view = Path(project["folder"]) / "1-fiche-initiative" / "video", f"/workspace/{project['id']}"
+    module, audio = sb.module("phase_video"), sb.module("step_audio")
+    ok(_video(sb, project, "scenario", scenes=_scenes()))
+    sb.speech_rate = 8.7
+    seen = _render(sb, project)
+    expect(seen["stage"] == "echec" and "214 s" in seen["error"] and "scène 6 : 36 s" in seen["error"], "too long: refused", seen)
+    expect(not any("render" in p for p in sb.programs) and not list(folder.glob("*.mp4")), "before the rendering", sb.programs)
+    has(sb.tool(TOOL, {"action": "resume", "project": project["folder"]}), "la vidéo a échoué")
+
+    sb.speech_rate = 15.5
+    seen = _render(sb, project, "")  # approved already
+    name = seen["file"]["name"]
+    expect(re.fullmatch(r"\d{8}_FI_Presentation_V1\.mp4", name) and 120 <= seen["file"]["seconds"] <= 180, "V1", seen)
+    expect((folder / name).with_suffix(".json").is_file() and not seen["file"]["outdated"] and not seen["warnings"], "its scenario", seen)
+    post(sb, view + "/open", {"what": "file", "path": seen["file"]["path"]})
+    expect(guard.calls[-1]["kind"] == "open" and name in str(guard.calls[-1]), "« Regarder » opens it", guard.calls[-1])
+
+    # the first voice fails at the fourth scene, both times: everything is said again by the next one
+    said = {"edge": 0, "hermes": 0}
+    first = audio._edge
+
+    def edge(text: str, out: Path) -> None:
+        said["edge"] += 1
+        if said["edge"] % 4 == 0:
+            raise RuntimeError("coupure")
+        first(text, out)
+
+    def hermes(text: str, out: Path) -> None:
+        said["hermes"] += 1
+        first(text, out)
+
+    audio._edge, audio._hermes = edge, hermes
+    audio.voice_setting = lambda: {}
+    paths, instead, errors = audio.record_all([s["narration"] for s in _scenes()], sb.work)
+    expect(len(paths) == 6 and said == {"edge": 8, "hermes": 6} and len(errors) == 2, "one voice for all", (said, errors))
+    audio.voice_setting = lambda: {"provider": "local", "voice": "maison"}
+    audio._server = lambda text, out: (_ for _ in ()).throw(RuntimeError("serveur arrêté"))
+    audio._edge = first
+    seen = _render(sb, project)
+    expect(seen["file"]["version"] == 2 and "serveur arrêté" in seen["warnings"][0] and "voix Edge" in seen["warnings"][0], "V2, and told", seen)
+    expect((folder / name).is_file(), "V1 stays")
+
+    sb.program_fails = "render"
+    seen = _render(sb, project)
+    expect(seen["stage"] == "echec" and "panne simulée" in seen["error"] and seen["file"]["version"] == 2, "failure told", seen)
+    expect(len(list(folder.glob("*.mp4"))) == 2 and not list(folder.glob("*.part")), "no incomplete video", list(folder.iterdir()))
+    sb.program_fails = ""
+    audio._server = audio._edge = audio._hermes = audio._windows = _no_voice
+    seen = _render(sb, project)
+    expect(seen["stage"] == "echec" and "aucune voix" in seen["error"], "no voice: no video", seen)
+
+    # Hermes stopped during a rendering: interrupted, and started again without a new approval
+    state = json.loads((folder / "etat.json").read_text(encoding="utf-8"))
+    (folder / "etat.json").write_text(json.dumps({**state, "stage": "rendu"}), encoding="utf-8")
+    expect(get(sb, view + "/phases")["phases"][0]["video"]["stage"] == "interrompue", "read as interrupted")
+    has(_video(sb, project, "status"), "interrompue", "sans nouvel accord")
+    audio._edge = first
+    # another rendering holds the computer
+    lock = module._OneAtATime().take()
+    try:
+        module._write(module._data_dir() / "video-en-cours.json", {"project": "Autre projet", "folder": "D:/autre", "phase": 3})
+        has(_video(sb, project, "render"), "✗", "Autre projet", "phase 3")
+    finally:
+        lock.free()
+    expect(_render(sb, project, "")["file"]["version"] == 3, "started again")
+
+    # out of date: a new version of the deliverable, then a step reopened; still there
+    ok(sb.tool(TOOL, {"action": "write_fiche", "project": project["folder"], "fiche": sb.sample("fiche"), "short_title": "Labo"}))
+    seen = get(sb, view + "/phases")["phases"][0]["video"]
+    expect(seen["file"]["outdated"] and seen["file"]["version"] == 3, "new version of the fiche", seen)
+    has(_video(sb, project, "status"), "PAS À JOUR")
+    ok(_video(sb, project, "scenario", scenes=_scenes()))
+    expect(not _render(sb, project)["file"]["outdated"], "made again")
+    sb.tool(TOOL, {"action": "card_reopen", "project": project["folder"], "card": "approbation"})
+    seen = get(sb, view + "/phases")["phases"][0]["video"]
+    expect(seen["file"]["outdated"] and seen["reopened"], "a step reopened", seen)
+    refused = [c for c in guard.calls if c["kind"] not in ("open", "dialog")]
+    expect(not refused, "no program and no network", refused)
+
+
+def _no_voice(text: str, out: Path) -> None:
+    raise RuntimeError("muette")
+
+
+@check
+def video_setup(sb: Sandbox) -> None:
+    """/uqac init video installs the renderer after a yes; plain /uqac init never speaks of it."""
+    module = sb.module("phase_video")
+    def listed() -> str:  # without the warnings, which are told once
+        return sb.tool("uqac_setup", {"action": "list"}).split("\n⚠")[0].strip()
+
+    before = listed()
+    expect("video" not in before.lower() and not [i for i in sb.agent._menu_items() if "vid" in i[1].lower()], "not an item", before)
+    module.shutil = type("Which", (), {"which": staticmethod(lambda name: None), "__getattr__": lambda _s, n: getattr(shutil, n)})()
+    has(sb.command("/uqac init video")["answer"], "✗", "Node.js 22.19", "FFmpeg", "winget install")
+    has(sb.command("/uqac init video oui")["answer"], "✗", "FFmpeg")
+    expect(not module.renderer_dir().exists(), "nothing is installed")
+    module.shutil = type("Which", (), {"which": staticmethod(lambda name: name), "__getattr__": lambda _s, n: getattr(shutil, n)})()
+    asked = sb.command("/uqac init video")
+    expect(len(asked["agent_prompts"]) == 1 and "clarify" in asked["agent_prompts"][0], "asked with buttons", asked)
+    has(sb.command("/uqac init video non")["answer"], "Rien n'est installé")
+    sb.context.accept_replies = False
+    has(sb.command("/uqac init video")["answer"], "/uqac init video oui")
+    expect(not module.renderer_dir().exists(), "nothing before the yes")
+    sb.program_fails = "render"
+    has(sb.command("/uqac init video oui")["answer"], "✗", "l'essai a échoué", "panne simulée")
+    expect(not module.renderer_ready(), "a failed trial is not an installation")
+    sb.program_fails = ""
+    has(sb.tool("uqac_setup", {"action": "install", "items": ["video"]}), "✓", "installé et essayé")
+    pinned = json.loads((module.renderer_dir() / "package.json").read_text(encoding="utf-8"))["dependencies"]
+    expect(pinned == {"hyperframes": module.HYPERFRAMES, "gsap": module.GSAP}, "fixed versions", pinned)
+    expect(sb.home in module.renderer_dir().parents and not any("-g" in p for p in sb.programs), "in the plugin's data")
+    has(sb.command("/uqac init video")["answer"], "déjà installé")
+    after = listed()
+    expect(after == before, "the plain setup is the same with it", f"{before}\n=== after ===\n{after}")
+
+
+@check
+def video_pictures(sb: Sandbox) -> None:
+    """Pictures come only from the ComfyUI of this computer, when turned on; without them the video is made anyway."""
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    import threading
+    seen: dict[str, Any] = {"prompts": [], "memory": False}
+
+    class Comfy(BaseHTTPRequestHandler):
+        def _answer(self, body: Any) -> None:
+            data = body if isinstance(body, bytes) else json.dumps(body).encode()
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self) -> None:  # noqa: N802
+            if self.path.startswith("/history/"):
+                status = {"status_str": "error", "messages": [["execution_error", {"exception_message": "CUDA out of memory"}]]}
+                kind = "png" if self.path.rsplit("/", 1)[1].startswith("i") else "mp4"
+                self._answer({self.path.rsplit("/", 1)[1]: {"status": status} if seen["memory"] else {
+                    "status": {"status_str": "success"}, "outputs": {"8": {"images": [{"filename": f"a.{kind}", "subfolder": "", "type": "output"}]}}}})
+            else:
+                self._answer(b"image" if self.path.startswith("/view") else {})
+
+        def do_POST(self) -> None:  # noqa: N802
+            nodes = json.loads(self.rfile.read(int(self.headers["Content-Length"])))["prompt"]
+            seen["prompts"].append(nodes)
+            self._answer({"prompt_id": ("i" if "5" in nodes else "c") + str(len(seen["prompts"]))})
+
+        def log_message(self, *_a: Any) -> None:
+            pass
+
+    server = HTTPServer(("127.0.0.1", 0), Comfy)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    sb.renderer()
+    project = _finished_phase(sb)
+    image = sb.write("image.json", json.dumps({"prompt": {"4": {"inputs": {"prompt": "x"}}, "5": {"inputs": {"width": 1, "height": 1}},
+                                                          "6": {"inputs": {"seed": 1, "text": "negative"}}}}))
+    clip = sb.write("clip.json", json.dumps({"7": {"inputs": {"prompt": "x", "width": 864, "height": 480}}, "8": {"inputs": {"noise_seed": 1}}}))
+    module = sb.module("phase_video")
+    chosen: dict[str, Any] = {}
+    module.settings = lambda: chosen
+    pages: list[str] = []
+    real = module.render
+    module.render = lambda folder, out: (pages.append((folder / "index.html").read_text(encoding="utf-8")), real(folder, out))
+    try:
+        ok(_video(sb, project, "scenario", scenes=_scenes()))
+        notice = "créées par intelligence artificielle"
+        expect(not _render(sb, project)["warnings"] and not seen["prompts"] and notice not in pages[-1], "off by default")
+        address = f"http://127.0.0.1:{server.server_port}"
+        chosen.update(comfyui=address, image_workflow=image, clip_workflow=clip)
+        has(_video(sb, project, "brief"), "image (facultatif")
+        done = _render(sb, project)
+        expect(not done["warnings"] and len(seen["prompts"]) == 3, "two pictures and a clip", (done, seen))
+        first = seen["prompts"][0]
+        expect(first["4"]["inputs"]["prompt"].startswith("a calm campus in winter, ") and first["6"]["inputs"]["text"] == "negative"
+               and first["5"]["inputs"] == {"width": 1344, "height": 768} and first["6"]["inputs"]["seed"] != 1, "the workflow is filled", first)
+        expect("48 000" not in json.dumps(seen["prompts"]) and "Projet test" not in json.dumps(seen["prompts"]), "nothing of the project is sent")
+        has(pages[-1], notice, 'src="image5.png"', 'src="ouverture.mp4"')
+        expect(pages[-1].count(notice) == 1, "on the last scene")
+        seen["memory"] = True
+        done = _render(sb, project)
+        expect(done["stage"] == "terminee" and "manque de mémoire" in done["warnings"][0] and notice not in pages[-1], "GPU full", done)
+        sent = len(seen["prompts"])
+        chosen["comfyui"] = "http://192.168.1.20:8188"
+        done = _render(sb, project)
+        expect(done["stage"] == "terminee" and "n'est pas sur cet ordinateur" in done["warnings"][0] and len(seen["prompts"]) == sent, "local only", done)
+        server.shutdown()
+        server.server_close()
+        chosen["comfyui"] = address
+        done = _render(sb, project)
+        expect(done["stage"] == "terminee" and "ne répond pas" in done["warnings"][0], "not running", done)
+    finally:
+        server.server_close()
+
+
 @check
 def goals_shown_and_told(sb: Sandbox) -> None:
     """Every phase and step says what it is for; the agent writes the project's goal; the page tells each one aloud."""

@@ -11,7 +11,9 @@ See proposal.md for the motivation. What shapes the approach:
 - The page can already open any file of the project (`POST /workspace/{id}/open`, `what: file`). Its audio player stops at 20 MB, which a video can exceed.
 - On the author's computer: Node 24.22, FFmpeg 9.0.2, two 16 GB GPUs usually filled by a local language model, and ComfyUI 0.47 with API workflows for Qwen-Image and MiniMax-H3 HyperFlow. The saved HyperFlow workflow makes 864×480 clips of 56 frames at 24 images/s, about 2.3 s.
 
-Not tried yet: HyperFrames on this Windows computer, and any ComfyUI rendering from the plugin.
+Tried (task 1.1), HyperFrames 0.10.85 on this Windows computer: a 150 s, 1920×1080, 30 images/s test of three slides with sound took 28 s with the network blocked, and gave a 5.25 MB H.264 + AAC file of exactly 150.0 s, its silences where expected and its accents correct. Installation: 22 s, 414 MB with its browser. The fallback of decision 5 is not needed. "Segoe UI" is replaced by an embedded Roboto.
+
+Not tried yet: ComfyUI rendering from the plugin on real models.
 
 ## Goals / Non-Goals
 
@@ -46,7 +48,7 @@ Numbers are extracted from the on-screen text and the narration, normalised (spa
 Each scene is recorded, measured with ffprobe, and its length sets the scene's length (plus a short pause). The 120 to 180 s limit is checked before the slow part. `step_audio` gets a function that records a list of texts with one voice and starts the list again with the next voice on failure; `speak` keeps its behaviour.
 
 ### 5. HyperFrames as the renderer, behind one function
-`render(folder, output)` is the only place that knows HyperFrames. It is installed with npm in `<plugin data>/video-renderer/`, version pinned in `agents/requirements.yaml`, and called by its local path, never `npx` with a download. Its fonts and animation library are kept locally so that rendering needs no network.
+`render(folder, output)` is the only place that knows HyperFrames. It is installed with npm in `<plugin data>/video-renderer/`, version pinned in `phase_video.py` (`requirements.yaml` lists what plain `/uqac init` installs), and called by its local path, never `npx` with a download. Its fonts and animation library are kept locally so that rendering needs no network.
 
 *Alternative*: pictures of the slides taken by headless Edge and joined by FFmpeg. No npm package, but only fades. It is the fallback if task 1.1 shows that HyperFrames is not reliable on Windows: only `render` and the installation item change, not the specs.
 
@@ -56,7 +58,7 @@ Each scene is recorded, measured with ffprobe, and its length sets the scene's l
 *Alternative*: a seventh pending item. It would add a question for everyone and change the « 5 questions » of a fresh machine.
 
 ### 7. Background job with a state file
-A thread runs the stages and writes `<phase>/video/etat.json` (stage, process id, start, error). A lock file in the plugin's data allows one rendering per computer, even with two profiles. A state « running » whose process is gone is read as interrupted. The MP4 is written under a temporary name and renamed at the end.
+A thread runs the stages and writes `<phase>/video/etat.json` (stage, start, error). A file lock held by the rendering process, in the plugin's data, allows one rendering per computer, even with two profiles; Windows frees it when the process ends, so a state « running » without it is read as interrupted. The MP4 is written under a temporary name and renamed at the end.
 
 Files: `<phase>/video/<AAAAMMJJ>_<CODE>_Presentation_V<n>.mp4` and its `.json` scenario. Narration and frames live in the plugin's data and are deleted after success.
 

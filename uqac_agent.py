@@ -51,6 +51,7 @@ USAGE = (
     "Commandes UQAC :\n"
     "  /uqac init         Installer ou réparer l'agent UQAC : l'agent vous pose ses questions (boutons Oui / Non)\n"
     "                     et installe seulement ce que vous approuvez.\n"
+    "  /uqac init video   Ajouter les vidéos de présentation des phases terminées (facultatif).\n"
     "  /uqac newProject   Démarrer un projet UQAC : l'agent demande son nom et son dossier, puis rédige\n"
     "                     la fiche d'initiative avec vous (dans une conversation avec l'agent uqac).\n"
     "  /uqac resume       Reprendre un projet UQAC là où vous l'avez laissé.\n"
@@ -1456,13 +1457,13 @@ def _agent_may_start_replies(home: Path) -> bool:
     return _replies_allowed(home)  # the same setting: plugins.entries.<plugin>.allow_gateway_injection
 
 
-def _start_agent_setup(ctx, session_key: str) -> str | None:
+def _start_agent_setup(ctx, session_key: str, prompt: str = _AGENT_PROMPT) -> str | None:
     """Start an agent reply in this chat that runs the setup with buttons; None when it could not."""
     inject = getattr(ctx, "inject_message", None)
     if inject is None:
         return None
     try:
-        accepted = inject(_AGENT_PROMPT, role="user", session_key=session_key or None)
+        accepted = inject(prompt, role="user", session_key=session_key or None)
     except Exception:
         log.warning("uqac init: could not start the agent reply", exc_info=True)
         return None
@@ -1473,12 +1474,38 @@ def _start_agent_setup(ctx, session_key: str) -> str | None:
             "restent dans cette conversation.")
 
 
+_VIDEO_PROMPT = (
+    "/uqac init video — UQAC phase videos. Ask me with ONE `clarify` call, one question, exactly the choices [\"Oui\", \"Non\"]: "
+    "« Installer le moteur des vidéos de présentation (HyperFrames et son navigateur, environ 500 Mo, dans le dossier de "
+    "Hermes) ? » If Oui, call the tool `uqac_setup` with {\"action\": \"install\", \"items\": [\"video\"]} (if it is not in your "
+    "tool list, call it through `tool_call`) and show its answer as it is. If Non, install nothing. Answer in French."
+)
+
+
+def init_video(answer: str, session_key: str = "", ctx=None) -> str:
+    """``/uqac init video``: the optional renderer of the phase videos, never part of the plain /uqac init."""
+    from . import phase_video
+    if answer.lower() in ("oui", "o", "yes", "y"):
+        return phase_video.install_renderer()
+    if answer.lower() in ("non", "n", "no"):
+        return "Rien n'est installé."
+    if phase_video.renderer_ready() or phase_video.missing_programs():
+        return phase_video.install_renderer()  # says so, and installs nothing
+    if ctx is not None and _agent_may_start_replies(_current_home()) and _start_agent_setup(ctx, session_key, _VIDEO_PROMPT):
+        return "Vidéos des phases : l'agent vous demande maintenant votre accord, puis installe le moteur vidéo."
+    return ("Vidéos des phases : HyperFrames et son navigateur (environ 500 Mo) seront installés dans le dossier de Hermes.\n"
+            "Pour approuver, tapez /uqac init video oui (de une à cinq minutes).")
+
+
 @reports_errors
 def setup_tool(args: dict | None = None, **_: Any) -> str:
     """The ``uqac_setup`` tool. ``list``: the missing items and how to ask about them. ``install``: install
     the items the user answered Yes to. Only items missing right now can be installed."""
     args = args or {}
     action = str(args.get("action") or "list").lower()
+    if action == "install" and args.get("items") == ["video"]:  # /uqac init video: not one of the items below
+        from . import phase_video
+        return phase_video.install_renderer()
     items = _menu_items()
     pending = [(k, n, t) for k, n, t in items if t]
     if action == "list":
@@ -1569,7 +1596,7 @@ SETUP_TOOL_SCHEMA = {
         "properties": {
             "action": {"type": "string", "enum": ["list", "install", "backup_folder", "restart", "update"]},
             "items": {"type": "array", "items": {"type": "string"},
-                      "description": "For install: the item names the user answered Yes to."},
+                      "description": "For install: the item names the user answered Yes to; « video » alone, only for /uqac init video."},
             "name": {"type": "string",
                      "description": "For backup_folder: the name the user chose for their folder in the skills repository."},
         },
@@ -1585,6 +1612,8 @@ def init(args: str = "", session_key: str = "", ctx=None) -> str:
     words = [w.strip(",") for w in args.split() if w.strip(",")]
     if words and words[0].lower() == "confirm":  # the older form, /uqac init confirm <name>
         words = words[1:]
+    if words and words[0].lower() in ("video", "vidéo"):
+        return init_video(" ".join(words[1:2]), session_key, ctx)
     items = _menu_items()
     if words and words[0].lower() == "allow":  # the older form: the permission is now given by /uqac init
         words = []
@@ -2853,6 +2882,13 @@ PHASE_SUMMARY_RULE = ("Phase summary: once the last step of a phase is done and 
                       "user it plays at the top of the phase in the UQAC Projets page.")
 
 
+VIDEO_RULE = ("Phase video (« phase »): a presentation video of 2 to 3 minutes of a finished phase, for the client and UQAC management, "
+              "only when the user said yes to it or asks for it, and only from the documents of that phase. « video_brief »: what to "
+              "write and from which files; « video_scenario » (« scenes »): checks and keeps it, and gives the question to ask; "
+              "« video_render » (« gate »: the user's answer) makes it in the background; « video_status »: where it stands, or keeps "
+              "« Plus tard » / « Pas pour cette phase » (« gate »).")
+
+
 def phase_finished(root: Path, phase: int) -> bool:
     """Every step of the phase is done on its board (a phase without a board is not started)."""
     if _board_slug_for(_project_name(root), phase) not in _boards():
@@ -2887,7 +2923,8 @@ def phase_summary(root: Path, phase: int, summary: str, audio: str) -> str:
         return f"✗ Résumé de la phase non enregistré ({exc})."
     spoken = step_audio.record(folder, 0, PHASE_SUMMARY, f"Projet {_project_name(root)}. Résumé de la phase {phase}, "
                                                          f"{_phase_name(phase)}.\n\n{audio}")
-    return f"✓ Résumé écrit de la phase : {path.relative_to(root).as_posix()}\n{spoken}"
+    from . import phase_video
+    return f"✓ Résumé écrit de la phase : {path.relative_to(root).as_posix()}\n{spoken}" + phase_video.offer(root, phase)
 
 
 def gated_card_done(root: Path, phase: int, key: str, summary: str, audio: str | None, gate: str) -> str:
@@ -3939,6 +3976,8 @@ def project_state(root: Path) -> str:
     else:
         lines.append("Aucune : reconstruis où on en est à partir des fichiers ci-dessous.")
     lines += _page_requests(root)
+    from . import phase_video
+    lines += phase_video.resume_lines(root)
     lines += ["", "## Tableau kanban de la phase (les étapes, dans l'ordre du processus)"]
     cards = _board_cards(root, phase)
     if cards is None:
@@ -4257,14 +4296,15 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
                       "list_references", "save_state", "resume", "list_projects", "card_wait", "card_start", "card_note", "card_reopen",
                       "card_add", "create_sourcebook", "restart_phase", "card_audio", "card_gate", "step_summary", "phase_summary", "project_goal", "phase_sourcebook",
                       "facts", "web_refs", "page_request_done", "compare_versions", "milestones", "task_board",
-                      "save_document", "read_document", "independent_review"):
+                      "save_document", "read_document", "independent_review", "video_brief", "video_scenario", "video_render", "video_status"):
         return ("Unknown action. Use « create », « create_sourcebook », « pick_folder », « pick_file », « save_file », « start_phase », "
                 "« card_done », « step_summary », « phase_summary », « project_goal », « write_fiche », « write_dossier », « write_affaires », « open_file », « read_fiche », "
                 "« read_dossier », « read_affaires », "
                 "« list_references », « save_state », "
                 "« resume », « list_projects », « card_wait », « card_start », « card_note », « card_reopen », « card_add », "
                 "« card_audio », « card_gate », « phase_sourcebook », « web_refs », « facts », « compare_versions », « milestones », « task_board », "
-                "« save_document », « read_document », « independent_review » or « page_request_done ».")
+                "« save_document », « read_document », « independent_review », « video_brief », « video_scenario », "
+                "« video_render », « video_status » or « page_request_done ».")
     root = _uqac_root(str(args.get("project") or ""))
     if root is None:
         return "✗ « project » must be the full path of a UQAC project folder (its AGENTS.md has « Type : UQAC »)."
@@ -4276,7 +4316,7 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
         if action in ("save_state", "resume", "card_wait", "card_start", "card_note", "card_reopen", "card_add",
                       "card_done", "card_audio", "card_gate", "step_summary", "phase_summary", "project_goal", "phase_sourcebook", "web_refs", "facts",
                       "page_request_done", "compare_versions", "milestones", "task_board", "save_document", "read_document",
-                      "independent_review") and not args.get("phase"):
+                      "independent_review", "video_brief", "video_scenario", "video_render", "video_status") and not args.get("phase"):
             phase = _current_phase_of(root)
     except (TypeError, ValueError):
         phase = 0
@@ -4343,6 +4383,12 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
         return start_phase(root, phase)
     if action == "phase_summary":
         return phase_summary(root, phase, str(args.get("summary") or ""), str(args.get("audio") or ""))
+    if action.startswith("video_"):
+        from . import phase_video
+        gate = str(args.get("gate") or "")
+        return (phase_video.brief(root, phase) if action == "video_brief" else
+                phase_video.save_scenario(root, phase, args.get("scenes")) if action == "video_scenario" else
+                phase_video.start(root, phase, gate) if action == "video_render" else phase_video.status(root, phase, gate))
     if action == "project_goal":
         return set_project_goal(root, str(args.get("summary") or ""))
     if action == "restart_phase":
@@ -4430,13 +4476,15 @@ PROJECT_TOOL_SCHEMA = {
                     "« page_request_done » (« path », « summary »): close a request the user made in the UQAC Projets page, "
                     "listed by « resume », once it is done. action « facts »: the facts the phase's document needs. "
                     + FACT_RULE + " " + GATE_RULE + " " + PHASE_SUMMARY_RULE + " "
-                    + GOAL_RULE + " " + WEB_REFS_RULE),
+                    + GOAL_RULE + " " + WEB_REFS_RULE + " " + VIDEO_RULE),
     "parameters": {
         "type": "object",
         "properties": {
             "action": {"type": "string", "enum": ["create", "create_sourcebook", "restart_phase", "pick_folder", "pick_file", "save_file", "start_phase", "card_done", "card_audio", "step_summary", "phase_summary", "project_goal", "write_fiche", "write_dossier", "write_affaires", "open_file", "read_fiche", "read_dossier", "read_affaires", "list_references", "save_state", "resume", "list_projects",
                                                    "card_wait", "card_start", "card_note", "card_reopen", "card_add", "card_gate", "phase_sourcebook", "web_refs", "facts", "page_request_done", "compare_versions",
-                                                   "milestones", "task_board", "save_document", "read_document", "independent_review"]},
+                                                   "milestones", "task_board", "save_document", "read_document", "independent_review",
+                                                   "video_brief", "video_scenario", "video_render", "video_status"]},
+            "scenes": {"type": "array", "items": {"type": "object"}, "description": "video_scenario: the scenes, with the fields video_brief gives."},
             "document": {"type": "string", "enum": [d.kind for d in DELIVERABLES], "description": "save_document, read_document, compare_versions, independent_review: which deliverable (default: the main one of the phase)."},
             "milestones": {"type": "array", "items": {"type": "string"}, "description": "milestones: the names of the execution's milestones, in order."},
             "tasks": {"type": "array", "items": {"type": "object", "properties": {
@@ -4455,7 +4503,7 @@ PROJECT_TOOL_SCHEMA = {
                       "description": "facts: what the user said of each fact the phase needs; leave out to list the facts and where each stands."},
             "refs": {"type": "array", "items": {"type": "object", "properties": {"url": {"type": "string"}, "title": {"type": "string"}, "note": {"type": "string"}}, "required": ["url"]},
                      "description": "web_refs: every web page found during the phase (web search, page read, deep research), each with its URL, its title and what it brought."},
-            "gate": {"type": "string", "description": f"card_done, card_gate: the user's answer to the step gate, as chosen: « {GATE_ACCEPT} » (card_done), « {GATE_BACK} » or « {GATE_PAUSE} » (card_gate); an approval step: its decision."},
+            "gate": {"type": "string", "description": f"card_done, card_gate: the user's answer to the step gate, as chosen: « {GATE_ACCEPT} » (card_done), « {GATE_BACK} » or « {GATE_PAUSE} » (card_gate); an approval step: its decision. video_render, video_status: the user's answer about the video."},
             "path": {"type": "string", "description": "save_file: full path of the file or folder the user attached. open_file: full path of the project's document to open. read_fiche: the .docx to read (default: the latest version). page_request_done: the request's path, as « resume » gives it. save_document: the Word file you made. read_document: the .docx to read."},
             "versions": {"type": "string", "description": "compare_versions: the two versions, e.g. « 1-3 » (default: the last two)."},
             "title": {"type": "string", "description": "pick_folder, pick_file: the question shown in the dialog's title bar. card_add: the new step's title."},
@@ -4730,7 +4778,7 @@ def make_chat_command(ctx):
 def setup_cli(subparser) -> None:
     subs = subparser.add_subparsers(dest="uqac_action")
     p = subs.add_parser("init", help="Installer l'agent et les plugins UQAC : demande avant chacun")
-    p.add_argument("words", nargs="*", default=[], help="numéros ou noms à approuver, ou `all` (sans question)")
+    p.add_argument("words", nargs="*", default=[], help="numéros ou noms à approuver, `all` (sans question), ou `video` (vidéos des phases)")
     subs.add_parser("update", help="Mettre le plugin UQAC à jour depuis GitHub, dans chaque agent")
     subs.add_parser("update-agents", help="Mettre les agents UQAC installés à la version fournie avec le plugin")
     subs.add_parser("status", help="L'état des plugins UQAC dans chaque agent")

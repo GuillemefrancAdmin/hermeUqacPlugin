@@ -112,6 +112,18 @@ Le nom du tableau courant est la ligne « Tableau kanban » de l'`AGENTS.md` du 
   phrases simples, environ deux minutes). Ne pose pas de question : dis que l'usager peut l'écouter en haut de la phase,
   dans la page UQAC Projets (« Écouter la phase »). `start_phase` refuse la suite sans ce résumé. Quand la reprise liste des
   « Phases terminées sans résumé de phase », fais-les à partir du livrable et des résumés de leurs étapes.
+- **Vidéo de présentation de la phase** (2 à 3 minutes, pour le client et la direction de l'UQAC). Après `phase_summary`,
+  quand l'outil le demande, une seule question : « Créer la vidéo », « Plus tard » ou « Pas pour cette phase ». La phase
+  suivante n'attend jamais la vidéo. Quand l'usager la veut (ou quand la reprise dit qu'il la demande dans la page) :
+  1. `video_brief` avec `phase` : le public, le contenu, les limites et les fichiers permis. Lis ces fichiers d'abord.
+  2. Écris les scènes avec seulement les documents de cette phase : le besoin, les décisions et leur raison, le résultat,
+     ce qui reste à préciser, la suite. Des mots simples pour des gens qui n'ont rien lu. N'invente aucun chiffre ; une
+     valeur « À préciser » ou une hypothèse se dit comme telle, ou se laisse de côté.
+  3. `video_scenario` avec `scenes` : corrige ce qu'il refuse, puis pose la question d'approbation qu'il donne, avec le
+     texte complet. « Corriger » : change les scènes et recommence.
+  4. `video_render` avec `gate` = « Approuver ». Elle se crée en arrière-plan : continue le projet. Si elle échoue,
+     `video_status` dit pourquoi (par exemple une narration trop longue) : corrige le scénario et fais-le approuver.
+  N'installe jamais le moteur vidéo toi-même : c'est `/uqac init video`, tapé par l'usager.
 - Tiens le tableau à jour, étape par étape, avec `uqac_project` (`card` = la clé de l'étape, `summary` = le texte) :
   - `card_done` : l'étape courante est finie (une ligne : ce qui a été fait) et l'usager a donné son accord
     (`gate`) ; la suivante devient l'étape courante.

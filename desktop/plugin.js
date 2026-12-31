@@ -1861,6 +1861,44 @@ function StepsPanel({ data, phase }) {
     openId && data.project && h(CardDialog, { project: data.project, phase, taskId: openId, numbers: new Map(cards.map((x) => [x.id, x.number])), onClose: () => setOpenId(null), onOpen: setOpenId }))
 }
 
+/** The presentation video of a finished phase, for the client and management. The agent makes it: the page keeps the
+ * request, opens its chat, and shows where it stands (the project is read again every 15 s). */
+function VideoSection({ data, phase }) {
+  const [busy, setBusy] = useState(false)
+  const v = phase.video
+  if (!v || !data.project) return null
+  const f = v.file
+  const ask = async () => {
+    setBusy(true)
+    try {
+      await backendFetch(`/workspace/${encodeURIComponent(data.project.id)}/phase-video`, { method: 'POST', body: { phase: phase.number } })
+      await resume(data.project)
+      refreshProject(data.project)
+    } catch (e) {
+      host.notify?.({ kind: 'error', message: backendMessage(e) })
+    } finally {
+      setBusy(false)
+    }
+  }
+  const length = f?.seconds ? `${Math.floor(f.seconds / 60)} min ${String(f.seconds % 60).padStart(2, '0')} s` : ''
+  return h(Section, { title: 'Vidéo de présentation', icon: 'play', aside: 'Pour le client et la direction' },
+    h('div', { className: 'uqac-row-between', style: { flexWrap: 'wrap', gap: 10 } },
+      h('div', { className: 'flex flex-col gap-1' },
+        f
+          ? h('span', {}, h('span', { className: 'uqac-strong' }, `V${f.version}`), h('span', { className: 'uqac-muted' }, [length, ago(f.made)].filter(Boolean).map((t) => ` · ${t}`).join('')))
+          : !v.running && h('span', { className: 'uqac-muted' }, 'Une vidéo de 2 à 3 minutes, faite seulement avec les documents de cette phase. Vous approuvez son texte avant.'),
+        f?.outdated && h('span', {}, h(Chip, { tone: 'is-waiting', dot: true, title: 'Le livrable ou une étape de la phase a changé depuis' }, 'Pas à jour')),
+        v.running && h('span', { role: 'status' }, h(Chip, { tone: 'is-current', dot: true }, `En cours : ${v.stage_label}`)),
+        v.stage === 'echec' && h('span', { style: { color: 'var(--uqac-attention)' } }, `La dernière création a échoué : ${v.error}`),
+        v.stage === 'interrompue' && h('span', { style: { color: 'var(--uqac-attention)' } }, 'Hermes s\u2019est arrêté pendant la création. L\u2019agent peut la relancer sans nouvel accord.'),
+        v.offer === 'demandée' && !v.running && h('span', { className: 'uqac-muted' }, 'Demandée : l\u2019agent prépare le scénario à approuver, dans sa conversation.'),
+        v.warnings.map((w) => h('span', { key: w, className: 'uqac-muted uqac-small' }, `⚠ ${w}`)),
+        !v.ready && h('span', { className: 'uqac-muted' }, 'Pour créer des vidéos, tapez ', h('code', {}, '/uqac init video'), ' dans une conversation.')),
+      h('div', { className: 'flex gap-2', style: { flexWrap: 'wrap' } },
+        f && h(Button, { size: 'sm', title: f.path, onClick: () => openInWindows(data.project, 'file', { path: f.path }), children: h(Inl, { icon: 'play', size: 13 }, 'Regarder') }),
+        v.ready && !v.running && !v.reopened && h(Button, { size: 'sm', variant: f ? 'outline' : undefined, disabled: busy, onClick: ask, children: f ? 'Refaire la vidéo' : 'Créer la vidéo' }))))
+}
+
 // « Avancement » : the LGGRI overview diagram (docs/diagrams/1. Vue d'ensemble LGGRI.drawio), the six
 // phases, as stops on one line: the phases done in their colour, the current one ringed, the later ones faded.
 function PhasesPanel({ data, onOpenPhase }) {
@@ -2451,7 +2489,7 @@ const DASHBOARD = {
     folded: [HistorySection]
   },
   phase: {
-    top: [StepsPanel],
+    top: [StepsPanel, VideoSection],
     main: [PeopleSection, PhaseProgressSection, WaitingSection, DeliverablesSection, TimelineSection],
     side: [ResumeSection, PhaseSourceBookSection, FiguresSection],
     folded: [HistorySection, RestartSection]
@@ -3323,7 +3361,7 @@ function UqacPage() {
 }
 
 // ---------------------------------------------------------------------------
-// « Quelque chose vous attend »: the sidebar entry's count and bell, and Windows notifications (Hermes shows them only
+// « Quelque chose vous attend »: the sidebar entry's bell (its number is that of the active projects), and Windows notifications (Hermes shows them only
 // while the user is elsewhere). Runs while the plugin is on, whether the page is open or not.
 // ---------------------------------------------------------------------------
 
@@ -3333,19 +3371,20 @@ const QUESTION_WARN_MS = 20 * 60000
 
 function watchProjects(ctx) {
   let nav = null
-  let shown = -1
+  let shown = null
+  let active = 0  // projects not finished
   let known = null  // what was already waiting: no notification for it
   let waiting = 0
   const questions = new Map()  // chat -> { ids of its open questions, timer }
 
   const showCount = () => {
-    const n = Math.max(waiting, questions.size)  // a waiting step and its question are the same thing to answer
-    if (n === shown) return
-    shown = n
+    const bell = waiting > 0 || questions.size > 0
+    if (`${active} ${bell}` === shown) return
+    shown = `${active} ${bell}`
     nav?.()
     nav = ctx.register({
       id: 'nav', area: SIDEBAR_NAV_AREA, order: 45,
-      data: { path: ROUTE, label: n ? `UQAC Projets (${n})` : 'UQAC Projets', codicon: n ? 'bell-dot' : 'checklist' }
+      data: { path: ROUTE, label: active ? `UQAC Projets (${active})` : 'UQAC Projets', codicon: bell ? 'bell-dot' : 'checklist' }
     })
   }
   const tell = (title, body, inApp) => {
@@ -3371,6 +3410,7 @@ function watchProjects(ctx) {
     }
     known = new Set(now.keys())
     waiting = now.size
+    active = projects.filter((p) => !p.done).length
     showCount()
   }
 

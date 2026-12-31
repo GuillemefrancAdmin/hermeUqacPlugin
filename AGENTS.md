@@ -25,6 +25,7 @@ Never test on the user's real Hermes: no `hermes` command, no `scripts/reset-her
 | `docx_compare.py` | the comparison copy of two versions (Word tracked changes) and what the user wrote in it |
 | `doc_review.py` | reads a deliverable for the page (unknown values, solutions, text) and keeps the page's requests |
 | `step_audio.py` | the spoken summary of a step |
+| `phase_video.py` | the presentation video of a finished phase: scenario, slides, rendering, ComfyUI pictures |
 | `dashboard/plugin_api.py` | the routes of the UQAC Projets page |
 | `desktop/plugin.js` | the UQAC Projets page |
 | `agents/` | the `uqac` agent, its skills, the phases and their steps |

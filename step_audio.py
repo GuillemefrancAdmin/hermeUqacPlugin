@@ -206,6 +206,17 @@ def _windows(text: str, out: Path) -> Path:
 def speak(text: str, target: Path) -> tuple[Path | None, str, list[str]]:
     """Say *text* into *target* (.mp3; .wav by the Windows voice), with the first voice that works. Returns the
     recording (None when no voice could), the voice used when it is not the chosen one (""), and what failed."""
+    paths, instead, errors = _speak([text], [target])
+    return (paths[0] if paths else None), instead, errors
+
+
+def record_all(texts: list[str], folder: Path) -> tuple[list[Path], str, list[str]]:
+    """Say *texts* into *folder*/voix<n>, all with the same voice: when it fails partway, everything is said again with
+    the next one. Returns what ``speak`` does, with every recording ([] when no voice could)."""
+    return _speak(texts, [folder / f"voix{n}.mp3" for n in range(len(texts))])
+
+
+def _speak(texts: list[str], targets: list[Path]) -> tuple[list[Path], str, list[str]]:
     errors: list[str] = []
     # Edge twice (a dropped connection is common), then the others; every voice must speak French
     voices = (("voix Edge", _edge), ("voix Edge, 2e essai", _edge), ("synthèse vocale de Hermes", _hermes),
@@ -220,13 +231,17 @@ def speak(text: str, target: Path) -> tuple[Path | None, str, list[str]]:
         voices = ((own, _server), *voices)
     for name, make in voices:
         try:
-            made = make(text, target)
+            paths = []
+            for text, target in zip(texts, targets):
+                made = make(text, target)
+                paths.append(made if isinstance(made, Path) else target)
             instead = name if errors and name != own and (own or errors[0].startswith("réglage")) else ""
-            return made if isinstance(made, Path) else target, instead, errors
+            return paths, instead, errors
         except Exception as exc:  # noqa: BLE001 — try the next voice
             errors.append(f"{name} : {str(exc).strip()[:160] or type(exc).__name__}")
-            target.unlink(missing_ok=True)
-    return None, "", errors
+            for target in targets:
+                target.unlink(missing_ok=True)
+    return [], "", errors
 
 
 GOAL_LOCK = threading.Lock()  # two clicks: one recording at a time, the second finds the first one's

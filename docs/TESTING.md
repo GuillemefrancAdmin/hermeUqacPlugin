@@ -87,6 +87,10 @@ Simulated:
 - file and folder dialogs: `answer_next_dialog` answers; without an answer, the user closed the dialog;
 - the voice: the .mp3 is a stub, its .txt transcript is real;
 - SourceBook: notebooks in memory; web pages are not fetched;
+- the phase videos: a small stand-in .mp4 and lengths computed from the text, without Node.js, browser or FFmpeg
+  (`sb.renderer()` installs the stand-in, `sb.speech_rate` and `sb.program_fails` simulate a long narration or a failure).
+  ComfyUI is a stand-in the check starts on this computer. No check proves that the real renderer works:
+  `python testing/render_sample.py` does, with the renderer installed by `/uqac init video`;
 - opening a file, a folder or Word: only recorded in `outside_calls`.
 
 Refused, and recorded in `outside_calls`: starting any program, reaching the network, and writing outside the

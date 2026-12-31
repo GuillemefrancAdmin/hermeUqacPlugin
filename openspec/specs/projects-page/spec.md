@@ -177,7 +177,7 @@ The home SHALL offer a third layout, « Portefeuille »: the projects on one tim
 - **THEN** its line carries a mark at that date and « Dernier jalon : 2027-03-20 »
 
 ### Requirement: Alerts when the agent waits
-The page's entry in the sidebar SHALL count what waits for the user (« UQAC Projets (1) », with a bell). When a project starts waiting, or when a question of the uqac agent will expire in about 10 minutes, a Windows notification SHALL say so; Hermes shows it only while the user is away from the app. The question's reminder SHALL also show in the app. What already waited when the app started, a question already answered and the questions of other agents SHALL NOT notify.
+The page's entry in the sidebar SHALL give the number of active projects, those not finished (« UQAC Projets (3) »), and its icon SHALL be a bell while something waits for the user. When a project starts waiting, or when a question of the uqac agent will expire in about 10 minutes, a Windows notification SHALL say so; Hermes shows it only while the user is away from the app. The question's reminder SHALL also show in the app. What already waited when the app started, a question already answered and the questions of other agents SHALL NOT notify.
 
 #### Scenario: Question left open
 - **WHEN** a question of the uqac agent, open for 30 minutes at most, has no answer after 20 minutes
