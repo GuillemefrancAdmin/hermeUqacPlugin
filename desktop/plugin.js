@@ -1861,18 +1861,48 @@ function StepsPanel({ data, phase }) {
     openId && data.project && h(CardDialog, { project: data.project, phase, taskId: openId, numbers: new Map(cards.map((x) => [x.id, x.number])), onClose: () => setOpenId(null), onOpen: setOpenId }))
 }
 
-/** The presentation video of a finished phase, for the client and management. The agent makes it: the page keeps the
- * request, opens its chat, and shows where it stands (the project is read again every 15 s). */
+/** The text of a phase's video: each slide and what is said, then the user's decision on exactly this text. */
+function VideoText({ text, busy, onApprove, onCorrect, onClose }) {
+  const [correcting, setCorrecting] = useState(false)
+  const [wish, setWish] = useState('')
+  return h('div', { className: 'flex flex-col', style: { gap: 12 } },
+    text.outdated && h('span', { style: { color: 'var(--uqac-attention)' } }, 'Le livrable de la phase a changé depuis que ce texte a été écrit.'),
+    h('ol', { className: 'uqac-rows', 'aria-label': 'Texte de la vidéo', style: { listStyle: 'none', margin: 0, padding: 0 } }, text.slides.map((s, i) => h('li', { key: i, className: 'uqac-row', style: { alignItems: 'flex-start' } },
+      h('span', { className: 'uqac-muted', style: { minWidth: 20 } }, String(i + 1)),
+      h('div', { className: 'uqac-grow flex flex-col gap-1' },
+        h('span', { className: 'uqac-strong' }, s.lines[0]),
+        s.lines.slice(1).map((l, n) => h('span', { key: n }, l)),
+        h('span', { style: { marginTop: 4 } }, h('span', { className: 'uqac-muted' }, 'Voix : '), s.narration),
+        s.image && h('span', { className: 'uqac-muted uqac-small' }, `Décor dessiné par IA : ${s.image}`),
+        h('span', { className: 'uqac-muted uqac-small' }, `Sources : ${s.sources.join(', ')}`))))),
+    h('span', { className: 'uqac-muted uqac-small' }, `Voix : ${text.voice}`),
+    correcting && h('textarea', {
+      className: 'uqac-input uqac-focus', rows: 3, maxLength: 2000, value: wish, 'aria-label': 'Ce qu\u2019il faut changer', style: { width: '100%', height: 'auto', padding: 10 },
+      placeholder: 'Ce qu\u2019il faut changer, par exemple : « Diapositive 3 : enlever les prix ». L\u2019agent corrige, puis vous relisez.', onChange: (e) => setWish(e.target.value)
+    }),
+    h('div', { className: 'flex gap-2', style: { flexWrap: 'wrap' } },
+      !correcting && !text.made && h(Button, { size: 'sm', disabled: busy, onClick: onApprove, children: text.waiting ? 'Approuver et créer la vidéo' : 'Lancer la vidéo' }),
+      correcting
+        ? h(Button, { size: 'sm', disabled: busy || wish.trim().length < 3, onClick: () => onCorrect(wish.trim()), children: 'Envoyer à l\u2019agent' })
+        : h(Button, { size: 'sm', variant: 'outline', disabled: busy, onClick: () => setCorrecting(true), children: 'Demander une correction' }),
+      h(Button, { size: 'sm', variant: 'ghost', onClick: correcting ? () => setCorrecting(false) : onClose, children: correcting ? 'Annuler' : 'Fermer le texte' })))
+}
+
+/** The presentation video of a finished phase, for the client and management. The agent writes its text; the user reads and
+ * approves it here (or in the chat), which makes the video. The project is read again every 15 s. */
 function VideoSection({ data, phase }) {
   const [busy, setBusy] = useState(false)
+  const [reading, setReading] = useState(false)
   const v = phase.video
   if (!v || !data.project) return null
   const f = v.file
-  const ask = async () => {
+  const text = v.text
+  const send = async (body) => {
     setBusy(true)
     try {
-      await backendFetch(`/workspace/${encodeURIComponent(data.project.id)}/phase-video`, { method: 'POST', body: { phase: phase.number } })
-      await resume(data.project)
+      await backendFetch(`/workspace/${encodeURIComponent(data.project.id)}/phase-video`, { method: 'POST', body: { phase: phase.number, ...body } })
+      setReading(false)
+      if (body.do !== 'approve') await resume(data.project)
       refreshProject(data.project)
     } catch (e) {
       host.notify?.({ kind: 'error', message: backendMessage(e) })
@@ -1890,13 +1920,18 @@ function VideoSection({ data, phase }) {
         f?.outdated && h('span', {}, h(Chip, { tone: 'is-waiting', dot: true, title: 'Le livrable ou une étape de la phase a changé depuis' }, 'Pas à jour')),
         v.running && h('span', { role: 'status' }, h(Chip, { tone: 'is-current', dot: true }, `En cours : ${v.stage_label}`)),
         v.stage === 'echec' && h('span', { style: { color: 'var(--uqac-attention)' } }, `La dernière création a échoué : ${v.error}`),
-        v.stage === 'interrompue' && h('span', { style: { color: 'var(--uqac-attention)' } }, 'Hermes s\u2019est arrêté pendant la création. L\u2019agent peut la relancer sans nouvel accord.'),
+        v.stage === 'interrompue' && h('span', { style: { color: 'var(--uqac-attention)' } }, 'Hermes s\u2019est arrêté pendant la création. Vous pouvez la relancer.'),
+        text?.waiting && !v.running && v.offer !== 'correction' && h('span', {}, h(Chip, { tone: 'is-waiting', dot: true }, 'Texte à approuver')),
+        v.offer === 'correction' && !v.running && h('span', { className: 'uqac-muted' }, 'Correction demandée : l\u2019agent corrige le texte, dans sa conversation.'),
         v.offer === 'demandée' && !v.running && h('span', { className: 'uqac-muted' }, 'Demandée : l\u2019agent prépare le scénario à approuver, dans sa conversation.'),
         v.warnings.map((w) => h('span', { key: w, className: 'uqac-muted uqac-small' }, `⚠ ${w}`)),
         !v.ready && h('span', { className: 'uqac-muted' }, 'Pour créer des vidéos, tapez ', h('code', {}, '/uqac init video'), ' dans une conversation.')),
       h('div', { className: 'flex gap-2', style: { flexWrap: 'wrap' } },
         f && h(Button, { size: 'sm', title: f.path, onClick: () => openInWindows(data.project, 'file', { path: f.path }), children: h(Inl, { icon: 'play', size: 13 }, 'Regarder') }),
-        v.ready && !v.running && !v.reopened && h(Button, { size: 'sm', variant: f ? 'outline' : undefined, disabled: busy, onClick: ask, children: f ? 'Refaire la vidéo' : 'Créer la vidéo' }))))
+        v.ready && !v.running && !v.reopened && v.stage === 'interrompue' && text && !text.waiting && h(Button, { size: 'sm', disabled: busy, onClick: () => send({ do: 'approve', sha: text.sha }), children: 'Relancer' }),
+        text && !v.running && !reading && h(Button, { size: 'sm', variant: text.waiting && v.offer !== 'correction' ? undefined : 'outline', onClick: () => setReading(true), children: text.waiting ? 'Lire et approuver le texte' : 'Lire le texte' }),
+        v.ready && !v.running && !v.reopened && !text?.waiting && h(Button, { size: 'sm', variant: f || text ? 'outline' : undefined, disabled: busy, onClick: () => send({ do: 'ask' }), children: f ? 'Refaire la vidéo' : 'Créer la vidéo' }))),
+    reading && text && !v.running && h(VideoText, { text, busy, onApprove: () => send({ do: 'approve', sha: text.sha }), onCorrect: (correction) => send({ do: 'correct', correction }), onClose: () => setReading(false) }))
 }
 
 // « Avancement » : the LGGRI overview diagram (docs/diagrams/1. Vue d'ensemble LGGRI.drawio), the six

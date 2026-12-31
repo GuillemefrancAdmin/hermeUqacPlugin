@@ -474,6 +474,49 @@ def video_rendered(sb: Sandbox) -> None:
     expect(not refused, "no program and no network", refused)
 
 
+@check
+def video_text_in_page(sb: Sandbox) -> None:
+    """The page shows a video's text; « Approuver » makes the video of exactly that text, « corriger » goes to the agent."""
+    sb.renderer()
+    project = _finished_phase(sb)
+    view, route = f"/workspace/{project['id']}/phases", f"/workspace/{project['id']}/phase-video"
+
+    def seen() -> dict[str, Any]:
+        return get(sb, view)["phases"][0]["video"]
+
+    expect(seen()["text"] is None, "no text yet")
+    post(sb, route, {"phase": 1, "do": "approve", "sha": "x"}, 409, "no_video")
+    post(sb, route, {"phase": 1, "do": "correct", "correction": "Plus court"}, 409, "no_video")
+    post(sb, route, {"phase": 1})
+    ok(_video(sb, project, "scenario", scenes=_scenes()))
+    text = seen()["text"]
+    expect(text["waiting"] and not text["made"] and seen()["offer"] == "" and len(text["slides"]) == 6, "it waits for the user", text)
+    expect(text["slides"][2]["lines"] == ["Le budget", "• 48 000 $ : demandés"] and text["slides"][0]["narration"].startswith("Voici"), "every word", text)
+    has(sb.tool(TOOL, {"action": "resume", "project": project["folder"]}), "attend l'approbation", "N'en écris pas un autre")
+    has(post(sb, route, {"phase": 1}, 409)["error"]["message"], "attend déjà votre approbation")
+
+    post(sb, route, {"phase": 1, "do": "correct", "correction": " "}, 409)
+    post(sb, route, {"phase": 1, "do": "correct", "correction": "Enlever le budget"})
+    has(sb.tool(TOOL, {"action": "resume", "project": project["folder"]}), "« Enlever le budget »", "video_brief")
+    has(_video(sb, project, "brief"), "« Enlever le budget »", "48 000 $")
+    scenes = _scenes()
+    scenes[2]["titre"] = "Le budget demandé"
+    ok(_video(sb, project, "scenario", scenes=scenes))
+    expect(seen()["offer"] == "" and seen()["text"]["waiting"], "corrected: to approve again", seen())
+    has(post(sb, route, {"phase": 1, "do": "approve", "sha": text["sha"]}, 409)["error"]["message"], "a changé")
+    post(sb, route, {"phase": 1, "do": "approve"}, 409)
+    post(sb, route, {"phase": 1, "do": "other"}, 400, "bad_request")
+    expect(not sb.programs, "nothing is made before the approval")
+    post(sb, route, {"phase": 1, "do": "approve", "sha": seen()["text"]["sha"]})
+    for _ in range(100):
+        if not seen()["running"]:
+            break
+        time.sleep(0.05)
+    done = seen()
+    expect(done["file"] and done["file"]["version"] == 1 and done["text"]["made"] and not done["text"]["waiting"], "made from the page", done)
+    post(sb, route, {"phase": 1})  # « Refaire »
+
+
 def _no_voice(text: str, out: Path) -> None:
     raise RuntimeError("muette")
 

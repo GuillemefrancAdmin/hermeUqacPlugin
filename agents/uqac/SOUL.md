@@ -120,7 +120,8 @@ Le nom du tableau courant est la ligne « Tableau kanban » de l'`AGENTS.md` du 
      ce qui reste à préciser, la suite. Des mots simples pour des gens qui n'ont rien lu. N'invente aucun chiffre ; une
      valeur « À préciser » ou une hypothèse se dit comme telle, ou se laisse de côté.
   3. `video_scenario` avec `scenes` : corrige ce qu'il refuse, puis pose la question d'approbation qu'il donne, avec le
-     texte complet. « Corriger » : change les scènes et recommence.
+     texte complet. « Corriger » : change les scènes et recommence. L'usager peut aussi lire, approuver ou corriger ce
+     texte dans la page UQAC Projets : quand la reprise dit qu'un texte attend, ne le remplace pas par un autre.
   4. `video_render` avec `gate` = « Approuver ». Elle se crée en arrière-plan : continue le projet. Si elle échoue,
      `video_status` dit pourquoi (par exemple une narration trop longue) : corrige le scénario et fais-le approuver.
   N'installe jamais le moteur vidéo toi-même : c'est `/uqac init video`, tapé par l'usager.

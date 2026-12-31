@@ -55,6 +55,8 @@ PICTURE_TIMEOUT_S = 240
 READABLE = {".docx", ".md", ".txt", ".csv"}
 LEFT_OUT = {FOLDER, "_archive", "comparaisons"}  # folders of a phase that are not its documents
 APPROVE, CORRECT, LATER, NEVER = "Approuver", "Corriger", "Plus tard", "Pas pour cette phase"
+ASKED, CORRECTION = "demandée", "correction"  # « offer » in etat.json: what the user asked for in the page
+CORRECTION_MAX = 2000
 HUES = {1: "#6366f1", 2: "#8b5cf6", 3: "#b84fd3", 4: "#dc4f93", 5: "#ea6a57", 6: "#d98e2b"}  # desktop/plugin.js PHASE_LOOK
 SKIES = {1: "#4b48cc", 2: "#6b3fd4", 3: "#9638b8", 4: "#bb367c", 5: "#c2463c", 6: "#a8611c"}
 INSTALL_HINT = "/uqac init video"
@@ -84,6 +86,7 @@ def _ua() -> Any:
 
 
 def _audio() -> Any:
+    """step_audio; the dashboard replaces this one too."""
     from . import step_audio
     return step_audio
 
@@ -382,7 +385,17 @@ def brief(root: Path, phase: int) -> str:
             f"markdown\n- sources : les fichiers d'où elle vient{pictures}\n\n"
             "Nombres : en chiffres, et seulement ceux qu'une source de la scène contient ; un compte que tu fais toi-même s'écrit en "
             "lettres. Une valeur « À préciser », « déduit » ou « hypothèse » se laisse de côté ou se dit comme telle, sans montant.\n\n"
-            "Then call video_scenario with « scenes ».")
+            "Then call video_scenario with « scenes »." + _current_text(root, phase))
+
+
+def _current_text(root: Path, phase: int) -> str:
+    """The text already written, for a correction: only what the user asks changes."""
+    kept, asked = _read(_scenario_file(root, phase)), _read(_state_file(root, phase))
+    if not kept.get("scenes") or not (asked.get("offer") == CORRECTION or kept.get("approved") != kept.get("sha")):
+        return ""
+    wish = f" The user asked in the page for this correction: « {asked.get('correction')} »." if asked.get("offer") == CORRECTION else ""
+    return (f"\n\nA text is already written.{wish} Start from its scenes and change only what is asked:\n"
+            + json.dumps(kept["scenes"], ensure_ascii=False))
 
 
 def _voice_label() -> str:
@@ -394,7 +407,8 @@ def _voice_label() -> str:
             else "voix québécoise de Microsoft (le texte de la narration est envoyé à Microsoft)")
 
 
-def _scene_text(n: int, scene: dict[str, Any]) -> str:
+def _shown(scene: dict[str, Any]) -> list[str]:
+    """What a slide shows, line by line, its title first."""
     shown = []
     for name in KINDS[scene["kind"]]:
         value = scene.get(name)
@@ -407,7 +421,11 @@ def _scene_text(n: int, scene: dict[str, Any]) -> str:
                 shown.append("• " + " : ".join(p for p in parts if p) + (" (retenue)" if one.get("retenue") else ""))
             else:
                 shown.append(f"• {one}")
-    return (f"SCÈNE {n}\nÀ l'écran :\n" + "\n".join(shown) + f"\nNarration : {scene['narration']}"
+    return shown
+
+
+def _scene_text(n: int, scene: dict[str, Any]) -> str:
+    return (f"SCÈNE {n}\nÀ l'écran :\n" + "\n".join(_shown(scene)) + f"\nNarration : {scene['narration']}"
             + (f"\nDécor dessiné par IA : {scene['image']}" if scene.get("image") else "")
             + f"\nSources : {', '.join(scene['sources'])}")
 
@@ -422,6 +440,8 @@ def save_scenario(root: Path, phase: int, scenes: Any) -> str:
     _write(_scenario_file(root, phase), {
         "project": _ua()._project_name(root), "phase": phase, "written": time.time(), "deliverables": _marks(root, phase),
         "sha": _sha(clean), "approved": "", "scenes": clean})
+    if _read(_state_file(root, phase)).get("offer") in (ASKED, CORRECTION):  # done: the text now waits for the user
+        _update_state(root, phase, offer="", correction="")
     spoken = sum(len(s["narration"]) for s in clean)
     about = round(spoken / 15.5 + len(clean) * (LEAD_S + TAIL_S))
     text = "\n\n".join(_scene_text(n, s) for n, s in enumerate(clean, 1))
@@ -920,15 +940,18 @@ def _work(root: Path, phase: int, scenario: dict[str, Any]) -> None:
         shutil.rmtree(folder, ignore_errors=True)
 
 
-def start(root: Path, phase: int, gate: str = "", wait: bool = False) -> str:
-    """``video_render``: start the rendering of the approved scenario. *wait*: for the checks."""
-    if refused := _refusal(root, phase):
+def start(root: Path, phase: int, gate: str = "", wait: bool = False, finished: bool | None = None, sha: str = "") -> str:
+    """``video_render`` and the page's « Approuver »: start the rendering of the approved scenario. *wait*: for the checks;
+    *finished*: when the caller read the board; *sha*: the text the user read in the page, which must be the current one."""
+    if refused := _refusal(root, phase, finished):
         return refused
     if not renderer_ready():
         return f"✗ Le moteur vidéo n'est pas installé : l'usager tape {INSTALL_HINT}. Rien n'a été lancé."
     scenario = _read(_scenario_file(root, phase))
     if not scenario.get("scenes"):
         return "✗ Pas encore de scénario : video_brief, puis video_scenario."
+    if sha and sha != scenario.get("sha"):
+        return "✗ Le texte a changé depuis que vous l'avez lu : relisez-le, puis approuvez-le."
     if _sha(scenario["scenes"]) != scenario.get("sha"):
         return "✗ Le scénario a changé depuis qu'il a été montré : video_scenario de nouveau, puis demande l'accord de l'usager."
     if (gate or "").strip().lower().startswith(APPROVE.lower()):
@@ -946,11 +969,12 @@ def start(root: Path, phase: int, gate: str = "", wait: bool = False) -> str:
     if lock is None:
         job = _current_job() or {}
         return (f"✗ Une autre vidéo est en cours de création : projet « {job.get('project', '?')} », phase {job.get('phase', '?')}. "
-                "Réessaie quand elle est finie ; le scénario reste approuvé.")
+                "À relancer quand elle sera finie ; le texte reste approuvé.")
     try:
         _write(_data_dir() / "video-en-cours.json", {"project": _ua()._project_name(root), "folder": str(root), "phase": phase,
                                                      "started": time.time()})
-        _update_state(root, phase, stage="attente", started=time.time(), finished=None, error="", warnings=[], offer="")
+        _update_state(root, phase, stage="attente", started=time.time(), finished=None, error="", warnings=[], offer="",
+                      correction="")
     except BaseException:
         lock.free()
         raise
@@ -979,13 +1003,20 @@ def view(root: Path, phase: int, cards: list[dict[str, Any]] | None = None) -> d
     state = job_state(root, phase) if folder.is_dir() else {}
     out: dict[str, Any] = {"ready": renderer_ready(), "stage": state.get("stage") or "", "stage_label": STAGES.get(state.get("stage") or "", ""),
                            "running": state.get("stage") in RUNNING, "error": state.get("error") or "", "warnings": state.get("warnings") or [],
-                           "started": state.get("started"), "offer": state.get("offer") or "", "file": None}
+                           "started": state.get("started"), "offer": state.get("offer") or "", "file": None, "text": None}
+    kept = _read(_scenario_file(root, phase))
     if videos:
         last, about = videos[-1], _read(videos[-1].with_suffix(".json"))
         redone = [c for c in cards or [] if c.get("status") != "done" or float(c.get("completed_at") or 0) > float(about.get("written") or 0) + 1]
         out["file"] = {"name": last.name, "path": last.relative_to(root).as_posix(), "version": _version(last), "seconds": about.get("seconds"),
                        "made": about.get("made") or last.stat().st_mtime,
                        "outdated": bool(about) and (about.get("deliverables") != _marks(root, phase) or bool(redone))}
+    if kept.get("scenes"):  # the text, to read and approve in the page
+        made = _read(videos[-1].with_suffix(".json")).get("sha") if videos else None
+        out["text"] = {"sha": kept.get("sha"), "waiting": kept.get("approved") != kept.get("sha"), "made": made == kept.get("sha"),
+                       "written": kept.get("written"), "outdated": kept.get("deliverables") != _marks(root, phase), "voice": _voice_label(),
+                       "slides": [{"lines": _shown(s), "narration": s["narration"], "image": s.get("image") or "", "sources": s["sources"]}
+                                  for s in kept["scenes"]]}
     return out
 
 
@@ -1009,6 +1040,8 @@ def status(root: Path, phase: int, gate: str = "") -> str:
     if v["stage"] == "interrompue":
         lines.append("- Hermes s'est arrêté pendant la création : video_render la relance, sans nouvel accord.")
     lines += [f"⚠ {w}" for w in v["warnings"]]
+    if v["text"] and v["text"]["waiting"]:
+        lines.append("- Un texte attend l'approbation de l'usager, qui peut le lire et l'approuver dans la page UQAC Projets.")
     if len(lines) == 1:
         lines.append("- Pas encore de vidéo.")
     if not v["ready"]:
@@ -1034,15 +1067,26 @@ def offer(root: Path, phase: int) -> str:
             "and management.")
 
 
-def ask_from_page(root: Path, phase: int, finished: bool) -> str:
-    """The page's « Créer la vidéo »: kept for the agent, which reads it at « resume ». Returns why not, or ""."""
+def ask_from_page(root: Path, phase: int, finished: bool, correction: str | None = None) -> str:
+    """The page's « Créer la vidéo », or « Demander une correction » of its text: kept for the agent, which reads it at « resume ». Returns why not, or ""."""
     if refused := _refusal(root, phase, finished):
         return refused.removeprefix("✗ ")
     if not renderer_ready():
         return f"Le moteur vidéo n'est pas installé : tapez {INSTALL_HINT} dans une conversation."
     if job_state(root, phase).get("stage") in RUNNING:
         return "La vidéo de cette phase est déjà en cours de création."
-    _update_state(root, phase, offer="demandée")
+    kept = _read(_scenario_file(root, phase))
+    if correction is None and kept.get("scenes") and kept.get("approved") != kept.get("sha"):
+        return "Un texte attend déjà votre approbation : lisez-le, puis approuvez-le ou demandez une correction."
+    if correction is None:
+        _update_state(root, phase, offer=ASKED)
+        return ""
+    if not kept.get("scenes"):
+        return "Cette vidéo n'a pas encore de texte."
+    correction = correction.strip()
+    if not 3 <= len(correction) <= CORRECTION_MAX:
+        return f"Dites ce qu'il faut changer, en {CORRECTION_MAX} caractères au plus."
+    _update_state(root, phase, offer=CORRECTION, correction=correction)
     return ""
 
 
@@ -1053,12 +1097,19 @@ def resume_lines(root: Path) -> list[str]:
         if not (root / folder / FOLDER).is_dir():
             continue
         state = job_state(root, phase)
-        if state.get("offer") == "demandée":
+        kept = _read(_scenario_file(root, phase))
+        if state.get("offer") == CORRECTION:
+            lines.append(f"- Phase {phase} : l'usager vient de demander dans la page une correction du texte de sa vidéo : « {state.get('correction')} ». "
+                         f"Fais-la d'abord : video_brief avec « phase » {phase} (il redonne le texte actuel), puis video_scenario.")
+        elif state.get("offer") == ASKED:
             lines.append(f"- Phase {phase} : l'usager vient de demander sa vidéo dans la page. Fais-la d'abord : video_brief avec « phase » {phase}.")
         elif state.get("stage") == "echec":
             lines.append(f"- Phase {phase} : la vidéo a échoué : {state.get('error')}. Dis-le à l'usager et propose de corriger.")
         elif state.get("stage") == "interrompue":
             lines.append(f"- Phase {phase} : création interrompue ; propose de la relancer (video_render, déjà approuvée).")
+        elif kept.get("scenes") and kept.get("approved") != kept.get("sha") and state.get("offer") != NEVER:
+            lines.append(f"- Phase {phase} : le texte de la vidéo attend l'approbation de l'usager. Rappelle-lui qu'il peut le lire et l'approuver "
+                         "dans la page UQAC Projets (« Vidéo de présentation »). N'en écris pas un autre.")
     return ["", "## Vidéos de présentation des phases", *lines] if lines else []
 
 

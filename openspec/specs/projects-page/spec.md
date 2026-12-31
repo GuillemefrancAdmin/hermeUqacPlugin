@@ -388,7 +388,7 @@ A finished phase's view SHALL have a « Vidéo de présentation » section with 
 - **THEN** the section shows the current stage and updates by itself until it is done or failed
 
 ### Requirement: Asking for a phase's video from the page
-A finished phase SHALL offer « Créer la vidéo », or « Refaire la vidéo » when it has one. The page SHALL open the agent's chat with the request; it SHALL NOT write the scenario or start the rendering itself. Without the renderer, it SHALL show `/uqac init video` instead.
+A finished phase SHALL offer « Créer la vidéo », or « Refaire la vidéo » when it has one. The page SHALL open the agent's chat with the request; it SHALL NOT write the scenario itself. While a text waits for approval, it SHALL NOT ask for another one. Without the renderer, it SHALL show `/uqac init video` instead.
 
 #### Scenario: First video asked from the page
 - **WHEN** the user clicks « Créer la vidéo » on finished phase 1
@@ -397,3 +397,18 @@ A finished phase SHALL offer « Créer la vidéo », or « Refaire la vidéo » 
 #### Scenario: Renderer not installed
 - **WHEN** the renderer is not installed
 - **THEN** the section says that `/uqac init video` adds it, and has no « Créer la vidéo »
+
+### Requirement: Reading and approving the video's text in the page
+The section SHALL show the whole text of the video: what each slide shows, its narration, its picture's subject and its sources. « Approuver et créer la vidéo » SHALL start the rendering of exactly the text shown, and « Demander une correction » SHALL give the user's words to the agent, which corrects the text for a new approval.
+
+#### Scenario: Approved in the page
+- **WHEN** the user reads the text of phase 1's video and clicks « Approuver et créer la vidéo »
+- **THEN** the rendering starts, and the section shows its progress
+
+#### Scenario: Text changed since it was read
+- **WHEN** the agent saves another text while the user reads the first one, and the user approves
+- **THEN** nothing is rendered, and the user is asked to read the new text
+
+#### Scenario: Correction asked in the page
+- **WHEN** the user asks to remove the prices from slide 3
+- **THEN** the agent's chat opens with that request, and the corrected text waits for approval in the page

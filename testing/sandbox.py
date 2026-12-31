@@ -208,6 +208,7 @@ class Sandbox:
         api = self._module(PACKAGE + "_dashboard", REPO / "dashboard" / "plugin_api.py")
         self._replace_outside(api._uqac_agent())  # the dashboard loads its own copy of uqac_agent
         self._replace_outside(types.ModuleType("unused"), api._step_audio_module())  # and of step_audio
+        self._replace_renderer(api._phase_video_module())  # and of phase_video
         api._DESKTOP_VERSION.append("test sandbox")
         api._bring_to_front_later = lambda *_a, **_k: None
         os.startfile = lambda path, *_a, **_k: guard.record("open", str(path))

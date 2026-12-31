@@ -1239,7 +1239,7 @@ def _phase_video_module():
         module = importlib.util.module_from_spec(spec)
         sys.modules[name] = module
         spec.loader.exec_module(module)
-        module._ua = _uqac_agent
+        module._ua, module._audio = _uqac_agent, _step_audio_module
     return sys.modules[name]
 
 
@@ -1257,7 +1257,9 @@ def _phase_video(root: Path, number: int, cards: list[dict[str, Any]] | None) ->
 
 @router.post("/workspace/{project_id}/phase-video")
 def ask_phase_video(project_id: str, body: dict = Body(...)):
-    """« Créer la vidéo »: keeps the request for the agent, which prepares the scenario and asks for its approval."""
+    """The video of a finished phase, from the page. « do »: « ask » (the default) keeps « Créer la vidéo » for the agent, which
+    writes the text; « correct » keeps the user's « correction » of that text for it; « approve » starts the rendering of the
+    text the user just read (« sha »)."""
     root, error = _uqac_project_root(project_id)
     if error:
         return error
@@ -1265,8 +1267,15 @@ def ask_phase_video(project_id: str, body: dict = Body(...)):
     if not isinstance(phase, int) or isinstance(phase, bool) or not 1 <= phase <= len(ua.PHASE_FOLDERS):
         return _refuse("bad_phase", "Phase inconnue.")
     cards = _board_cards(ua._board_slug_for(ua._project_name(root), phase)) or []
+    video, finished, do = _phase_video_module(), bool(cards) and all(c["status"] == "done" for c in cards), body.get("do") or "ask"
+    if do not in ("ask", "correct", "approve"):
+        return _refuse("bad_request", "Demande inconnue.")
     try:
-        refused = _phase_video_module().ask_from_page(root, phase, bool(cards) and all(c["status"] == "done" for c in cards))
+        if do == "approve":
+            answer = video.start(root, phase, video.APPROVE, finished=finished, sha=str(body.get("sha") or "?"))
+            refused = answer.removeprefix("✗ ") if answer.startswith("✗") else ""
+        else:
+            refused = video.ask_from_page(root, phase, finished, str(body.get("correction") or "") if do == "correct" else None)
     except OSError as exc:
         return _refuse("not_saved", f"La demande n'a pas pu être enregistrée : {exc}", 500)
     return _refuse("no_video", refused, 409) if refused else {"ok": True}
