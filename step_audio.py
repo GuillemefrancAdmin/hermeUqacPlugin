@@ -6,7 +6,9 @@ When a step's card is done, the agent gives a short spoken account in French of 
     <phase folder>/audio/<NN>-<card key>.mp3   the recording, NN = the step's number on the board
     <phase folder>/audio/<NN>-<card key>.txt   what it says (kept even when no voice could be made)
 
-The voice is Microsoft Edge's Québec French voice (fr-CA-SylvieNeural, free, needs the Internet), tried twice.
+The user's own speech server comes first when Hermes's config.yaml names one (« plugins: entries:
+uqac-project-management: voice: », see voice_setting); when it fails, the next voice is used and the answer says so.
+Otherwise the voice is Microsoft Edge's Québec French voice (fr-CA-SylvieNeural, free, needs the Internet), tried twice.
 Without it, Hermes's own text_to_speech tool (the provider the user chose) only when that voice speaks French
 (Hermes's default Edge voice is English), then a French Windows voice (offline, .wav).
 Nothing here raises: a step is done even when its recording could not be made.
@@ -17,10 +19,14 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import re
 import subprocess
 import tempfile
 import threading
+import urllib.error
+import urllib.request
 from pathlib import Path
+from typing import Any
 
 VOICE = "fr-CA-SylvieNeural"
 AUDIO_FOLDER = "audio"
@@ -40,6 +46,75 @@ def existing(phase_folder: Path, number: int, key: str) -> Path | None:
     if found is None:  # recorded under another number (the phase's steps were renumbered): its key is unique
         found = next((p for e in EXTENSIONS for p in sorted(base.parent.glob(f"[0-9][0-9]-{key}{e}"))), None)
     return found
+
+
+def _agent_module() -> Any:
+    try:
+        from . import uqac_agent
+    except ImportError:
+        import uqac_agent  # type: ignore[no-redef]
+    return uqac_agent
+
+
+def voice_setting() -> dict[str, Any]:
+    """The speech server chosen in config.yaml (this agent's, else Hermes's main one), or {}:
+
+        plugins:
+          entries:
+            uqac-project-management:
+              voice:
+                provider: litellm         # a provider of « providers: » (its « api » address and « key_env »)
+                model: voicestudio-tts    # an OpenAI-compatible speech model of that provider
+                voice: female-standard    # one named voice, so that every summary sounds the same
+                language: fr              # optional, with « seed »: sent to the server as they are
+    """
+    ua = _agent_module()
+    for home in dict.fromkeys((ua._current_home(), ua._root_home())):
+        entries = (ua._read_yaml(home / "config.yaml").get("plugins") or {}).get("entries") or {}
+        found = (entries.get(ua.PLUGIN_NAME) or {}).get("voice")
+        if isinstance(found, dict) and found.get("provider"):
+            return found
+    return {}
+
+
+def _provider(name: str) -> tuple[str, str]:
+    """(address, key) of a provider of Hermes's config.yaml; its key stays in the environment or in .env."""
+    ua = _agent_module()
+    homes = list(dict.fromkeys((ua._current_home(), ua._root_home())))
+    for home in homes:
+        provider = (ua._read_yaml(home / "config.yaml").get("providers") or {}).get(name)
+        address = str((provider or {}).get("api") or (provider or {}).get("base_url") or "").rstrip("/")
+        if not address:
+            continue
+        variable = str(provider.get("key_env") or "")
+        key = os.environ.get(variable, "") if variable else ""
+        for env in homes if variable and not key else ():
+            text = (env / ".env").read_text(encoding="utf-8", errors="replace") if (env / ".env").is_file() else ""
+            line = re.search(rf"(?m)^\s*(?:export\s+)?{re.escape(variable)}\s*=\s*(.*?)\s*$", text)
+            if line:
+                key = line.group(1).strip("\"'")
+                break
+        if variable and not key:
+            raise RuntimeError(f"clé {variable} introuvable")
+        return address, key
+    raise RuntimeError(f"fournisseur « {name} » absent de config.yaml")
+
+
+def _server(text: str, out: Path) -> None:
+    """The user's speech server (voice_setting): POST <api>/audio/speech, as OpenAI's API."""
+    setting = voice_setting()
+    address, key = _provider(str(setting["provider"]))
+    body = {**{k: v for k, v in setting.items() if k != "provider"}, "input": text, "response_format": "mp3"}
+    request = urllib.request.Request(address + "/audio/speech", data=json.dumps(body).encode("utf-8"), headers={
+        "Content-Type": "application/json", **({"Authorization": f"Bearer {key}"} if key else {})})
+    try:
+        with urllib.request.urlopen(request, timeout=TIMEOUT_S) as answer:
+            kind, sound = answer.headers.get_content_type(), answer.read()
+    except urllib.error.HTTPError as exc:
+        raise RuntimeError(f"réponse {exc.code} du serveur") from None
+    if not sound or not kind.startswith("audio/"):
+        raise RuntimeError(f"le serveur n'a pas rendu de son ({kind})")
+    out.write_bytes(sound)
 
 
 def _edge(text: str, out: Path) -> None:
@@ -141,13 +216,23 @@ def record(phase_folder: Path, number: int, key: str, text: str) -> str:
     # Edge twice (a dropped connection is common), then the others; every voice must speak French
     voices = (("voix Edge", _edge), ("voix Edge, 2e essai", _edge), ("synthèse vocale de Hermes", _hermes),
               ("voix Windows", _windows))
+    try:
+        chosen = voice_setting()
+    except Exception as exc:  # noqa: BLE001 — a wrong config.yaml must not stop the step
+        chosen = {}
+        errors.append(f"réglage de la voix illisible : {str(exc)[:160]}")
+    own = f"voix {chosen.get('voice') or chosen.get('model')} de {chosen['provider']}" if chosen else ""
+    if chosen:
+        voices = ((own, _server), *voices)
     for name, make in voices:
         target = base.with_suffix(".mp3")
         try:
             made = make(text, target)
             path = made if isinstance(made, Path) else target
             rel = path.relative_to(phase_folder.parent) if phase_folder.parent in path.parents else path
-            return f"✓ Résumé audio : {rel}"
+            instead = f"\n⚠ {errors[0]}. Enregistré avec une autre voix ({name})." if errors and name != own and (
+                own or errors[0].startswith("réglage")) else ""
+            return f"✓ Résumé audio : {rel}{instead}"
         except Exception as exc:  # noqa: BLE001 — try the next voice
             errors.append(f"{name} : {str(exc).strip()[:160] or type(exc).__name__}")
             target.unlink(missing_ok=True)

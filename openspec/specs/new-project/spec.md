@@ -91,12 +91,16 @@ At the start of each LGGRI phase, the plugin SHALL create a Hermes kanban board 
 - **THEN** the card `approbation` of phase 1 is done, `AGENTS.md` shows « Phase courante : 2 · Dossier d'opportunité », and the board `<project>-2-dossier-opportunite` exists with the seven cards of phase 2, the first being `sourcebook` (the project's SourceBook notebook: `uqac_project` `create_sourcebook`, then a deep research of the current best solutions for this type of project)
 
 ### Requirement: Spoken summary of each step
-Every `card_done` from the agent SHALL carry `audio`: what was done in the step, told in French in 4 to 8 spoken sentences. The plugin SHALL write it as `<phase folder>/audio/<NN>-<card>.txt`, NN being the step's number on the board, and record it as `<NN>-<card>.mp3` ([`step_audio.py`](../../../step_audio.py)): Edge's voice `fr-CA-SylvieNeural` (tried twice), else Hermes's `text_to_speech` only when its voice speaks French (never Hermes's default English Edge voice), else a French Windows voice (`.wav`). No recording SHALL be spoken by a voice that is not French.
+Every `card_done` from the agent SHALL carry `audio`: what was done in the step, told in French in 4 to 8 spoken sentences. The plugin SHALL write it as `<phase folder>/audio/<NN>-<card>.txt`, NN being the step's number on the board, and record it as `<NN>-<card>.mp3` ([`step_audio.py`](../../../step_audio.py)): Edge's voice `fr-CA-SylvieNeural` (tried twice), else Hermes's `text_to_speech` only when its voice speaks French (never Hermes's default English Edge voice), else a French Windows voice (`.wav`). No recording SHALL be spoken by a voice that is not French. When Hermes's `config.yaml` names a speech server for the plugin (`plugins.entries.uqac-project-management.voice`: `provider`, a provider of `providers`, with `model`, `voice` and, if wanted, `language` and `seed`), that server SHALL be asked first (`POST <api>/audio/speech`), its key read from the provider's `key_env` and never written anywhere; when it fails, the voices above SHALL be used and the reply SHALL say so with ⚠.
 The UQAC Projets page SHALL play it (capability `projects-page`).
 
 #### Scenario: Step done
 - **WHEN** the agent calls `card_done` for `besoins-portee` of phase 3 with `audio`
 - **THEN** `3-dossier-affaires/audio/02-besoins-portee.mp3` and `.txt` exist and the phase's « Résumés audio » section shows « ▶ Écouter » for it
+
+#### Scenario: The user's own speech server is stopped
+- **WHEN** a speech server is set and does not answer
+- **THEN** the summary is recorded with Edge's voice, and the reply says « ⚠ … Enregistré avec une autre voix »
 
 ### Requirement: Step done without a voice
 A step SHALL be done even when no voice could be made; the reply then says ⚠ and the transcript stays.

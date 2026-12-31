@@ -260,6 +260,57 @@ def phase_summaries(sb: Sandbox) -> None:
 
 
 @check
+def own_speech_server(sb: Sandbox) -> None:
+    """A speech server named in config.yaml speaks first, with its provider's key; stopped, another voice does and says so."""
+    import importlib
+    import threading
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+    asked: list[tuple[str, str, dict[str, Any]]] = []
+
+    class Speech(BaseHTTPRequestHandler):
+        def do_POST(self) -> None:  # noqa: N802
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            asked.append((self.path, self.headers.get("Authorization", ""), body))
+            self.send_response(200)
+            self.send_header("Content-Type", "audio/mpeg")
+            self.end_headers()
+            self.wfile.write(b"ID3 own voice")
+
+        def log_message(self, *_a: Any) -> None:
+            pass
+
+    audio = importlib.import_module(sb.agent.__package__ + ".step_audio")
+    server = HTTPServer(("127.0.0.1", 0), Speech)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    root = sb.agent._root_home()
+    config, env = root / "config.yaml", root / ".env"
+    before = {f: f.read_bytes() if f.is_file() else None for f in (config, env)}
+    phase = sb.work / "voix" / "1-fiche-initiative"
+    try:
+        data = sb.agent._read_yaml(config)
+        data.setdefault("providers", {})["parole"] = {"api": f"http://127.0.0.1:{server.server_port}/v1", "key_env": "UQAC_TEST_VOICE_KEY"}
+        data.setdefault("plugins", {}).setdefault("entries", {}).setdefault(sb.agent.PLUGIN_NAME, {})["voice"] = {
+            "provider": "parole", "model": "tts", "voice": "zoé", "language": "fr"}
+        config.write_text(json.dumps(data), encoding="utf-8")
+        env.write_text("UQAC_TEST_VOICE_KEY=secret-1\n", encoding="utf-8")
+        said = audio.record(phase, 1, "essai", "Bonjour.")
+        expect(said.startswith("✓") and "⚠" not in said, "the own voice speaks", said)
+        expect((phase / "audio" / "01-essai.mp3").read_bytes() == b"ID3 own voice", "its recording is kept")
+        path, key, body = asked[0]
+        expect((path, key) == ("/v1/audio/speech", "Bearer secret-1"), "asked with the provider's key", (path, key))
+        expect((body["model"], body["voice"], body["language"], body["input"]) == ("tts", "zoé", "fr", "Bonjour.")
+               and "provider" not in body, "asked for the chosen voice", body)
+        server.shutdown()
+        server.server_close()
+        said = audio.record(phase, 1, "essai", "Bonjour.")
+        has(said, "✓", "⚠ voix zoé de parole", "autre voix")
+        expect("secret-1" not in said, "the key is never shown", said)
+    finally:
+        for f, content in before.items():
+            f.write_bytes(content) if content is not None else f.unlink(missing_ok=True)
+
+
+@check
 def last_phase_ends(sb: Sandbox) -> None:
     """Once the last step of phase 6 is done, the phase and the project show as finished."""
     project = sb.new_project()
