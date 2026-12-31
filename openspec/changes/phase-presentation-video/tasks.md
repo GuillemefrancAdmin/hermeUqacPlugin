@@ -44,7 +44,7 @@
 
 - [x] 8.1 Add the settings, the loopback-only rule and the client for API workflows; checks with a simulated ComfyUI cover off, no answer, another computer's address, out of memory and success
 - [x] 8.2 Place the pictures and the opening clip behind the slides, with the AI notice; verify that text stays readable on a light and a dark picture
-- [ ] 8.3 Document the settings in `README.md`; verify them on the user's ComfyUI, after they agree to free the GPU
+- [x] 8.3 Document the settings in `README.md`; verify them on the user's ComfyUI, after they agree to free the GPU
 
 ## 9. Integration
 

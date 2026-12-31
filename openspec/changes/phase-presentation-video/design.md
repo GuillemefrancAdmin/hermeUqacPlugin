@@ -13,7 +13,7 @@ See proposal.md for the motivation. What shapes the approach:
 
 Tried (task 1.1), HyperFrames 0.10.85 on this Windows computer: a 150 s, 1920×1080, 30 images/s test of three slides with sound took 28 s with the network blocked, and gave a 5.25 MB H.264 + AAC file of exactly 150.0 s, its silences where expected and its accents correct. Installation: 22 s, 414 MB with its browser. The fallback of decision 5 is not needed. "Segoe UI" is replaced by an embedded Roboto.
 
-Not tried yet: ComfyUI rendering from the plugin on real models.
+Tried with the author's ComfyUI 0.47 and saved workflows, on one 16 GB GPU freed for the test: two Qwen-Image pictures (33 s with loading, then 17 s) and one MiniMax-H3 clip (40 s); the whole 128 s video took 176 s, against 79 s with plain slides.
 
 ## Goals / Non-Goals
 
