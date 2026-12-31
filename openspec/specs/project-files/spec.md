@@ -62,6 +62,26 @@ Action `save_file` with `path` (and `phase`, default 1) SHALL copy the file or f
 - **WHEN** `save_file` gets a path that is not on disk
 - **THEN** the tool answers « ✗ No file or folder » and copies nothing
 
+### Requirement: Comparison copy of each new version
+From the second version of a deliverable on, `write_fiche`, `write_dossier` and `write_affaires` SHALL also save `<phase>/comparaisons/<code>_<date>_<titre>_Comparaison-V<n-1>-V<n>.docx`, and give its link. It is the new version with what was added since the version before as tracked insertions and what was removed as tracked deletions, paragraph by paragraph and table row by table row: accepting them all SHALL give the text of the new version, refusing them all the text of the old one, where the user's own tracked changes count as accepted. Only text is compared, not formatting. Every page SHALL say that it is a comparison copy and name the official document. The versions SHALL not be changed, and the copy SHALL never be taken for a version. When the text is the same, no copy is made and the reply says so. When it cannot be made, the version is saved all the same and the user is warned.
+
+`compare_versions` SHALL do the same on demand for any two versions of a phase (default: the last two).
+
+#### Scenario: Revision after comments
+- **WHEN** `write_dossier` saves V2 while V1 is there
+- **THEN** `comparaisons/DO_<date>_<titre>_Comparaison-V1-V2.docx` shows only what changed as tracked changes, by « Comparaison V1 → V2 »
+
+#### Scenario: The user already wrote in the copy
+- **WHEN** the comparison is asked again and the copy holds a comment or an edit
+- **THEN** the copy is kept as it is
+
+### Requirement: What the user writes in the comparison copy is read
+`read_fiche`, `read_dossier` and `read_affaires` SHALL also report the comments left in the comparison copies of the version, and the texts the user changed or the changes they refused there, never the copy's own changes. The agent SHALL confirm those texts with the user before applying them. `resume` and the page SHALL count them with what remains to be treated.
+
+#### Scenario: Comment in the copy only
+- **WHEN** the user comments the copy and not the version, then asks for changes
+- **THEN** the report of the version lists the comment, with the name of the copy
+
 ### Requirement: Open a project document on the computer
 Action `open_file` with `path` SHALL open that file with its default application (Word for a `.docx`) only when it is an existing file inside the project folder; a path outside the project SHALL be refused with « ✗ « path » must be an existing file inside the project ».
 

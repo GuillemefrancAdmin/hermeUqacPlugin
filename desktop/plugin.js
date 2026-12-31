@@ -7,9 +7,11 @@
  *    deliverable, the last activity and « Reprendre »; above them « À faire aujourd'hui » (TodaySection); search (name or folder), filter (Tous, En attente de vous, En cours, Terminés) and
  *    sort (Activité récente, Nom, Phase; a table's column title sorts too), or on one time axis (« Portefeuille »), the filter, sort and layout kept in
  *    localStorage. Data: GET /projects.
+ *  - Installation (button with a status dot at the top of the home, InstallationPage): what is about this Hermes and not
+ *    about a project: versions, agents, plugins, updates. The home shows an alert when it needs the user. Data: GET /setup.
  *  - Project: « ← Projets », name, status badge, a line of facts (promoteur, created, last activity,
  *    latest deliverable), « Reprendre » when the banner does not show it, a « ⋯ » menu (Ouvrir le dossier, Ouvrir the latest deliverable, Recommencer
- *    la phase, Supprimer), one tab bar (Tableau de bord, 0 · Installation, phases 1 to 6), the phase's banner (PhaseBanner: what
+ *    la phase, Supprimer), one tab bar (Tableau de bord, phases 1 to 6), the phase's banner (PhaseBanner: what
  *    to do now, « Reprendre »), then the dashboard: tiles, « Avancement » (full width), the main work on the left (2/3),
  *    the context on the right (1/3), and folded cards below (DASHBOARD). Data: GET /workspace/{id}/phases.
  *  - Phase (from the tab bar): the same dashboard scoped to the phase, with « Avancement de la phase » (its steps as a
@@ -319,7 +321,7 @@ button.uqac-tile:hover{box-shadow:var(--uqac-shadow-up);transform:translateY(-1p
 .uqac-fact{display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%}
 .uqac-fact>.uqac-ico{color:var(--ui-text-tertiary)}
 .uqac-fact>span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-/* Project navigation: dashboard, installation, the six phases, as one tab bar */
+/* Project navigation: dashboard, the six phases, as one tab bar */
 .uqac-nav{display:flex;align-items:center;gap:2px;overflow:auto hidden;width:calc(100% - 48px);max-width:1592px;margin:0 auto 16px;border-bottom:1px solid var(--uqac-line)}
 .uqac-nav .uqac-step{border-radius:6px 6px 0 0;padding:8px 10px;border-bottom:2px solid transparent}
 .uqac-nav .uqac-step.is-selected{background:none;border-bottom-color:var(--tab,var(--uqac-current));color:var(--ui-text-primary)}
@@ -345,8 +347,12 @@ button.uqac-tile:hover{box-shadow:var(--uqac-shadow-up);transform:translateY(-1p
 @container (max-width:920px){.uqac-layout{grid-template-columns:minmax(0,1fr)}}
 .uqac-col{display:flex;flex-direction:column;gap:18px;min-width:0}
 .tone-done{--tone:var(--uqac-done)}.tone-current{--tone:var(--uqac-current)}.tone-upcoming{--tone:var(--uqac-line-strong)}.tone-waiting{--tone:var(--uqac-attention)}
+/* « Installation »: the state of this Hermes on the home (tone-…) */
+.uqac-setup-dot{width:8px;height:8px;border-radius:50%;background:var(--tone);flex-shrink:0}
+.uqac-setup-alert{display:flex;align-items:center;gap:12px;padding:12px 16px;border-color:var(--uqac-attention)}
+.uqac-setup-alert>svg{color:var(--uqac-attention);flex-shrink:0}
 /* « Avancement »: the phases as stops on one line, each in its colour, the later ones faded */
-.uqac-path{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));list-style:none;margin:0;padding:8px 0 2px}
+.uqac-path{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));list-style:none;margin:0;padding:8px 0 2px}
 .uqac-stop{position:relative;display:flex;flex-direction:column;align-items:center;gap:8px;padding:0 6px;text-align:center;font-size:11.5px;line-height:1.35;min-width:0}
 .uqac-stop:not(:last-child)::after{content:'';position:absolute;left:50%;top:32px;width:100%;height:4px;background:var(--uqac-line)}
 .uqac-stop.is-done:not(:last-child)::after{background:linear-gradient(90deg,var(--hue),var(--next))}
@@ -962,7 +968,7 @@ function MiniStepper({ current, done }) {
 }
 
 /**
- * The project's one tab bar: « Tableau de bord », then the phase stepper — 0 · Installation (done) and the six phases,
+ * The project's one tab bar: « Tableau de bord », then the phase stepper — the six phases,
  * each numbered circle showing its state (✓ done, ! waiting for the user, the number otherwise; a lock when the phase
  * is in construction). The selected tab is underlined.
  */
@@ -978,12 +984,10 @@ function ProjectNav({ phases, selected, onSelect }) {
   }, children)
   const items = [
     tab('dash', 'dashboard', 'is-current', 'Tableau de bord du projet (0)', [h(Icon, { key: 'i', name: 'grid' }), 'Tableau de bord']),
-    h('span', { key: 'sep', className: 'uqac-nav-sep', 'aria-hidden': true }),
-    tab('s0', 'install', 'is-done', 'Versions de Hermes, des agents et des plugins ; mise à jour du plugin UQAC',
-      [h('span', { key: 'n', className: 'uqac-step-num' }, h(Icon, { name: 'check', size: 12, strokeWidth: 3 })), '0 · Installation'])
+    h('span', { key: 'sep', className: 'uqac-nav-sep', 'aria-hidden': true })
   ]
   for (const p of phases) {
-    items.push(h('span', { key: `l${p.number}`, className: `uqac-step-line ${p.status !== 'upcoming' ? 'is-done' : ''}` }))
+    if (p !== phases[0]) items.push(h('span', { key: `l${p.number}`, className: `uqac-step-line ${p.status !== 'upcoming' ? 'is-done' : ''}` }))
     const c = phaseCounts(p)
     const wip = underConstruction(p.number)
     const mark = p.status === 'done' ? h(Icon, { name: 'check', size: 12, strokeWidth: 3 }) : c.waiting ? '!' : p.number
@@ -1036,7 +1040,7 @@ function MoreMenu({ items, open, setOpen }) {
       }, it.label))))
 }
 
-const SHORTCUTS = [['/ ou Ctrl+K', 'rechercher'], ['Échap', 'revenir aux projets'], ['0', 'tableau de bord'], ['1 à 6', 'ouvrir une phase'], ['R', 'reprendre le projet']]
+const SHORTCUTS = [['/ ou Ctrl+K', 'rechercher'], ['Échap', 'revenir aux projets'], ['0', 'tableau de bord'], ['1 à 6', 'ouvrir une phase'], ['R', 'reprendre le projet'], ['I', 'installation (depuis les projets)']]
 
 function ShortcutsHint() {
   const label = SHORTCUTS.map(([k, v]) => `${k} : ${v}`).join(' · ')
@@ -1843,8 +1847,8 @@ function StepsPanel({ data, phase }) {
     openId && data.project && h(CardDialog, { project: data.project, phase, taskId: openId, numbers: new Map(cards.map((x) => [x.id, x.number])), onClose: () => setOpenId(null), onOpen: setOpenId }))
 }
 
-// « Avancement » : the LGGRI overview diagram (docs/diagrams/1. Vue d'ensemble LGGRI.drawio) — 0 · Installation then
-// the six phases — as stops on one line: the phases done in their colour, the current one ringed, the later ones faded.
+// « Avancement » : the LGGRI overview diagram (docs/diagrams/1. Vue d'ensemble LGGRI.drawio), the six
+// phases, as stops on one line: the phases done in their colour, the current one ringed, the later ones faded.
 function PhasesPanel({ data, onOpenPhase }) {
   const all = data.phases.map(phaseCounts)
   const done = all.reduce((n, c) => n + c.done, 0)
@@ -1859,11 +1863,11 @@ function PhasesPanel({ data, onOpenPhase }) {
   const summaries = data.phases.map((p) => ({ phase: p, rows: phaseSummaries(data, p) })).filter((s) => s.rows.some((r) => r.file || r.audio))
   const opened = chosen === 0 ? null : summaries.find((s) => s.phase.number === chosen) || summaries[summaries.length - 1]
   const stop = (number, name, status, text) => h('li', { key: number, className: `uqac-stop uqac-tint is-${status}`, style: { '--hue': phaseHue(number), '--next': phaseHue(number + 1) }, 'aria-current': status === 'current' ? 'step' : undefined },
-    h('button', { type: 'button', className: 'uqac-stop-open uqac-focus', title: number ? `Ouvrir la phase ${number}` : 'Ouvrir l\u2019installation', onClick: () => onOpenPhase?.(number ? String(number) : 'install') },
+    h('button', { type: 'button', className: 'uqac-stop-open uqac-focus', title: `Ouvrir la phase ${number}`, onClick: () => onOpenPhase?.(String(number)) },
       h('span', { className: 'uqac-stop-mark' },
         h(PhaseBadge, { number, size: status === 'current' ? 46 : 42 }),
         status === 'done' && h('span', { className: 'uqac-stop-check' }, h(Icon, { name: 'check', size: 11, strokeWidth: 3.5 }))),
-      h('span', { className: 'uqac-stop-name' }, number ? `${number} · ${name}` : name)),
+      h('span', { className: 'uqac-stop-name' }, `${number} · ${name}`)),
     h('div', { className: 'uqac-stop-text' }, text.filter(Boolean)))
   const items = data.phases.map((p, i) => {
     const c = all[i]
@@ -1884,7 +1888,7 @@ function PhasesPanel({ data, onOpenPhase }) {
     ])
   })
   return h(Section, { title: 'Avancement', icon: 'activity', aside: `${done} / ${total} étapes terminées` },
-    h('ol', { className: 'uqac-path' }, stop(0, 'Installation', 'done', [h('span', { key: 'i' }, 'Terminée')]), items),
+    h('ol', { className: 'uqac-path' }, items),
     opened && h(SummariesPanel, { key: opened.phase.number, data, phase: opened.phase, rows: opened.rows, onClose: () => choose(0) }))
 }
 
@@ -1944,6 +1948,16 @@ function IdentitySection({ data }) {
     !id.titre && h('div', { className: 'uqac-muted uqac-small' }, 'Ces renseignements viendront de la fiche d\u2019initiative, une fois rédigée.'))
 }
 
+/** Opens in Word a copy of the latest version where what changed since the one before is in tracked changes. */
+function CompareButton({ project, kind, version, ...rest }) {
+  return h(Button, {
+    ...rest,
+    title: `Ouvrir dans Word une copie où les changements depuis la ${version} sont en suivi des modifications`,
+    onClick: () => openInWindows(project, 'comparison', { kind }),
+    children: `Changements depuis ${version}`
+  })
+}
+
 function DeliverablesSection({ data, scope }) {
   const list = (data.summary?.deliverables || []).filter((d) => !scope || d.phase === scope.number)
   // The (current) phase's deliverable, when it is not written yet (phases 1 to 3 have one in Word)
@@ -1961,10 +1975,12 @@ function DeliverablesSection({ data, scope }) {
             h('span', { className: 'uqac-strong' }, d.label),
             h(Chip, {}, d.version),
             d.statut && h(Chip, {}, d.statut),
-            d.comments > 0 && h(Chip, { tone: 'is-waiting' }, `${plural(d.comments, 'commentaire')} dans Word`)),
+            d.comments > 0 && h(Chip, { tone: 'is-waiting' }, `${plural(d.comments, 'commentaire')} dans Word`),
+            d.comparison?.comments + d.comparison?.edits > 0 && h(Chip, { tone: 'is-waiting', title: 'Commentaires et textes changés dans la copie de comparaison : l\u2019agent les lit aussi' }, `${plural(d.comparison.comments + d.comparison.edits, 'remarque')} dans la comparaison`)),
           h('span', { className: 'uqac-muted uqac-small', style: { wordBreak: 'break-all' } }, d.file),
           h('span', { className: 'uqac-muted uqac-small' }, `Phase ${d.phase} · modifié le ${d.modified} · ${plural(d.versions, 'version')} dans le dossier`),
           d.open_in_word && h('span', { className: 'uqac-small', style: { color: 'var(--uqac-attention)' } }, 'Ouvert dans Word : enregistrez-le (Ctrl+S) pour que l\u2019agent voie vos changements.')),
+        d.comparison?.with && h(CompareButton, { project: data.project, kind: d.kind, version: d.comparison.with, size: 'sm', variant: 'ghost' }),
         h(Button, { size: 'sm', variant: 'outline', onClick: () => openInWindows(data.project, d.kind), children: 'Ouvrir' })))),
     notYet && h('div', { className: 'uqac-muted uqac-small' }, `${notYet} : pas encore rédigé.`))
 }
@@ -2298,6 +2314,7 @@ function ReviewView({ data, onSection }) {
               h(CheckLine, { ok: !document.hypotheses }, document.hypotheses ? `${plural(document.hypotheses, 'hypothèse ou estimation', 'hypothèses ou estimations')} à confirmer` : 'Aucune hypothèse à confirmer'),
               h(CheckLine, { ok: !document.unresolved }, document.unresolved ? `${plural(document.unresolved, 'commentaire')} Word non résolu${document.unresolved > 1 ? 's' : ''}` : 'Aucun commentaire Word en attente'),
               document.solutions && document.kind === 'affaires' && h(CheckLine, { ok: document.solutions.decided }, document.solutions.decided ? 'Une solution est recommandée' : 'Aucune solution recommandée')),
+            document.comparison?.with && h(CompareButton, { project, kind: document.kind, version: document.comparison.with, variant: 'outline' }),
             h(Button, { style: CTA, disabled: !approval.can || !!blocked || sending, onClick: () => setConfirm(true), children: `Approuver ${document.version}` }),
             blocked && h('span', { className: 'uqac-muted uqac-small' }, blocked),
             h(Button, { variant: 'outline', disabled: !fixes.length || sending, onClick: () => send('correction'), children: fixes.length ? `Envoyer ${plural(fixes.length, 'correction')}` : 'Demander une correction' }),
@@ -2634,7 +2651,7 @@ function ProjectFacts({ data, project }) {
     facts.map(([icon, label, value]) => h('span', { key: label, className: 'uqac-fact', title: `${label} : ${value}` }, h(Icon, { name: icon, size: 13 }), h('span', {}, value))))
 }
 
-// « 0 · Installation » : this Hermes (version, Hermes Desktop, Python), each agent and its plugins (version, on or
+// « Installation » : this Hermes (version, Hermes Desktop, Python), each agent and its plugins (version, on or
 // off, when installed or updated, whether an update waits), « Vérifier les mises à jour », « Mettre à jour le
 // plugin UQAC » (/uqac update, run by the backend; its steps show while it runs) and « Redémarrer Hermes Desktop ».
 // Data: GET /setup; POST /setup/check, /setup/update, /setup/restart.
@@ -2676,15 +2693,60 @@ function AgentPlugins({ agent }) {
   )
 }
 
-function InstallationView() {
-  const query = useQuery({
-    queryKey: [ID, 'setup'],
-    queryFn: () => backendFetch('/setup', { timeoutMs: 60000 }),
-    refetchInterval: (q) => ((q?.state ? q.state.data : q)?.job?.running ? 1500 : 60000)  // react-query v5 passes the query, v4 the data
+const useSetup = () => useQuery({
+  queryKey: [ID, 'setup'],
+  queryFn: () => backendFetch('/setup', { timeoutMs: 60000 }),
+  refetchInterval: (q) => ((q?.state ? q.state.data : q)?.job?.running ? 1500 : 60000)  // react-query v5 passes the query, v4 the data
+})
+
+/** The installation in one word: what the home's button and alert say. */
+function setupState({ data, error }) {
+  const issues = [...(data?.issues || []), ...(data?.warnings || [])]
+  if (data?.job?.running) return { tone: 'current', label: 'mise à jour ou vérification en cours', issues: [] }
+  if (issues.length) return { tone: 'waiting', label: issues.join(' '), issues: data.issues || [] }
+  if (data) return { tone: 'done', label: `tout est en ordre · plugin UQAC ${data.uqac?.version || '?'}`, issues }
+  return { tone: 'upcoming', label: error ? 'état inconnu' : 'vérification…', issues }
+}
+
+function InstallationButton({ onOpen }) {
+  const { tone, label } = setupState(useSetup())
+  return h(Button, {
+    size: 'sm', variant: 'outline', onClick: onOpen,
+    title: `Installation : ${label} (I)`,
+    'aria-label': `Installation : ${label}`,
+    children: h('span', { className: 'uqac-inl' }, h('span', { className: `uqac-setup-dot tone-${tone}`, 'aria-hidden': true }), 'Installation')
   })
+}
+
+function InstallationAlert({ onOpen }) {
+  const { issues } = setupState(useSetup())
+  if (!issues.length) return null
+  return h('div', { className: 'uqac-card uqac-setup-alert', role: 'status' },
+    h(Icon, { name: 'alert', size: 16 }),
+    h('div', { className: 'uqac-grow flex flex-col gap-1' }, issues.map((text) => h('span', { key: text }, text))),
+    h(Button, { size: 'sm', variant: 'outline', onClick: onOpen, children: 'Voir l\u2019installation' }))
+}
+
+/** The installation has its own page, beside the projects: it is the same for all of them. */
+function InstallationPage({ onBack }) {
+  return h('div', { className: 'flex min-h-0 flex-1 flex-col' },
+    h('div', { className: 'uqac-header', style: { alignItems: 'flex-start' } },
+      h('div', { className: 'flex min-w-0 flex-col gap-1' },
+        h('button', { type: 'button', className: 'uqac-link uqac-focus uqac-back', style: { textAlign: 'left' }, onClick: onBack, title: 'Revenir aux projets (Échap)' },
+          h(Icon, { name: 'arrow-left', size: 13 }), 'Projets'),
+        h('div', { className: 'flex flex-wrap items-center gap-2' },
+          h(PhaseBadge, { number: 0, size: 34 }),
+          h('h1', { className: 'uqac-h1' }, 'Installation')),
+        h('div', { className: 'uqac-sub' }, 'Hermes, les agents et les plugins, communs à tous vos projets')),
+      h(ShortcutsHint, {})),
+    h(ScrollArea, { className: 'min-h-0 flex-1' }, h('div', { className: 'uqac-body' }, h(InstallationView, {}))))
+}
+
+function InstallationView() {
+  const query = useSetup()
   const [confirmRestart, setConfirmRestart] = useState(false)
   const data = query.data
-  if (query.isLoading) return h(Section, { title: '0 · Installation' }, h('div', { className: 'flex justify-center p-4' }, jsx(GlyphSpinner, {})))
+  if (query.isLoading) return h(Section, { title: 'Installation' }, h('div', { className: 'flex justify-center p-4' }, jsx(GlyphSpinner, {})))
   if (query.error || !data) return jsx(ErrorState, { title: 'Installation indisponible', description: String(query.error?.message || ''), onRetry: () => query.refetch() })
   const job = data.job || {}
   const hermes = data.hermes || {}
@@ -2782,7 +2844,7 @@ function ProjectView({ project, tab, setTab, onBack, onDeleted, menuOpen, setMen
   const phase = data?.phases?.find((p) => String(p.number) === tab)
   const [approved, closeApproved] = useApprovedPhase(project.id, data?.phases)
   // « Reprendre » is in the banner when the page shows the current phase; the header has it everywhere else
-  const inBanner = data?.phases && tab !== 'install' && (onDashboard || !phase ? section === 'summary' : phase.number === current)
+  const inBanner = data?.phases && (onDashboard || !phase ? section === 'summary' : phase.number === current)
   const status = project.done
     ? h(Chip, { tone: 'is-done', dot: true }, 'Projet terminé')
     : project.waiting
@@ -2803,7 +2865,7 @@ function ProjectView({ project, tab, setTab, onBack, onDeleted, menuOpen, setMen
         h(ShortcutsHint, {}),
         !inBanner && !isLoading && h(Button, { size: 'sm', variant: 'outline', title: 'Ouvrir une conversation avec l\u2019agent uqac sur ce projet (R)', onClick: () => resume(proj), children: 'Reprendre' }),
         h(MoreMenu, { items: menu, open: menuOpen, setOpen: setMenuOpen }))),
-    data?.phases && h(ProjectNav, { phases: data.phases, selected: onDashboard || !phase ? (tab === 'install' ? 'install' : 'dashboard') : tab, onSelect: setTab }),
+    data?.phases && h(ProjectNav, { phases: data.phases, selected: onDashboard || !phase ? 'dashboard' : tab, onSelect: setTab }),
     h(ScrollArea, { className: 'min-h-0 flex-1' },
       h('div', { className: 'uqac-body uqac-tint', style: { '--hue': phaseHue(phase && !onDashboard ? phase.number : current) } },
         isLoading
@@ -2813,9 +2875,7 @@ function ProjectView({ project, tab, setTab, onBack, onDeleted, menuOpen, setMen
             : [
               h(Warnings, { key: 'warnings', items: data.warnings }),
               onDashboard && h(ViewTabs, { key: 'views', data, value: section, onChange: setSection }),
-              tab === 'install'
-                ? h(InstallationView, { key: 'install' })
-                : onDashboard || !phase
+              onDashboard || !phase
                 ? section === 'missing' && onDashboard
                   ? h(MissingView, { key: 'missing', data })
                   : section === 'review' && onDashboard
@@ -3024,7 +3084,7 @@ function HomeSkeleton() {
     h(Skel, { height: 38, width: '60%' }), h(Skel, { height: 84, width: 84, style: { borderRadius: 42 } }), h(Skel, { height: 52 }), h(Skel, { height: 26, width: 90, style: { alignSelf: 'flex-end' } }))))
 }
 
-function Home({ query, onOpen, search, setSearch, filter, setFilter, sort, setSort, searchRef, report, setReport }) {
+function Home({ query, onOpen, onInstall, search, setSearch, filter, setFilter, sort, setSort, searchRef, report, setReport }) {
   const { data, isLoading, error, refetch } = query
   const [layout, setLayoutState] = useState(() => readStore('localStorage', 'uqac-home-layout', 'cards'))
   const setLayout = (v) => { setLayoutState(v); writeStore('localStorage', 'uqac-home-layout', v) }
@@ -3044,6 +3104,7 @@ function Home({ query, onOpen, search, setSearch, filter, setFilter, sort, setSo
         h('div', { className: 'uqac-sub' }, isLoading ? 'Chargement…' : `${plural(projects.length, 'projet')} · ${waiting} en attente de vous`)),
       h('div', { className: 'flex items-center gap-3' },
         h(ShortcutsHint, {}),
+        h(InstallationButton, { onOpen: onInstall }),
         h(Button, { size: 'sm', onClick: () => sendToUqacChat('/uqac newProject'), children: h(Inl, { icon: 'plus', size: 13 }, 'Nouveau projet') }))),
     projects.length > 0 && h('div', { className: 'uqac-toolbar' },
       h(Search, { value: search, onChange: setSearch, inputRef: searchRef }),
@@ -3060,6 +3121,7 @@ function Home({ query, onOpen, search, setSearch, filter, setFilter, sort, setSo
       h('div', { className: 'uqac-body' },
         h(DeleteReport, { lines: report, onClose: () => setReport(null) }),
         h(Warnings, { items: data?.warnings }),
+        h(InstallationAlert, { onOpen: onInstall }),
         projects.length > 0 && !needle && f.id === 'all' && h(TodaySection, { projects, onOpen }),
         isLoading
           ? h(HomeSkeleton, {})
@@ -3092,7 +3154,7 @@ function UqacPage() {
   useStyles()
   const query = useQuery({ queryKey: [ID, 'projects'], queryFn: () => backendFetch('/projects'), refetchInterval: 30000 })
   const saved = readStore('sessionStorage', 'uqac-view', {})
-  const [view, setView] = useState(saved.view === 'project' && saved.projectId ? saved : { view: 'home', projectId: null, tab: 'dashboard' })
+  const [view, setView] = useState((saved.view === 'project' && saved.projectId) || saved.view === 'install' ? saved : { view: 'home', projectId: null, tab: 'dashboard' })
   const [search, setSearch] = useState('')
   const [filter, setFilterState] = useState(() => readStore('localStorage', 'uqac-home-filter', 'all'))
   const [sort, setSortState] = useState(() => readStore('localStorage', 'uqac-home-sort', 'recent'))
@@ -3118,6 +3180,7 @@ function UqacPage() {
   }, [view.view, view.projectId])
 
   const openProject = (p) => go({ view: 'project', projectId: p.id, tab: 'dashboard' })
+  const openInstall = () => go({ view: 'install', projectId: null, tab: 'dashboard' })
   const goHome = () => {
     stopPlayer()
     go({ view: 'home', projectId: null, tab: 'dashboard' })
@@ -3138,16 +3201,20 @@ function UqacPage() {
     if (e.key === 'Escape') {
       if (menuOpen) return setMenuOpen(false)
       if (player.key) return stopPlayer()
-      if (view.view === 'project') { e.preventDefault(); goHome() }
+      if (view.view !== 'home') { e.preventDefault(); goHome() }
       return
     }
     if (view.view === 'home') {
       if (e.key === '/') {
         e.preventDefault()
         searchRef.current?.focus()
+      } else if (e.key === 'i' || e.key === 'I') {
+        e.preventDefault()
+        openInstall()
       }
       return
     }
+    if (view.view !== 'project') return
     if (/^[0-6]$/.test(e.key)) {
       e.preventDefault()
       go({ ...view, tab: e.key === '0' ? 'dashboard' : e.key })
@@ -3174,7 +3241,9 @@ function UqacPage() {
       })
       : view.view === 'project' && query.isLoading
         ? h('div', { className: 'flex justify-center p-8' }, jsx(GlyphSpinner, {}))
-        : h(Home, { query, onOpen: openProject, search, setSearch, filter, setFilter, sort, setSort, searchRef, report, setReport }))
+        : view.view === 'install'
+          ? h(InstallationPage, { onBack: goHome })
+          : h(Home, { query, onOpen: openProject, onInstall: openInstall, search, setSearch, filter, setFilter, sort, setSort, searchRef, report, setReport }))
 }
 
 // ---------------------------------------------------------------------------

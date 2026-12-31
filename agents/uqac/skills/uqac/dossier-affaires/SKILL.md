@@ -210,7 +210,8 @@ totaux, les pourcentages et la gravité des risques, et vérifie que la réparti
 
 Comme pour le dossier d'opportunité, avec `read_affaires` :
 
-- Avant le formulaire : le lien du `.docx`, le dossier `3-dossier-affaires`, et comment commenter dans Word.
+- Avant le formulaire : le lien du `.docx`, à partir de la V2 celui de la copie de comparaison (« Comparison link » :
+  seulement ce qui a changé), le dossier `3-dossier-affaires`, et comment commenter dans Word.
 - `clarify` : « Approuvez-vous le dossier d'affaires V<n> (DA_<…>_V<n>.docx) ? », choix exactement
   [« Approuver », « Modifier selon mes commentaires dans Word », « Rejeter », « Ouvrir le dossier dans Word »].
 - **Ouvrir le dossier dans Word** : `open_file` avec le chemin du `.docx`, le même guide, puis la même question.

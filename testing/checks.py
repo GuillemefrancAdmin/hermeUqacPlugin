@@ -443,6 +443,123 @@ def word_documents(sb: Sandbox) -> None:
     has(sb.tool(TOOL, {**base, "action": "open_file", "path": str(REPO / "README.md")}), "✗")
 
 
+def _accepted(docx: Path, drop: str) -> list[str]:
+    """The text of a document's paragraphs once its tracked changes are accepted (drop « del ») or refused (« ins »)."""
+    from xml.etree import ElementTree as ET
+    w = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+    lines: list[str] = []
+
+    def text(el: Any) -> str:
+        return "".join((c.text or "") if c.tag in (w + "t", w + "delText") else "" if c.tag == w + drop else text(c) for c in el)
+
+    def walk(el: Any) -> None:
+        for c in el:
+            if c.tag == w + "p":
+                if c.find(f"{w}pPr/{w}rPr/{w}{drop}") is None:
+                    lines.append(text(c).replace("\u00a0", " "))
+            elif c.tag != w + "tr" or c.find(f"{w}trPr/{w}{drop}") is None:
+                walk(c)
+    with zipfile.ZipFile(docx) as z:
+        for name in z.namelist():
+            if name.endswith((".xml", ".rels")):
+                ET.fromstring(z.read(name))
+        walk(ET.fromstring(z.read("word/document.xml")))
+    return lines
+
+
+def _rewrite(docx: Path, change: Callable[[dict[str, str]], None]) -> None:
+    """Change a document's XML files as Word would on saving."""
+    with zipfile.ZipFile(docx) as z:
+        parts = {n: z.read(n).decode("utf-8") for n in z.namelist()}
+    change(parts)
+    with zipfile.ZipFile(docx, "w", zipfile.ZIP_DEFLATED) as z:
+        for name, data in parts.items():
+            z.writestr(name, data)
+
+
+@check
+def version_comparison(sb: Sandbox) -> None:
+    """Each new version gets a copy with its changes tracked; what the user writes in the copy reaches the agent."""
+    project = sb.new_project()
+    folder, page = Path(project["folder"]), f"/workspace/{project['id']}"
+    base = {"project": str(folder), "short_title": "Labo"}
+    fiche = sb.sample("fiche")
+    first = ok(sb.tool(TOOL, {**base, "action": "write_fiche", "fiche": fiche}))
+    expect("omparison" not in first, "nothing to compare a first version with", first)
+    has(sb.tool(TOOL, {**base, "action": "compare_versions", "phase": 1}), "✗", "no two versions")
+    post(sb, page + "/open", {"what": "comparison", "kind": "fiche"}, 404, "not_found")
+
+    v1 = next((folder / "1-fiche-initiative").glob("*_V1.docx"))
+    _rewrite(v1, lambda parts: parts.update({"word/document.xml": parts["word/document.xml"].replace(
+        "sont longues.</w:t></w:r>", 'sont </w:t></w:r><w:ins w:id="1" w:author="Zoé"><w:r><w:t>très longues.</w:t></w:r></w:ins>'
+        '<w:del w:id="2" w:author="Zoé"><w:r><w:delText>longues.</w:delText></w:r></w:del>')}))  # the user's own edit
+    fiche = {**fiche, "difficultes": "Des échantillons se perdent et les recherches sont très longues & coûteuses.\nUn audit l'a noté.",
+             "situation_actuelle": "Les échantillons sont suivis dans des chiffriers.", "benefices": ["Moins de pertes", "Suivi en direct"]}
+    has(ok(sb.tool(TOOL, {**base, "action": "write_fiche", "fiche": fiche})), "Comparison copy", "Comparison link", "_Comparaison-V1-V2.docx")
+    v2 = next((folder / "1-fiche-initiative").glob("*_V2.docx"))
+    copy = next((folder / "1-fiche-initiative" / "comparaisons").glob("*.docx"))
+    expect(_accepted(copy, "del") == _accepted(v2, "del"), "all accepted: the new version", _accepted(copy, "del"))
+    expect(_accepted(copy, "ins") == _accepted(v1, "del"), "all refused: the old one, as the user left it", _accepted(copy, "ins"))
+    with zipfile.ZipFile(copy) as z:
+        xml, header = z.read("word/document.xml").decode("utf-8"), z.read("word/headerComparaison.xml").decode("utf-8")
+    has(header, "Copie de comparaison V1 → V2", v2.name)
+    has(xml, 'w:author="Comparaison V1 → V2"', "headerReference")
+    expect("Moins de pertes" in xml and not re.search(r"<w:(?:ins|del) [^>]*>(?:(?!</w:(?:ins|del)>).)*Moins de pertes", xml, re.S),
+           "what did not change is not marked")
+    before = v2.read_bytes()
+
+    # the page: offered with the latest version, opened, and the copy never taken for a version
+    seen = get(sb, page + "/phases")["summary"]["deliverables"][0]
+    expect(seen["version"] == "V2" and seen["versions"] == 2 and seen["comparison"]["with"] == "V1", "the deliverable", seen)
+    expect(get(sb, page + "/review", kind="fiche")["document"]["comparison"]["with"] == "V1", "offered in « Relecture »")
+    post(sb, page + "/open", {"what": "comparison", "kind": "fiche"})
+    copy.unlink()  # a version written before this existed
+    post(sb, page + "/open", {"what": "comparison", "kind": "fiche"})
+    expect(copy.is_file() and v2.read_bytes() == before, "made on demand, the version untouched")
+
+    # nothing written in the copy: nothing to report, even once the official document has changed
+    report = sb.tool(TOOL, {**base, "action": "read_fiche"})
+    expect("Copie de comparaison" not in report and "Comparaison V1" not in report, "the copy's own changes are not the user's", report)
+    _rewrite(v2, lambda parts: parts.update({"word/document.xml": parts["word/document.xml"].replace("Suivi en direct", "Suivi immédiat")}))
+    expect("Copie de comparaison" not in sb.tool(TOOL, {**base, "action": "read_fiche"}), "a change in V2 is not one in the copy")
+
+    def comment(parts: dict[str, str]) -> None:
+        w = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"'
+        parts["word/comments.xml"] = (f'<w:comments {w}><w:comment w:id="7" w:author="Zoé" w:date="2027-01-16T10:00:00Z"><w:p><w:r>'
+                                      "<w:t>Nommer l'audit</w:t></w:r></w:p></w:comment></w:comments>")
+        text = parts["word/document.xml"]
+        parts["word/document.xml"] = re.sub(r"(<w:t [^>]*>Un audit l'a noté\.</w:t></w:r></w:ins>)", '<w:commentRangeStart w:id="7"/>'
+                                            r'\1<w:commentRangeEnd w:id="7"/>', text.replace("Un seul système", "Un système unique"))
+    _rewrite(copy, comment)
+    for path in ("", str(copy)):  # the version, or the copy itself
+        has(sb.tool(TOOL, {**base, "action": "read_fiche", "path": path}), f"Fichier : {v2}", f"Copie de comparaison : {copy.name}",
+            "Nommer l'audit", "changement refusé dans la copie (1)", "Un système unique")
+    has(sb.tool(TOOL, {**base, "action": "resume"}), copy.name, "1 commentaire(s) Word et 1 texte(s)")
+    noted = get(sb, page + "/review", kind="fiche")["document"]
+    expect(noted["unresolved"] == 2 and noted["comparison"]["comments"] == 1, "counted before approving", noted["comparison"])
+    kept = copy.read_bytes()
+    has(sb.tool(TOOL, {**base, "action": "compare_versions", "phase": 1, "versions": "1-2"}), "✓", copy.name)
+    expect(copy.read_bytes() == kept, "a copy the user wrote in is never replaced")
+
+    # the same text; versions asked for that are not there; a version that cannot be compared stops nothing
+    has(sb.tool(TOOL, {**base, "action": "compare_versions", "phase": 1, "versions": "1-9"}), "✗", "V1, V2")
+    v2.write_bytes(b"not a Word document")
+    has(sb.tool(TOOL, {**base, "action": "write_fiche", "fiche": fiche}), "✓", "V3", "⚠", "copie de comparaison")
+
+    # tables: a row added, a figure changed; another dossier
+    for action, key, name in (("write_dossier", "dossier", "2-dossier-opportunite"), ("write_affaires", "affaires", "3-dossier-affaires")):
+        fields = sb.sample(key)
+        ok(sb.tool(TOOL, {**base, "action": action, key: fields}))
+        jalons = [*fields["jalons"], {**fields["jalons"][0], "description": "Jalon ajouté"}]
+        has(sb.tool(TOOL, {**base, "action": action, key: {**fields, "jalons": jalons}}), "✓", "Comparison copy")
+        a, b = (next((folder / name).glob(f"*_V{n}.docx")) for n in (1, 2))
+        copy = next((folder / name / "comparaisons").glob("*.docx"))
+        expect(_accepted(copy, "del") == _accepted(b, "del") and _accepted(copy, "ins") == _accepted(a, "del"), f"{key}: both versions")
+        with zipfile.ZipFile(copy) as z:
+            added = len(re.findall(r"<w:trPr>(?:(?!</w:trPr>).)*<w:ins ", z.read("word/document.xml").decode("utf-8")))
+        expect(1 <= added <= 3, f"{key}: only the new rows are added", added)
+
+
 @check
 def word_layout(sb: Sandbox) -> None:
     """Word documents without figures: no false « 100 % », headers kept with their rows, French no-break spaces."""
@@ -817,6 +934,38 @@ def cadrage_routes(sb: Sandbox) -> None:
     expect(state["answers"]["Q1"]["answer"] == "B. Hiver ; Autre : ou plus tard", "the last answer counts", state)
     expect(state["clarity"]["answered"] == 1, "the clarity report", state)
     expect(sb.api("GET", "/workspace/unknown/cadrage")["status"] == 404, "an unknown project")
+
+
+@check
+def installation_alerts(sb: Sandbox) -> None:
+    """The home warns about the installation only for what UQAC projects need, never for another plugin turned off."""
+    sb.reset(agent_installed=False)
+    has(" ".join(get(sb, "/setup")["issues"]), "L'agent « uqac » n'est pas installé", "/uqac init")
+    sb.reset()
+    agent = next(a for a in sb.agent.existing_agents() if a.name == "uqac")
+    names = [sb.agent.PLUGIN_NAME, "memory-wiki", "sourcebook", "autre"]
+    for name in names:
+        (agent.home / "plugins" / name).mkdir(parents=True, exist_ok=True)
+        manifest = agent.home / "plugins" / name / "plugin.yaml"
+        if not manifest.is_file():
+            manifest.write_text(f"name: {name}\nversion: 1.0.0\n", encoding="utf-8")
+    config = agent.home / "config.yaml"
+
+    def issues(enabled: list[str], updates: list[str] = []) -> list[str]:  # noqa: B006 — only read
+        data = sb.agent._read_yaml(config)
+        data["plugins"] = {**(data.get("plugins") or {}), "enabled": enabled}
+        config.write_text(json.dumps(data), encoding="utf-8")
+        (agent.home / "plugin-update-checks").mkdir(exist_ok=True)
+        (agent.home / "plugin-update-checks" / "results.json").write_text(json.dumps(
+            [{"name": n, "current": "", "latest": "b" * 40, "update_available": True} for n in updates]), encoding="utf-8")
+        return get(sb, "/setup")["issues"]
+    expect(issues(names) == [], "all in order: no alert", issues(names))
+    expect(issues(names[:3], ["autre", "sourcebook"]) == [], "another plugin turned off, other updates: no alert")
+    found = issues(["memory-wiki"])
+    expect(len(found) == 2 and "UQAC" in found[0].upper() and "sourcebook" in found[1] and all("désactivé" in f for f in found),
+           "what UQAC needs is turned off", found)
+    found = issues(names, [names[0]])
+    expect(len(found) == 1 and "nouvelle version du plugin UQAC" in found[0], "an update waits", found)
 
 
 @check

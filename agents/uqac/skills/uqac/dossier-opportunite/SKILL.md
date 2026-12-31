@@ -290,7 +290,8 @@ Rondes `clarify` sur les thèmes suivants (fichiers `<AAAAMMJJ>_DO_Questions-Rep
 Comme pour la fiche d'initiative (étape 5 du skill `fiche-initiative`), avec `read_dossier` au lieu de
 `read_fiche` :
 
-- Avant le formulaire : le lien du `.docx`, le dossier `2-dossier-opportunite`, et comment commenter dans Word.
+- Avant le formulaire : le lien du `.docx`, à partir de la V2 celui de la copie de comparaison (« Comparison link » :
+  seulement ce qui a changé), le dossier `2-dossier-opportunite`, et comment commenter dans Word.
 - `clarify` : « Approuvez-vous le dossier d'opportunité V<n> (DO_<…>_V<n>.docx) ? », choix exactement
   [« Approuver », « Modifier selon mes commentaires dans Word », « Rejeter », « Ouvrir le dossier dans Word »].
 - **Ouvrir le dossier dans Word** : `open_file` avec le chemin du `.docx`, le même guide des commentaires Word,

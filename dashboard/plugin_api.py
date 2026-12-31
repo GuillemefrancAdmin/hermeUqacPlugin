@@ -1012,7 +1012,7 @@ def _setup_job_view() -> dict[str, Any]:
 @router.get("/setup")
 @_reports_warnings
 def setup_info():
-    """Everything « 0 · Installation » shows: Hermes and Hermes Desktop versions, each agent (the UQAC
+    """Everything « Installation » shows: Hermes and Hermes Desktop versions, each agent (the UQAC
     ones with their version) and its plugins (version, on or off, source, when installed or updated,
     whether an update is waiting), and the state of a running « Vérifier » or « Mettre à jour »."""
     import sys
@@ -1034,14 +1034,39 @@ def setup_info():
         if not b.installed:
             agents.append({"name": name, "uqac": True, "version": None, "missing": True, "plugins": []})
     here = Path(__file__).resolve().parent.parent
+    job = _setup_job_view()
     return {
+        "issues": _setup_issues(ua, agents, job, ua._read_yaml(here / "plugin.yaml").get("requires_plugins")),
         "hermes": {**_hermes_version(), "desktop_version": _desktop_version(),
                    "python": ".".join(str(n) for n in sys.version_info[:3]), "home": str(ua._root_home())},
         "uqac": {"version": str(ua._read_yaml(here / "plugin.yaml").get("version") or "") or None,
                  "desktop_app": os.name == "nt"},
         "agents": agents,
-        "job": _setup_job_view(),
+        "job": job,
     }
+
+
+def _setup_issues(ua, agents: list[dict[str, Any]], job: dict[str, Any], required: Any) -> list[str]:
+    """What the user should do about the installation, for the home's alert: only what UQAC projects need. Another
+    plugin turned off or waiting for an update is the user's business: the installation's tables show it."""
+    needed = [str(r.get("id") if isinstance(r, dict) else r) for r in required or []]
+    issues = []
+    for agent in (a for a in agents if a["uqac"]):
+        if agent.get("missing"):
+            issues.append(f"L'agent « {agent['name']} » n'est pas installé : tapez /uqac init dans une conversation.")
+            continue
+        plugins = {p["name"]: p for p in agent["plugins"]}
+        for name in (ua.PLUGIN_NAME, *needed):
+            if name not in plugins:
+                issues.append(f"Le plugin « {name} » manque à l'agent « {agent['name']} » : tapez /uqac init dans une conversation.")
+            elif not plugins[name]["enabled"]:
+                issues.append(f"Le plugin « {plugins[name]['label']} » est désactivé dans l'agent « {agent['name']} » : "
+                              "activez-le dans Hermes (Plugins), ou tapez /uqac init.")
+    if job.get("updated") and not job.get("running"):
+        issues.append("Le plugin UQAC a été mis à jour : redémarrez Hermes Desktop pour charger la nouvelle version.")
+    elif any(p["uqac"] and p["update_available"] for a in agents for p in a["plugins"]):
+        issues.append("Une nouvelle version du plugin UQAC est disponible.")
+    return issues
 
 
 class _JobProgress:
@@ -1152,6 +1177,30 @@ def _fiche_docx():
     return sys.modules[name]
 
 
+def _docx_compare():
+    """The plugin's docx_compare module, in a package of its own: it imports fiche_docx beside it."""
+    import importlib
+    import sys
+    import types
+    name = "uqac_project_management_documents"
+    if name not in sys.modules:
+        package = types.ModuleType(name)
+        package.__path__ = [str(Path(__file__).resolve().parent.parent)]
+        sys.modules[name] = package
+    return importlib.import_module(name + ".docx_compare")
+
+
+def _comparison(path: Path) -> dict[str, Any]:
+    """The version this one can be compared with (« with », "" when it is the first), and what the user wrote in its
+    comparison copies."""
+    dc = _docx_compare()
+    old = dc.previous(path)
+    notes = dc.notes(path, lambda copy, exc: _warn(dc.UNREADABLE.format(copy.name), exc))
+    m = re.search(r"_V(\d+)\.docx$", old.name, re.I) if old else None
+    return {"with": f"V{m.group(1)}" if m else "", "comments": sum(n["comments"] for _f, n in notes),
+            "unresolved": sum(n["unresolved"] for _f, n in notes), "edits": sum(len(n["edits"]) for _f, n in notes)}
+
+
 def _doc_tables(path: Path) -> dict[str, Any]:
     """A Word deliverable's tables, as rows of cells under their heading, and its count of comments.
     Read again only when the file changes; {} when Word holds it or it cannot be read."""
@@ -1210,7 +1259,7 @@ def _history(rows: list[tuple[str, list[str]]], document: str, columns: tuple[in
 def _deliverable(path: Path, phase: int, label: str, kind: str, comments: int, statut: str) -> dict:
     m = re.search(r"_V(\d+)\.docx$", path.name, re.I)
     versions = sorted(path.parent.glob(path.name.split("_")[0] + "_*_V*.docx"))
-    return {"phase": phase, "label": label, "kind": kind, "file": path.name,
+    return {"phase": phase, "label": label, "kind": kind, "file": path.name, "comparison": _comparison(path),
             "version": f"V{m.group(1)}" if m else "", "versions": len([v for v in versions if not v.name.startswith("~$")]),
             "modified": time.strftime("%Y-%m-%d %H:%M", time.localtime(path.stat().st_mtime)),
             "statut": statut, "comments": comments, "open_in_word": (path.parent / ("~$" + path.name[2:])).exists()}
@@ -1663,6 +1712,21 @@ def open_in_windows(project_id: str, body: dict = Body(...)):
             return JSONResponse({"error": {"code": "open_failed", "message": f"Impossible d'ouvrir {audio.name} : {exc}"}},
                                 status_code=500)
         return {"ok": True, "opened": str(audio)}
+    if what == "comparison":  # what changed since the version before, as tracked changes (« kind » of deliverable)
+        wanted = next(((p, prefix) for p, prefix, kind, _label in DELIVERABLES if kind == body.get("kind")), None)
+        latest = _latest_fiche(root, *wanted) if wanted else None
+        dc = _docx_compare()
+        if latest is None or dc.previous(latest) is None:
+            return _refuse("not_found", "Ce document n'a pas de version précédente à comparer.", 404)
+        try:
+            copy = dc.ensure(latest)
+        except Exception as exc:  # noqa: BLE001 — Word holds a version, or it is damaged
+            log.warning("uqac: comparison of %s failed", latest, exc_info=True)
+            return _refuse("compare_failed", f"Impossible de comparer {latest.name} avec la version précédente (ouvert "
+                                             f"dans Word ?) : {exc}", 500)
+        if copy is None:
+            return _refuse("same_text", "Le texte est le même que dans la version précédente.", 409)
+        what, body = "file", {"path": copy.relative_to(root).as_posix()}
     if what == "file":  # a document of a step (« path » from the project folder, as /phases lists it)
         try:
             target = (root / str(body.get("path") or "")).resolve()
@@ -1810,11 +1874,14 @@ def get_review(project_id: str, kind: str = Query("")):
     doc = _document(path)
     m = re.search(r"_V(\d+)\.docx$", path.name, re.I)
     approval = _approval(root, phase, path)
+    comparison = _comparison(path)
     if not doc["readable"]:
         approval = {**approval, "can": False, "why": "Le document est illisible : fermez-le dans Word."}
     return {"documents": listed, "requests": [_request_view(r) for r in _page_requests(root)],
             "document": {**{key: doc[key] for key in ("blocks", "missing", "solutions", "deadline", "hypotheses",
                                                       "comments", "unresolved", "sha", "readable")},
+                         "comments": doc["comments"] + comparison["comments"], "comparison": comparison,
+                         "unresolved": doc["unresolved"] + comparison["unresolved"] + comparison["edits"],
                          "kind": k, "label": label, "phase": phase, "phase_name": ua._phase_name(phase),
                          "file": path.name, "version": f"V{m.group(1)}" if m else "",
                          "modified": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(path.stat().st_mtime)),

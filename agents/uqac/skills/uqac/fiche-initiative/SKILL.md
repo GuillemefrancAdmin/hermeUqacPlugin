@@ -350,6 +350,16 @@ réponse, juste avant le formulaire :
 > Dossier : `<chemin complet du dossier 1-fiche-initiative>`
 > Ajoutez vos commentaires dans Word, enregistrez le document, puis choisissez « Modifier selon mes commentaires ».
 
+À partir de la 2e version, l'outil fait aussi une **copie de comparaison** : ce qui a changé depuis la version
+précédente, en suivi des modifications. Ajoute cette ligne avant « Dossier », avec le lien « Comparison link » :
+
+> **Voir seulement ce qui a changé depuis la V<n-1> :** [FI_<…>_Comparaison-V<n-1>-V<n>.docx](<lien>)
+
+La copie sert à relire : le document à approuver reste la version. L'usager peut commenter l'un ou l'autre ;
+`read_fiche` lit les deux. Refuser un changement dans la copie ne change pas la fiche : `read_fiche` le signale, et tu
+confirmes avec l'usager ce qu'il veut avant de l'appliquer. Pour comparer deux autres versions (« qu'est-ce qui a changé
+depuis la V1 ? ») : action `compare_versions`, avec `"phase"` et `"versions": "1-3"`.
+
 Puis demande avec `clarify` ; la question nomme le fichier (« Approuvez-vous la fiche d'initiative V<n>
 (FI_<…>_V<n>.docx) ? »), choix exactement [« Approuver », « Modifier selon mes commentaires dans Word »,
 « Rejeter », « Ouvrir la fiche dans Word »]. L'usager peut aussi taper ses changements dans la ligne libre.

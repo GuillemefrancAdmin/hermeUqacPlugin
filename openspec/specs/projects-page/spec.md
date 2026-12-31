@@ -12,7 +12,7 @@ The plugin SHALL add a « UQAC Projets » page to the Hermes Desktop sidebar (ro
 - **THEN** the page opens on the projects home, in the app's current theme
 
 ### Requirement: Projects home
-The page SHALL open on a projects home: a header (title, number of projects, number waiting for the user, « + Nouveau projet ») and the projects, as one card per project or, when the user chooses « Liste », as a table with one row per project (Projet, Phase, Avancement, En attente, Livrable, Activité, « Reprendre »), or as a portfolio (« Portefeuille »). The choice SHALL be kept between visits. A card SHALL show the project's name, its current phase number and name, a phase stepper, the steps done out of the steps of the current phase, the time of its last activity, and « Reprendre »; the steps done as a ring around the phase's emblem, its next action (the step waiting for the user, else the current step), how many values its latest deliverable leaves « À préciser », and that deliverable. Above the projects, unless a search or a filter is on, « À faire aujourd'hui » SHALL list what waits for the user in every project: a document to read and approve first (« Relire » opens it), then a step waiting (« Répondre »), a request to pass on to the agent, and a last milestone within 14 days; when nothing waits it SHALL say so and give the next step of the last active project. A project with a step « En attente de vous » SHALL be marked on its card or row. A click on a column title « Projet », « Phase » or « Activité » SHALL sort by it.
+The page SHALL open on a projects home: a header (title, number of projects, number waiting for the user, « Installation », « + Nouveau projet ») and the projects, as one card per project or, when the user chooses « Liste », as a table with one row per project (Projet, Phase, Avancement, En attente, Livrable, Activité, « Reprendre »), or as a portfolio (« Portefeuille »). The choice SHALL be kept between visits. A card SHALL show the project's name, its current phase number and name, a phase stepper, the steps done out of the steps of the current phase, the time of its last activity, and « Reprendre »; the steps done as a ring around the phase's emblem, its next action (the step waiting for the user, else the current step), how many values its latest deliverable leaves « À préciser », and that deliverable. Above the projects, unless a search or a filter is on, « À faire aujourd'hui » SHALL list what waits for the user in every project: a document to read and approve first (« Relire » opens it), then a step waiting (« Répondre »), a request to pass on to the agent, and a last milestone within 14 days; when nothing waits it SHALL say so and give the next step of the last active project. A project with a step « En attente de vous » SHALL be marked on its card or row. A click on a column title « Projet », « Phase » or « Activité » SHALL sort by it.
 
 #### Scenario: Two projects, one waiting
 - **GIVEN** « Test DO » in phase 3 with 2 of 8 steps done, and « Ventoux » in phase 1 with a step waiting for the user
@@ -44,7 +44,7 @@ The home SHALL offer a search field (matching the project's name or folder, acce
 - **THEN** only the projects with a step waiting for the user remain, and an empty result says so with a way back to « Tous »
 
 ### Requirement: Project view
-Clicking a project's card or row SHALL open its view: a back link « ← Projets », the project's name, a status badge (En cours, En attente de vous or Projet terminé), a line of facts (promoteur and service, creation date, last activity, latest deliverable with its version and status, each left out until it exists), « Reprendre » (only where the phase's banner does not already show it), and a « ⋯ » menu with Ouvrir le dossier, Ouvrir the latest deliverable (when one exists), Recommencer la phase and Supprimer. One tab bar SHALL let the user switch between « Tableau de bord » and the phase stepper (0 · Installation, then phases 1 to 6; done ✓, waiting for the user !, current or to come), the selected tab underlined. The view SHALL open on the dashboard.
+Clicking a project's card or row SHALL open its view: a back link « ← Projets », the project's name, a status badge (En cours, En attente de vous or Projet terminé), a line of facts (promoteur and service, creation date, last activity, latest deliverable with its version and status, each left out until it exists), « Reprendre » (only where the phase's banner does not already show it), and a « ⋯ » menu with Ouvrir le dossier, Ouvrir the latest deliverable (when one exists), Recommencer la phase and Supprimer. One tab bar SHALL let the user switch between « Tableau de bord » and the phase stepper (phases 1 to 6; done ✓, waiting for the user !, current or to come), the selected tab underlined. The view SHALL open on the dashboard.
 
 #### Scenario: Opening a project
 - **WHEN** the user clicks the card of « Test DO »
@@ -55,11 +55,21 @@ Clicking a project's card or row SHALL open its view: a back link « ← Projets
 - **THEN** the projects home shows again, with the search, filter and sort as they were
 
 ### Requirement: Installation view
-« 0 · Installation » in the tab bar SHALL open the setup of this Hermes: the Hermes version (with its commit and date), Hermes Desktop's version, Python and the Hermes folder; the UQAC plugin's version in every agent that has it, the date it was installed or last updated, and whether Hermes found a newer version; each UQAC agent's version against the one shipped with the plugin; and, for every agent, all its plugins with their version, on or off, the date they were installed or last updated, their update state (« À jour », « Mise à jour disponible », « Non vérifié ») and their source. « Vérifier les mises à jour » SHALL run Hermes's plugin update check in every agent. « Mettre à jour le plugin UQAC » SHALL do what `/uqac update` does, in the background, showing its steps while it runs and its result after. A plugin changed since Hermes's last check SHALL be shown at the commit installed now, never as waiting for the update it just had. When Hermes cannot run the plugin for the active agent (« could not run in this profile's plugin host »), the page SHALL send the request again to the default agent's copy. Only one check or update SHALL run at a time. After an update that changed the plugin, « Redémarrer Hermes Desktop » SHALL be offered, and run only once the user confirms. Data: `GET /setup`; `POST /setup/check`, `/setup/update`, `/setup/restart`.
+The installation is the same for every project, so it SHALL not be in a project's tabs or in « Avancement »: « Installation », at the top of the projects home (also the key `I`), SHALL open it on its own page, with « ← Projets » to go back. The button SHALL carry a dot: green when all is in order, orange when something needs the user, blue while a check or an update runs, grey when the state is not known. The home SHALL show an alert, with « Voir l'installation », only for what UQAC projects need: the agent uqac not installed, the UQAC plugin or a plugin it requires missing or turned off in that agent, a new version of the UQAC plugin, Hermes Desktop to restart after an update. Another plugin that the user turned off or that waits for an update SHALL raise no alert.
+
+The page SHALL show the setup of this Hermes: the Hermes version (with its commit and date), Hermes Desktop's version, Python and the Hermes folder; the UQAC plugin's version in every agent that has it, the date it was installed or last updated, and whether Hermes found a newer version; each UQAC agent's version against the one shipped with the plugin; and, for every agent, all its plugins with their version, on or off, the date they were installed or last updated, their update state (« À jour », « Mise à jour disponible », « Non vérifié ») and their source. « Vérifier les mises à jour » SHALL run Hermes's plugin update check in every agent. « Mettre à jour le plugin UQAC » SHALL do what `/uqac update` does, in the background, showing its steps while it runs and its result after. A plugin changed since Hermes's last check SHALL be shown at the commit installed now, never as waiting for the update it just had. When Hermes cannot run the plugin for the active agent (« could not run in this profile's plugin host »), the page SHALL send the request again to the default agent's copy. Only one check or update SHALL run at a time. After an update that changed the plugin, « Redémarrer Hermes Desktop » SHALL be offered, and run only once the user confirms. Data: `GET /setup` (« issues »: the alert's lines); `POST /setup/check`, `/setup/update`, `/setup/restart`.
 
 #### Scenario: Seeing what is installed
-- **WHEN** the user clicks « 0 · Installation » in a project
+- **WHEN** the user clicks « Installation » on the projects home
 - **THEN** the view shows Hermes 1.0.2, Hermes Desktop's version, the UQAC plugin at 0.0.51 in « default » and « uqac » with the date of their last update, and every plugin of both agents
+
+#### Scenario: A plugin the user turned off
+- **WHEN** the user turns off a plugin that UQAC projects do not need
+- **THEN** the dot stays green and the home shows no alert
+
+#### Scenario: SourceBook turned off
+- **WHEN** SourceBook is turned off in the agent uqac
+- **THEN** the dot is orange and the home says so, with « Voir l'installation »
 
 #### Scenario: Updating the UQAC plugin
 - **WHEN** a newer version is on GitHub and the user clicks « Mettre à jour le plugin UQAC »
@@ -109,6 +119,13 @@ Under the tab bar, a project's dashboard SHALL offer five views, the chosen one 
 #### Scenario: Correction before approval
 - **WHEN** the user writes a correction on a passage of the dossier d'affaires V2
 - **THEN** « Approuver V2 » is disabled with « Envoyez ou effacez vos corrections d'abord. », and « Envoyer 1 correction » is offered
+
+### Requirement: Changes since the version before, from the page
+A deliverable with an earlier version SHALL offer « Changements depuis V<n-1> », in « Livrables » and in « Relecture ». It opens the comparison copy in Word, made then if it is not there (see project-files). « Livrables » SHALL show how many remarks the user left in the copy.
+
+#### Scenario: Version written before the comparison existed
+- **WHEN** the user clicks « Changements depuis V1 » of a V2 that has no comparison copy
+- **THEN** the copy is made and opens in Word
 
 ### Requirement: The page asks, the agent writes
 The page SHALL NOT change a deliverable or a step when the user sends values, corrections or an approval. `POST /workspace/{id}/request` SHALL save the request as a Markdown file in the phase's `userreference/`, bound to the deliverable's file name and SHA-256, then the page SHALL open the agent's chat with `/uqac resume <dossier>`. A request about a version that is no longer the latest, or changed since it was read, SHALL be refused. « Résumé » SHALL list the requests the agent has not done yet, with « Transmettre à l'agent », « Lire » and « Retirer ».
@@ -264,7 +281,7 @@ A done step that has a spoken summary SHALL show « Écouter » in « Résumés 
 - **THEN** the page says « Pas de résumé audio pour cette étape. » and nothing plays
 
 ### Requirement: Keyboard shortcuts
-The page SHALL support: `/` or `Ctrl+K` to focus the search (on the home), `Esc` to go back to the projects home, `0` to open the dashboard and `1` to `6` a phase (in a project), `R` to resume the open project. Shortcuts SHALL do nothing while the user types in a field or a dialog is open, and SHALL be listed in a tooltip of the page header.
+The page SHALL support: `/` or `Ctrl+K` to focus the search (on the home), `Esc` to go back to the projects home, `0` to open the dashboard and `1` to `6` a phase (in a project), `R` to resume the open project, `I` to open the installation (on the home). Shortcuts SHALL do nothing while the user types in a field or a dialog is open, and SHALL be listed in a tooltip of the page header.
 
 #### Scenario: Opening phase 2 from the keyboard
 - **WHEN** a project is open and the user presses `2` outside any field
@@ -307,7 +324,7 @@ The cards of a phase board SHALL work as on Hermes's Kanban page. A click (or En
 The project's dashboard and each phase's view SHALL be built from the same sections, in the same grid, the phase view showing them scoped to its phase:
 - the banner: the phase, its steps and, for the current one, what to do now;
 - the tiles: what waits for the user, its deliverable, and the phase notebook's sources (the project: everything waiting, the values « À préciser », the latest deliverable, the total cost);
-- « Avancement »: for the project, the installation and the six phases as stops on one line, the phases done in their colour with a check mark, the current one ringed, the later ones faded, one under the other when the page is narrow (a click on a stop opens it); « Avancement de la phase » (its steps) for a phase;
+- « Avancement »: for the project, the six phases as stops on one line, the phases done in their colour with a check mark, the current one ringed, the later ones faded, one under the other when the page is narrow (a click on a stop opens it); « Avancement de la phase » (its steps) for a phase;
 - the SourceBook card: « SourceBook du projet » or « SourceBook de la phase »;
 - « En attente de vous », « Activité récente », the deliverables (« Livrable de la phase »), the key figures (shown in the phase whose dossier they come from) and « Historique », each filtered to the phase.
 The dashboard SHALL lay its sections out as: the banner; the tiles; « Avancement » across the full width (« Étapes » for a phase); the main work in a left column two thirds wide (« Avancement de la phase », « En attente de vous », the deliverables, « Activité récente », « Résumés audio ») and the context in a right column one third wide (the resume note, the SourceBook card, the key figures, « Le projet »), one column when the page is narrow (the project's dashboard splits them between « Résumé » and « Détails »); then « Historique » and « Recommencer cette phase à zéro », folded until the user opens them. « Le projet » SHALL start folded too. A folded card SHALL remember whether the user opened it. The phase view SHALL leave out « Résumés audio » (each step plays its own) and « Le projet ». A phase still in construction SHALL show its banner first.

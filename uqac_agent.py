@@ -2817,7 +2817,75 @@ def write_fiche(root: Path, fiche: Any, short_title: str = "") -> str:
     except (OSError, KeyError, ValueError) as exc:
         return f"✗ Could not write the Word fiche: {exc}"
     return (f"✓ Fiche d'initiative V{version} saved (Word): {out}\nLink: [{out.name}]({out.as_uri()})"
-            + (f"\n⚠ Ignored fields (not in the template): {', '.join(unknown)}." if unknown else ""))
+            + (f"\n⚠ Ignored fields (not in the template): {', '.join(unknown)}." if unknown else "")
+            + compare_with_previous(out))
+
+
+# --- What changed since the previous version --------------------------------------------------------------------
+def compare_with_previous(new: Path) -> str:
+    """After a new version: its comparison copy with the version before, and the lines that tell the agent. The new
+    version is saved already: a comparison that fails is told, and stops nothing."""
+    from . import docx_compare
+    try:
+        old = docx_compare.previous(new)
+        if old is None:
+            return ""
+        out = docx_compare.copy_path(old, new)
+        found = docx_compare.compare(old, new, out)
+    except Exception as exc:  # noqa: BLE001 — see above
+        warn(f"La copie de comparaison de {new.name} n'a pas pu être faite", exc)
+        return ""
+    if not any(found.values()):
+        return f"\nThe text is the same as in {old.name}: no comparison copy. Tell the user nothing changed."
+    return (f"\n✓ Comparison copy (Word, tracked changes since {old.name}): {docx_compare.summary(found)}."
+            f"\nComparison link: [{out.name}]({out.as_uri()}) — give it to the user beside the document's link: they read "
+            "only what changed, and may comment in either file.")
+
+
+def compare_versions(root: Path, phase: int, wanted: str = "") -> str:
+    """Two versions of a phase's deliverable compared on demand: « 1-3 », default the latest with the one before."""
+    from . import docx_compare
+    code = PHASE_DELIVERABLE.get(phase)
+    found = docx_compare.versions(root / PHASE_FOLDERS[phase - 1], code) if code else {}
+    if len(found) < 2:
+        return f"✗ Phase {phase} has no two versions of a Word deliverable to compare."
+    numbers = [int(n) for n in re.findall(r"\d+", wanted)]
+    if not numbers:
+        numbers = sorted(found)[-2:]
+    if len(numbers) != 2 or numbers[0] == numbers[1] or any(n not in found for n in numbers):
+        return f"✗ « versions » must be two of the versions there: {', '.join(f'V{n}' for n in sorted(found))} (e.g. « 1-2 »)."
+    old, new = found[min(numbers)], found[max(numbers)]
+    try:
+        out = docx_compare.ensure(new, old)
+    except PermissionError:
+        return "✗ Word holds one of the versions: ask the user to save and close it, then compare again."
+    except Exception as exc:  # noqa: BLE001 — a file that is not a readable Word document
+        return f"✗ Could not compare {old.name} and {new.name}: {exc}"
+    if out is None:
+        return f"✓ {old.name} and {new.name} have the same text: no comparison copy."
+    return f"✓ Comparison copy (Word, tracked changes since {old.name}): {out}\nLink: [{out.name}]({out.as_uri()})"
+
+
+def _comparison_notes(new: Path) -> list[tuple[Path, dict[str, Any]]]:
+    from . import docx_compare
+    return docx_compare.notes(new, lambda copy, exc: warn(docx_compare.UNREADABLE.format(copy.name), exc))
+
+
+def _comparison_report(new: Path) -> str:
+    """The user's comments and edits in the comparison copies of this version, for read_fiche."""
+    lines = []
+    for copy, found in _comparison_notes(new):
+        lines += ["", "", f"# Copie de comparaison : {copy.name}",
+                  "The user wrote in this copy: treat it like the document's own comments, and tell them you read it there."]
+        if found["comments"]:
+            lines += ["", found["report"]]
+        if found["edits"]:
+            lines += ["", f"## Texte changé ou changement refusé dans la copie ({len(found['edits'])})",
+                      "(official text → text of the copy; confirm each with the user before applying it)",
+                      *(f"- {e}" for e in found["edits"][:40])]
+            if len(found["edits"]) > 40:
+                lines.append(f"- … et {len(found['edits']) - 40} autre(s)")
+    return "\n".join(lines)
 
 
 SOURCEBOOK_LINE = "Notebook SourceBook"
@@ -3265,7 +3333,8 @@ def write_dossier(root: Path, dossier: Any, short_title: str = "") -> str:
     return (f"✓ Dossier d'opportunité V{version} saved (Word): {out}\nLink: [{out.name}]({out.as_uri()})"
             + (f"\n⚠ Ignored fields (not in the template): {', '.join(unknown)}." if unknown else "")
             + ("\n⚠ À revoir selon le guide du SCT (tell the user, or fix and write again):\n"
-               + "\n".join(f"- {n}" for n in notes) if notes else ""))
+               + "\n".join(f"- {n}" for n in notes) if notes else "")
+            + compare_with_previous(out))
 
 
 def write_affaires(root: Path, affaires: Any, short_title: str = "") -> str:
@@ -3295,7 +3364,8 @@ def write_affaires(root: Path, affaires: Any, short_title: str = "") -> str:
     return (f"✓ Dossier d'affaires V{version} saved (Word): {out}\nLink: [{out.name}]({out.as_uri()})"
             + (f"\n⚠ Ignored fields (not in the template): {', '.join(unknown)}." if unknown else "")
             + ("\n⚠ À revoir selon le guide du SCT (tell the user, or fix and write again):\n"
-               + "\n".join(f"- {n}" for n in notes) if notes else ""))
+               + "\n".join(f"- {n}" for n in notes) if notes else "")
+            + compare_with_previous(out))
 
 
 RESUME_HEADING = "## Reprise"
@@ -3563,6 +3633,8 @@ def project_state(root: Path) -> str:
             lines.append(f"- Dernière version : {fiche.name}" + (
                 " — commentaires Word non lus" if comments is None else
                 f" — {comments} commentaire(s) Word à traiter" if comments else " — aucun commentaire Word"))
+            lines += [f"- Copie de comparaison {copy.name} — {found['comments']} commentaire(s) Word et {len(found['edits'])} "
+                      "texte(s) changé(s) à traiter" for copy, found in _comparison_notes(fiche)]
     return "\n".join(lines)
 
 
@@ -3622,12 +3694,19 @@ def read_fiche(root: Path, path: str = "", phase: int = 1) -> str:
     if target is None or not target.is_file():
         where = f"{PHASE_FOLDERS[phase - 1 if phase in (2, 3) else 0]}/"
         return f"✗ No Word document found{f' at {target}' if target else ' in ' + where}."
+    from . import docx_compare
+    if target.parent.name == docx_compare.FOLDER:  # a comparison copy: its version, with what the user wrote in the copy
+        official = next((f for f in docx_compare.versions(target.parent.parent, target.name.split("_")[0]).values()
+                         if target in docx_compare.copies(f)), None)
+        if official is None:
+            return f"✗ The version {target.name} was made for is no longer in {target.parent.parent.name}/."
+        target = official
     note = ""
-    if (target.parent / ("~$" + target.name[2:])).exists():
+    if any((f.parent / ("~$" + f.name[2:])).exists() for f in (target, *docx_compare.copies(target))):
         note = ("⚠ The document is open in Word: changes not saved yet are not in this report. Ask the user to "
                 "save it (Ctrl+S) if they are not sure.\n\n")
     try:
-        return note + fiche_docx.read(target)
+        return note + fiche_docx.read(target) + _comparison_report(target)
     except PermissionError:
         return f"✗ Word holds {target.name}: ask the user to save and close it, then read it again."
     except (OSError, KeyError, ValueError) as exc:
@@ -3792,13 +3871,13 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
                       "write_dossier", "read_dossier", "write_affaires", "read_affaires", "open_file", "read_fiche",
                       "list_references", "save_state", "resume", "list_projects", "card_wait", "card_start", "card_note", "card_reopen",
                       "card_add", "create_sourcebook", "restart_phase", "card_audio", "card_gate", "step_summary", "phase_summary", "phase_sourcebook",
-                      "facts", "web_refs", "page_request_done"):
+                      "facts", "web_refs", "page_request_done", "compare_versions"):
         return ("Unknown action. Use « create », « create_sourcebook », « pick_folder », « pick_file », « save_file », « start_phase », "
                 "« card_done », « step_summary », « phase_summary », « write_fiche », « write_dossier », « write_affaires », « open_file », « read_fiche », "
                 "« read_dossier », « read_affaires », "
                 "« list_references », « save_state », "
                 "« resume », « list_projects », « card_wait », « card_start », « card_note », « card_reopen », « card_add », "
-                "« card_audio », « card_gate », « phase_sourcebook », « web_refs », « facts » or « page_request_done ».")
+                "« card_audio », « card_gate », « phase_sourcebook », « web_refs », « facts », « compare_versions » or « page_request_done ».")
     root = _uqac_root(str(args.get("project") or ""))
     if root is None:
         return "✗ « project » must be the full path of a UQAC project folder (its AGENTS.md has « Type : UQAC »)."
@@ -3809,7 +3888,7 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
                                 3 if action in ("write_affaires", "read_affaires") else 0))
         if action in ("save_state", "resume", "card_wait", "card_start", "card_note", "card_reopen", "card_add",
                       "card_done", "card_audio", "card_gate", "step_summary", "phase_summary", "phase_sourcebook", "web_refs", "facts",
-                      "page_request_done") and not args.get("phase"):
+                      "page_request_done", "compare_versions") and not args.get("phase"):
             phase = _current_phase_of(root)
     except (TypeError, ValueError):
         phase = 0
@@ -3835,6 +3914,8 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
         return list_references(root, phase)
     if action == "read_fiche":
         return read_fiche(root, str(args.get("path") or ""))
+    if action == "compare_versions":
+        return compare_versions(root, phase, str(args.get("versions") or ""))
     if action == "read_dossier":
         return read_fiche(root, str(args.get("path") or ""), phase=2)
     if action == "read_affaires":
@@ -3916,7 +3997,10 @@ PROJECT_TOOL_SCHEMA = {
                     "open a document of the project (« path ») in its default app on the user's computer, e.g. the "
                     "fiche in Word, when the user asks to see it. action « read_fiche »: read the Word fiche the user "
                     "reviewed (« path », default: the latest version): its current text, the user's Word comments with "
-                    "the text each points at, and tracked changes; write the next version from it. action "
+                    "the text each points at, and tracked changes, also those left in its comparison copy; write the next version from it. "
+                    "action « compare_versions » (« phase », « versions » like « 1-3 », default the last two): a copy of the newer "
+                    "version with what changed as Word tracked changes, in <phase>/comparaisons/; each new version of a "
+                    "deliverable gets its own by itself. action "
                     "« list_references »: list every document the user gave for a phase (userfileinput/, subfolders "
                     "included), to review them all before asking questions. action « save_state »: write where the work "
                     "stands (step, summary, pending, next) in the « ## Reprise » section of the project's AGENTS.md; "
@@ -3938,13 +4022,14 @@ PROJECT_TOOL_SCHEMA = {
         "type": "object",
         "properties": {
             "action": {"type": "string", "enum": ["create", "create_sourcebook", "restart_phase", "pick_folder", "pick_file", "save_file", "start_phase", "card_done", "card_audio", "step_summary", "phase_summary", "write_fiche", "write_dossier", "write_affaires", "open_file", "read_fiche", "read_dossier", "read_affaires", "list_references", "save_state", "resume", "list_projects",
-                                                   "card_wait", "card_start", "card_note", "card_reopen", "card_add", "card_gate", "phase_sourcebook", "web_refs", "facts", "page_request_done"]},
+                                                   "card_wait", "card_start", "card_note", "card_reopen", "card_add", "card_gate", "phase_sourcebook", "web_refs", "facts", "page_request_done", "compare_versions"]},
             "facts": {"type": "array", "items": {"type": "object", "properties": {"fact": {"type": "string", "description": "as listed by « facts »"}, "state": {"type": "string", "enum": ["known", "unknown", "ask"]}, "value": {"type": "string", "description": "known: the value, as the user or a file gives it; empty when the user will give it in the questions"}, "who": {"type": "string", "description": "ask: the person or service to ask"}}, "required": ["fact", "state"]},
                       "description": "facts: what the user said of each fact the phase needs; leave out to list the facts and where each stands."},
             "refs": {"type": "array", "items": {"type": "object", "properties": {"url": {"type": "string"}, "title": {"type": "string"}, "note": {"type": "string"}}, "required": ["url"]},
                      "description": "web_refs: every web page found during the phase (web search, page read, deep research), each with its URL, its title and what it brought."},
             "gate": {"type": "string", "description": f"card_done, card_gate: the user's answer to the step gate, as chosen: « {GATE_ACCEPT} » (card_done), « {GATE_BACK} » or « {GATE_PAUSE} » (card_gate); an approval step: its decision."},
             "path": {"type": "string", "description": "save_file: full path of the file or folder the user attached. open_file: full path of the project's document to open. read_fiche: the .docx to read (default: the latest version). page_request_done: the request's path, as « resume » gives it."},
+            "versions": {"type": "string", "description": "compare_versions: the two versions, e.g. « 1-3 » (default: the last two)."},
             "title": {"type": "string", "description": "pick_folder, pick_file: the question shown in the dialog's title bar. card_add: the new step's title."},
             "start": {"type": "string", "description": "pick_folder, pick_file: optional folder the dialog opens in."},
             "name": {"type": "string", "description": "create: the project name the user gave."},
