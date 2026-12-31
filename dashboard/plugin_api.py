@@ -1012,7 +1012,7 @@ def _setup_job_view() -> dict[str, Any]:
 @router.get("/setup")
 @_reports_warnings
 def setup_info():
-    """Everything « Installation » shows: Hermes and Hermes Desktop versions, each agent (the UQAC
+    """Everything « Versions et mises à jour » shows: Hermes and Hermes Desktop versions, each agent (the UQAC
     ones with their version) and its plugins (version, on or off, source, when installed or updated,
     whether an update is waiting), and the state of a running « Vérifier » or « Mettre à jour »."""
     import sys

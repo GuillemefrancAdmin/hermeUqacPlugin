@@ -7,7 +7,7 @@
  *    deliverable, the last activity and « Reprendre »; above them « À faire aujourd'hui » (TodaySection); search (name or folder), filter (Tous, En attente de vous, En cours, Terminés) and
  *    sort (Activité récente, Nom, Phase; a table's column title sorts too), or on one time axis (« Portefeuille »), the filter, sort and layout kept in
  *    localStorage. Data: GET /projects.
- *  - Installation (button with a status dot at the top of the home, InstallationPage): what is about this Hermes and not
+ *  - « Versions et mises à jour » (button with a status dot at the top of the home, InstallationPage): what is about this Hermes and not
  *    about a project: versions, agents, plugins, updates. The home shows an alert when it needs the user. Data: GET /setup.
  *  - Project: « ← Projets », name, status badge, a line of facts (promoteur, created, last activity,
  *    latest deliverable), « Reprendre » when the banner does not show it, a « ⋯ » menu (Ouvrir le dossier, Ouvrir the latest deliverable, Recommencer
@@ -347,7 +347,7 @@ button.uqac-tile:hover{box-shadow:var(--uqac-shadow-up);transform:translateY(-1p
 @container (max-width:920px){.uqac-layout{grid-template-columns:minmax(0,1fr)}}
 .uqac-col{display:flex;flex-direction:column;gap:18px;min-width:0}
 .tone-done{--tone:var(--uqac-done)}.tone-current{--tone:var(--uqac-current)}.tone-upcoming{--tone:var(--uqac-line-strong)}.tone-waiting{--tone:var(--uqac-attention)}
-/* « Installation »: the state of this Hermes on the home (tone-…) */
+/* « Versions et mises à jour »: the state of this Hermes on the home (tone-…) */
 .uqac-setup-dot{width:8px;height:8px;border-radius:50%;background:var(--tone);flex-shrink:0}
 .uqac-setup-alert{display:flex;align-items:center;gap:12px;padding:12px 16px;border-color:var(--uqac-attention)}
 .uqac-setup-alert>svg{color:var(--uqac-attention);flex-shrink:0}
@@ -1040,7 +1040,7 @@ function MoreMenu({ items, open, setOpen }) {
       }, it.label))))
 }
 
-const SHORTCUTS = [['/ ou Ctrl+K', 'rechercher'], ['Échap', 'revenir aux projets'], ['0', 'tableau de bord'], ['1 à 6', 'ouvrir une phase'], ['R', 'reprendre le projet'], ['I', 'installation (depuis les projets)']]
+const SHORTCUTS = [['/ ou Ctrl+K', 'rechercher'], ['Échap', 'revenir aux projets'], ['0', 'tableau de bord'], ['1 à 6', 'ouvrir une phase'], ['R', 'reprendre le projet'], ['I', 'versions et mises à jour (depuis les projets)']]
 
 function ShortcutsHint() {
   const label = SHORTCUTS.map(([k, v]) => `${k} : ${v}`).join(' · ')
@@ -2651,7 +2651,7 @@ function ProjectFacts({ data, project }) {
     facts.map(([icon, label, value]) => h('span', { key: label, className: 'uqac-fact', title: `${label} : ${value}` }, h(Icon, { name: icon, size: 13 }), h('span', {}, value))))
 }
 
-// « Installation » : this Hermes (version, Hermes Desktop, Python), each agent and its plugins (version, on or
+// « Versions et mises à jour » : this Hermes (version, Hermes Desktop, Python), each agent and its plugins (version, on or
 // off, when installed or updated, whether an update waits), « Vérifier les mises à jour », « Mettre à jour le
 // plugin UQAC » (/uqac update, run by the backend; its steps show while it runs) and « Redémarrer Hermes Desktop ».
 // Data: GET /setup; POST /setup/check, /setup/update, /setup/restart.
@@ -2693,6 +2693,7 @@ function AgentPlugins({ agent }) {
   )
 }
 
+const SETUP_NAME = 'Versions et mises à jour'
 const useSetup = () => useQuery({
   queryKey: [ID, 'setup'],
   queryFn: () => backendFetch('/setup', { timeoutMs: 60000 }),
@@ -2702,19 +2703,19 @@ const useSetup = () => useQuery({
 /** The installation in one word: what the home's button and alert say. */
 function setupState({ data, error }) {
   const issues = [...(data?.issues || []), ...(data?.warnings || [])]
-  if (data?.job?.running) return { tone: 'current', label: 'mise à jour ou vérification en cours', issues: [] }
+  if (data?.job?.running) return { tone: 'current', label: 'Mise à jour ou vérification en cours', issues: [] }
   if (issues.length) return { tone: 'waiting', label: issues.join(' '), issues: data.issues || [] }
-  if (data) return { tone: 'done', label: `tout est en ordre · plugin UQAC ${data.uqac?.version || '?'}`, issues }
-  return { tone: 'upcoming', label: error ? 'état inconnu' : 'vérification…', issues }
+  if (data) return { tone: 'done', label: `Plugin UQAC ${data.uqac?.version || '?'} · tout est en ordre`, issues }
+  return { tone: 'upcoming', label: error ? 'État inconnu' : 'Vérification…', issues }
 }
 
 function InstallationButton({ onOpen }) {
   const { tone, label } = setupState(useSetup())
   return h(Button, {
     size: 'sm', variant: 'outline', onClick: onOpen,
-    title: `Installation : ${label} (I)`,
-    'aria-label': `Installation : ${label}`,
-    children: h('span', { className: 'uqac-inl' }, h('span', { className: `uqac-setup-dot tone-${tone}`, 'aria-hidden': true }), 'Installation')
+    title: `${label} (I)`,
+    'aria-label': `${SETUP_NAME} : ${label}`,
+    children: h('span', { className: 'uqac-inl' }, h('span', { className: `uqac-setup-dot tone-${tone}`, 'aria-hidden': true }), SETUP_NAME)
   })
 }
 
@@ -2724,7 +2725,7 @@ function InstallationAlert({ onOpen }) {
   return h('div', { className: 'uqac-card uqac-setup-alert', role: 'status' },
     h(Icon, { name: 'alert', size: 16 }),
     h('div', { className: 'uqac-grow flex flex-col gap-1' }, issues.map((text) => h('span', { key: text }, text))),
-    h(Button, { size: 'sm', variant: 'outline', onClick: onOpen, children: 'Voir l\u2019installation' }))
+    h(Button, { size: 'sm', variant: 'outline', onClick: onOpen, children: 'Voir les versions et mises à jour' }))
 }
 
 /** The installation has its own page, beside the projects: it is the same for all of them. */
@@ -2736,7 +2737,7 @@ function InstallationPage({ onBack }) {
           h(Icon, { name: 'arrow-left', size: 13 }), 'Projets'),
         h('div', { className: 'flex flex-wrap items-center gap-2' },
           h(PhaseBadge, { number: 0, size: 34 }),
-          h('h1', { className: 'uqac-h1' }, 'Installation')),
+          h('h1', { className: 'uqac-h1' }, SETUP_NAME)),
         h('div', { className: 'uqac-sub' }, 'Hermes, les agents et les plugins, communs à tous vos projets')),
       h(ShortcutsHint, {})),
     h(ScrollArea, { className: 'min-h-0 flex-1' }, h('div', { className: 'uqac-body' }, h(InstallationView, {}))))
@@ -2746,8 +2747,8 @@ function InstallationView() {
   const query = useSetup()
   const [confirmRestart, setConfirmRestart] = useState(false)
   const data = query.data
-  if (query.isLoading) return h(Section, { title: 'Installation' }, h('div', { className: 'flex justify-center p-4' }, jsx(GlyphSpinner, {})))
-  if (query.error || !data) return jsx(ErrorState, { title: 'Installation indisponible', description: String(query.error?.message || ''), onRetry: () => query.refetch() })
+  if (query.isLoading) return h(Section, { title: SETUP_NAME }, h('div', { className: 'flex justify-center p-4' }, jsx(GlyphSpinner, {})))
+  if (query.error || !data) return jsx(ErrorState, { title: 'Versions et mises à jour indisponibles', description: String(query.error?.message || ''), onRetry: () => query.refetch() })
   const job = data.job || {}
   const hermes = data.hermes || {}
   const start = async (path) => {
