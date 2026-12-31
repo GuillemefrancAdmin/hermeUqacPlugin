@@ -46,11 +46,11 @@ The `resume` action SHALL return, for a project: its current phase, the SourceBo
 - **THEN** it writes the V3 with these values, calls `page_request_done`, and the request leaves the page's list
 
 ### Requirement: Steps without spoken summary
-`resume` SHALL list the done steps of the phase that have no spoken summary file, so that the agent records them with `card_audio`.
+`resume` SHALL list the done steps, of this phase and the earlier ones, that lack their written or their spoken summary, so that the agent makes them with `step_summary` and `phase`. For a step already done, `step_summary` SHALL write both and ask for no answer.
 
 #### Scenario: Done step without audio
 - **WHEN** a step is done and has no `audio/<NN>-<key>` file
-- **THEN** the resume state lists it under « Étapes terminées sans résumé audio »
+- **THEN** the resume state lists it under « Étapes terminées sans résumé écrit ou audio »
 
 ### Requirement: Resume note
 `save_state` SHALL require `step` and `next`, else it SHALL refuse and write nothing. It SHALL write the « ## Reprise » section of `AGENTS.md`, replacing any previous one, with the step, summary, pending questions (or « aucune ») and next action, and SHALL add the same text as a comment on the current card. Headings and labels inside these texts SHALL be neutralized, so that the note is read back whole and replaced whole. The page SHALL NOT show « aucune » as a question that waits.

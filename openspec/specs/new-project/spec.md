@@ -106,8 +106,8 @@ A step SHALL be done even when no voice could be made; the reply then says ⚠ a
 - **THEN** the card is done, `<NN>-<card>.txt` exists, and the reply says « ⚠ Résumé audio non créé »
 
 ### Requirement: Spoken summary made again
-`card_audio` (`card`, `audio`) SHALL record or redo the summary of a step already done. `resume` SHALL list the steps done without a summary, and the agent SHALL make them with `card_audio`. `restart_phase` SHALL archive the phase's `audio/` folder with its other files.
+`card_audio` (`card`, `audio`) SHALL record or redo the summary of a step already done. `resume` SHALL list the steps done without a written or spoken summary, in this phase and the earlier ones, and the agent SHALL make them with `step_summary` and `phase`, which asks no question for a step already done. `restart_phase` SHALL archive the phase's `audio/` folder with its other files.
 
 #### Scenario: Missing summary
 - **WHEN** `resume` finds a done step with no recording
-- **THEN** it lists the step under « Étapes terminées sans résumé audio » and the agent calls `card_audio` for it
+- **THEN** it lists the step under « Étapes terminées sans résumé écrit ou audio » and the agent calls `step_summary` for it

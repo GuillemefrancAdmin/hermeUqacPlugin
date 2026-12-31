@@ -2570,6 +2570,9 @@ def step_summary(root: Path, phase: int, key: str, summary: str, audio: str) -> 
         return f"✗ Résumé écrit non enregistré ({exc})."
     spoken = record_step_audio(root, phase, key, audio)
     rel = path.relative_to(root).as_posix()
+    if any(c.get("key") == key and c.get("status") == "done" for c in _board_cards(root, phase) or []):
+        return (f"✓ Résumé écrit : {rel}\n{spoken}\nThis step was already done: ask nothing about it. Tell the user its "
+                "summaries are in the UQAC Projets page.")
     return (f"✓ Résumé écrit : {rel}\n{spoken}\nThe user has not seen this summary yet. Now call clarify with ONE question, "
             f"choices {_GATE_LIST}. Its « question » is the whole text between the two lines, copied word for word "
             f"with its line breaks (a question shows no markdown):\n-----\nÉtape {number} · {title.rstrip('.')}\n\n"
@@ -2711,8 +2714,8 @@ def record_step_audio(root: Path, phase: int, key: str, text: str) -> str:
     return step_audio.record(root / PHASE_FOLDERS[phase - 1], number, key, spoken)
 
 
-def steps_without_audio(root: Path, phase: int) -> list[dict[str, Any]]:
-    """The finished steps of the phase that have no spoken summary yet."""
+def steps_without_summary(root: Path, phase: int) -> list[dict[str, Any]]:
+    """The finished steps of the phase that lack their written or their spoken summary."""
     try:
         from . import step_audio
     except ImportError:
@@ -2720,7 +2723,9 @@ def steps_without_audio(root: Path, phase: int) -> list[dict[str, Any]]:
     cards = _board_cards(root, phase) or []
     folder = root / PHASE_FOLDERS[phase - 1]
     return [c for n, c in enumerate(cards, 1)
-            if c.get("status") == "done" and c.get("key") and step_audio.existing(folder, n, c["key"]) is None]
+            if c.get("status") == "done" and c.get("key") and (
+                step_audio.existing(folder, n, c["key"]) is None  # a renumbered step keeps its files: its key is unique
+                or not any((folder / "audio").glob(f"[0-9][0-9]-{c['key']}{SUMMARY_SUFFIX}")))]
 
 
 def _complete_card(root: Path, phase: int, key: str, summary: str = "") -> str:
@@ -3508,10 +3513,11 @@ def project_state(root: Path) -> str:
             lines += [f"  Commentaire : {c}" for c in current.get("comments") or []]
         else:
             lines += ["", "Toutes les étapes de la phase sont terminées."]
-        silent = steps_without_audio(root, phase)
-        if silent:
-            lines += ["", "Étapes terminées sans résumé audio (fais-le avec card_audio, à partir de leur résultat et "
-                      "des fichiers) : " + ", ".join(f"{c['title']} [{c['key']}]" for c in silent)]
+    lacking = [f"phase {p} · {c['title']} [{c['key']}]" for p in range(1, phase + 1)
+               if _board_slug_for(_project_name(root), p) in _boards() for c in steps_without_summary(root, p)]
+    if lacking:
+        lines += ["", "Étapes terminées sans résumé écrit ou audio (fais les deux avec step_summary et « phase », à partir de "
+                  "leur résultat et des fichiers, sans rien inventer ni rien demander) : " + ", ".join(lacking)]
     untold = [p for p in range(1, phase + 1) if phase_finished(root, p) and not has_phase_summary(root, p)]
     if untold:
         lines += ["", "Phases terminées sans résumé de phase (fais-le avec phase_summary, à partir du livrable et des résumés "
@@ -3944,7 +3950,7 @@ PROJECT_TOOL_SCHEMA = {
             "name": {"type": "string", "description": "create: the project name the user gave."},
             "parent": {"type": "string", "description": "create: full path of the existing folder the user chose."},
             "project": {"type": "string", "description": "pick_folder, pick_file (documents to copy), save_file, start_phase, card_done: full path of the project folder."},
-            "phase": {"type": "integer", "description": "pick_folder, pick_file, save_file (default 1), start_phase, card_done: the phase number, 1 to 6."},
+            "phase": {"type": "integer", "description": "step_summary of a step done in an earlier phase, pick_folder, pick_file, save_file (default 1), start_phase, card_done: the phase number, 1 to 6."},
             "card": {"type": "string", "description": "card_done, card_wait, card_start, card_note, card_reopen, card_add: the step's key (agents/phases.yaml, or as listed by « resume »), e.g. « redaction »."},
             "audio": {"type": "string", "description": "phase_summary: the whole phase told aloud, 10 to 16 sentences. step_summary, card_audio, an approval step's card_done: what was done in the step, told to "
                       "the user in French, 4 to 8 spoken sentences (about one minute): what was looked at, what was "
