@@ -73,11 +73,15 @@ Each round of questions in phase 2 SHALL be appended, after the round, to `2-dos
 - **THEN** the tool saves a `_V2.docx` file and the reply gives its link
 
 ### Requirement: Totals computed by the tool
-The tool SHALL compute every total, sub-total, grand total and percentage of the dossier's tables: the efforts, the planning budget with its reserves for aléas and imprévus, the annual split and the sum of the planning budget. The agent SHALL give only the parts. A total that is not known SHALL have « À préciser » as its percentage, never « 100 % »; the same holds in the dossier d'affaires.
+The tool SHALL compute every total, sub-total, grand total and percentage of the dossier's tables: the efforts, the planning budget with its reserves for aléas and imprévus, the annual split and the sum of the planning budget. The agent SHALL give only the parts. A total that is not known SHALL have « À préciser » as its percentage, never « 100 % ». A percentage that is not whole SHALL have one decimal (« 62,5 % »). A short table SHALL not be cut by a page break. The same holds in the dossier d'affaires.
 
 #### Scenario: Planning budget with reserves
 - **WHEN** the planning budget has rows and reserves
 - **THEN** the table shows a sub-total before reserves, a sub-total for reserves, the grand total, and each line's percentage of that grand total
+
+#### Scenario: Only the total of the planning is known
+- **WHEN** the split of the planning budget by category is unknown, but the annual split (4.4) gives its total
+- **THEN** 3.2 and the grand total of 4.3 show that total, the unknown parts stay « À préciser », and the reply still lists them
 
 ### Requirement: SCT guide checks
 After saving, `write_dossier` SHALL list each point that does not follow the SCT guide under « ⚠ À revoir selon le guide du SCT »: no criterion at « Oui » (1.2), no status quo (2.2), not 2 to 4 milestones (4.1), or an annual split that does not equal the planning budget (4.4). It SHALL also list every figure that is missing, unreadable, misnamed or ignored (3.1, 3.2, 4.2 to 4.4), every malformed row left out, and the check of 4.4 when missing figures prevent it. The file SHALL still be saved.

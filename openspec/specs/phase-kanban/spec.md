@@ -73,7 +73,7 @@ The cards SHALL be created without an assignee, so that Hermes runs no agent on 
 - **THEN** none of its cards has an assignee
 
 ### Requirement: The user accepts every step change
-In every phase, the move from one step to the next SHALL be approved by the user in one question, after seeing the step's summaries. When the step's work is done, the agent SHALL call `uqac_project` `step_summary` with the written summary (`summary`) and the same told aloud (`audio`): the tool SHALL write `<phase>/audio/<NN>-<key>-resume.md` and record `<phase>/audio/<NN>-<key>.mp3` with its `.txt`. The agent SHALL show the written summary in full and ask with `clarify`, in one question, « Étape <n> : Les résumés écrit et audio sont-ils justes, et passe-t-on à l'étape suivante ? », choices exactly « Accepter et continuer », « Corriger le résumé », « Revenir sur cette étape », « Pause : on continue plus tard »; « Corriger le résumé » SHALL lead to a new `step_summary` and the same question. `card_done` SHALL refuse to finish a step without its written summary or without `gate` = « Accepter… »; an approval step whose last question already is the user's decision (« Approuver » or « Modifier ») SHALL pass that decision as `gate`, with its `audio`. `card_gate` SHALL record « Revenir sur cette étape » (with what the user wants changed) or « Pause » and note it on the step's card, which stays current. Every gate (questions, choices, answers) SHALL be appended to `<phase>/userreference/<AAAAMMJJ>_<Phase>_Questions-Reponses_Passages-etapes.md`.
+In every phase, the move from one step to the next SHALL be approved by the user in one question, after seeing the step's summaries. When the step's work is done, the agent SHALL call `uqac_project` `step_summary` with the written summary (`summary`) and the same told aloud (`audio`): the tool SHALL write `<phase>/audio/<NN>-<key>-resume.md` and record `<phase>/audio/<NN>-<key>.mp3` with its `.txt`. The tool SHALL return the text of the question to ask: the written summary as plain text (no markdown, tables as lines), then « Étape <n> : Les résumés écrit et audio sont-ils justes, et passe-t-on à l'étape suivante ? ». The agent SHALL ask it word for word with `clarify`, in one question, so that the user always sees what they approve, choices exactly « Accepter et continuer », « Corriger le résumé », « Revenir sur cette étape », « Pause : on continue plus tard »; « Corriger le résumé » SHALL lead to a new `step_summary` and the same question. `card_done` SHALL refuse to finish a step without its written summary or without `gate` = « Accepter… »; an approval step whose last question already is the user's decision (« Approuver » or « Modifier ») SHALL pass that decision as `gate`, with its `audio`. `card_gate` SHALL record « Revenir sur cette étape » (with what the user wants changed) or « Pause » and note it on the step's card, which stays current. Every gate (questions, choices, answers) SHALL be appended to `<phase>/userreference/<AAAAMMJJ>_<Phase>_Questions-Reponses_Passages-etapes.md`.
 
 #### Scenario: Step finished without its summaries
 - **WHEN** the agent calls `card_done` on « initialisation » before `step_summary`
@@ -90,6 +90,28 @@ In every phase, the move from one step to the next SHALL be approved by the user
 #### Scenario: The user comes back to a step
 - **WHEN** the user answers « Revenir sur cette étape » and asks to add a quote to the documents
 - **THEN** `card_gate` records the answer and the request in the step gates file, notes it on the card, and the agent redoes the step, its summaries and the question
+
+#### Scenario: The summary is in the question
+- **WHEN** `step_summary` receives a summary with bold text, a list and a table
+- **THEN** its answer holds the question to ask, with the whole summary as plain text
+
+### Requirement: Each finished phase is summed up
+Once the last step of a phase is done, the agent SHALL call `uqac_project` `phase_summary` with `phase`, `summary` and `audio` (10 to 16 spoken sentences): the tool SHALL write `<phase>/audio/00-phase-resume.md` and record `<phase>/audio/00-phase.mp3` with its `.txt`. It SHALL refuse a phase that is not finished. `start_phase` SHALL refuse the next phase while the finished one has no summary; a recording that failed does not block it, its text is enough. `resume` SHALL list the finished phases without a summary.
+
+#### Scenario: Next phase asked too early
+- **WHEN** every step of phase 1 is done and the agent calls `start_phase` for phase 2 without `phase_summary`
+- **THEN** the project stays in phase 1 and the tool asks for the summary of phase 1
+
+#### Scenario: Project finished before this rule
+- **WHEN** a project whose phase 1 has no summary is resumed in phase 2
+- **THEN** `resume` lists phase 1 under « Phases terminées sans résumé de phase »
+
+### Requirement: The agent speaks French
+The agent SHALL write to the user in French in every chat, after a resume too. Its instructions and the answer of `resume` SHALL say so.
+
+#### Scenario: Resumed in a new chat
+- **WHEN** a project is resumed
+- **THEN** the answer of `resume` tells the agent to write to the user in French
 
 ### Requirement: The facts of a phase are asked once
 Phases 1 to 3 SHALL list in `agents/phases.yaml` (`facts`) the facts their document needs. `uqac_project` `facts` SHALL list them with what was said of each, and what was said in the earlier phases; with `facts` = [{`fact`, `state`, `value`, `who`}] it SHALL write each one as known (with its value), « Je ne sais pas » or « À demander » (with who to ask) in `<phase>/userreference/<AAAAMMJJ>_<Phase>_Faits.md`, keep the facts not named and any text around the table, and save nothing when one entry is invalid. `start_phase` SHALL tell the agent to do it first. The agent SHALL ask only the facts the project's files do not establish, once, at the start of the phase, and SHALL NOT ask again about a fact the user does not know: it is « À préciser » in the document. `resume` SHALL list the facts and where each stands.

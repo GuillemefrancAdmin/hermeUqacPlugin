@@ -1902,7 +1902,7 @@ function AudioRow({ item, project }) {
   const [open, setOpen] = useState(false)
   const long = (item.text || '').length > 420
   return h('div', { className: 'uqac-aud-row' },
-    h('span', { className: 'uqac-aud-num', 'aria-hidden': true }, String(item.number).padStart(2, '0')),
+    h('span', { className: 'uqac-aud-num', 'aria-hidden': true }, item.number ? String(item.number).padStart(2, '0') : h(Icon, { name: 'headphones', size: 13 })),
     h('div', { className: 'uqac-grow flex flex-col gap-1', style: { minWidth: 0 } },
       h('span', { className: 'uqac-strong' }, item.title),
       item.result && h('span', { className: 'uqac-soft uqac-small' }, h('b', {}, 'Étape : '), item.result),
@@ -1925,9 +1925,9 @@ function AudioSection({ data }) {
   }
   return h(Section, { title: 'Résumés audio', icon: 'headphones', aside: items.length ? plural(items.length, 'enregistrement') : '' },
     !items.length
-      ? h(Empty, { icon: 'headphones' }, 'Aucun résumé audio pour l\u2019instant : chaque étape terminée en aura un, à écouter ici.')
+      ? h(Empty, { icon: 'headphones' }, 'Aucun résumé audio pour l\u2019instant : chaque étape et chaque phase terminées en auront un, à écouter ici.')
       : groups.map((g) => h('div', { key: g.phase },
-        h('div', { className: 'uqac-aud-phase' }, `Phase ${g.phase} · ${g.name} · ${plural(g.items.length, 'étape')}`),
+        h('div', { className: 'uqac-aud-phase' }, `Phase ${g.phase} · ${g.name} · ${plural(g.items.filter((it) => it.number).length, 'étape')}`),
         g.items.map((it) => h(AudioRow, { key: `${it.phase}-${it.number}-${it.key}`, item: it, project: data.project })))))
 }
 
@@ -2331,8 +2331,23 @@ export function nextAction(data) {
     approve: /^approbation/.test(card?.key || '') && phase.number <= BUILT_PHASES && (data.summary?.deliverables || []).some((d) => d.phase === phase.number) &&
       !(data.summary?.requests || []).some((r) => r.open && r.phase === phase.number),
     next: phase?.resume?.next || '',
-    note: card ? (card.comments || []).slice(-1)[0] || '' : ''
+    asked: (phase?.resume?.pending || '').replace(/^\s*-\s*/gm, ''),
+    // the agent's resume note is also a comment of the card: its lines are for the agent, not for here
+    note: (card?.comments || []).filter((c) => !/Mis à jour :/.test(c)).slice(-1)[0] || ''
   }
+}
+
+/** « Écouter la phase »: the whole phase told aloud (audio/00-phase.mp3), on its banner. */
+function PhaseAudio({ project, phase }) {
+  const p = usePlayer()
+  const mine = p.key === `${project.id}:${phase.number}:0:phase`
+  return h(Button, {
+    style: ON_BANNER_QUIET,
+    title: 'Écouter le résumé de toute la phase',
+    onClick: () => playStep(project, phase, { number: 0, key: 'phase' }),
+    children: mine && p.state === 'loading' ? 'Chargement…'
+      : h(Inl, { icon: mine && p.state === 'playing' ? 'pause' : 'play', size: 13 }, mine && p.state === 'playing' ? 'Pause' : 'Écouter la phase')
+  })
 }
 
 /**
@@ -2340,13 +2355,13 @@ export function nextAction(data) {
  * now, with « Reprendre » as its one action; another phase says what it is for.
  */
 function PhaseBanner({ data, phase, onReview }) {
-  const { card, waiting, next, note, approve } = nextAction(data)
+  const { card, waiting, next, note, asked, approve } = nextAction(data)
   const now = phase.number === data.current
   const c = phaseCounts(phase)
   const look = PHASE_LOOK[phase.number] || PHASE_LOOK[1]
   const finished = now && phase.board_exists && c.total > 0 && c.done === c.total
   const title = !now ? phase.name : card ? card.title : !phase.board_exists ? 'La phase n\u2019a pas encore commencé' : finished ? 'Toutes les étapes sont terminées' : 'Rien en cours'
-  const text = !now ? look.purpose : waiting ? note || next : next || note
+  const text = !now ? look.purpose : waiting ? asked || note || next : next || note
   return h('section', { className: 'uqac-banner uqac-tint', style: { '--hue': look.hue }, 'aria-label': `Phase ${phase.number} · ${phase.name}` },
     h('svg', { className: 'uqac-ghost', width: 300, height: 300, viewBox: '0 0 24 24', 'aria-hidden': true }, h('path', { d: EMBLEM_SHAPES[look.shape], fill: '#fff' })),
     h(PhaseBadge, { number: phase.number, size: 76 }),
@@ -2358,9 +2373,10 @@ function PhaseBanner({ data, phase, onReview }) {
       h('h2', { className: 'uqac-banner-title' }, now && card && h('span', { className: 'uqac-banner-over', style: { display: 'block', letterSpacing: 0, marginBottom: 3 } }, 'À faire maintenant'), title),
       text && h('div', { className: 'uqac-banner-note line-clamp-3 whitespace-pre-line', title: text }, text),
       phase.board_exists && h('div', { className: 'uqac-banner-steps' }, h(Bar, { done: c.done, total: c.total }), h('span', { style: { whiteSpace: 'nowrap' } }, `${c.done} / ${c.total} étapes`))),
-    now && h('div', { className: 'uqac-banner-actions' },
-      approve && h(Button, { style: ON_BANNER, title: 'Lire le document, demander des corrections ou l\u2019approuver', onClick: onReview, children: 'Relire et approuver' }),
-      data.project?.folder && h(Button, {
+    (now || phase.audio) && h('div', { className: 'uqac-banner-actions' },
+      phase.audio && data.project && h(PhaseAudio, { project: data.project, phase }),
+      now && approve && h(Button, { style: ON_BANNER, title: 'Lire le document, demander des corrections ou l\u2019approuver', onClick: onReview, children: 'Relire et approuver' }),
+      now && data.project?.folder && h(Button, {
         style: approve ? ON_BANNER_QUIET : ON_BANNER,
         title: 'Ouvrir une conversation avec l\u2019agent uqac sur ce projet (R)',
         onClick: () => resume(data.project),

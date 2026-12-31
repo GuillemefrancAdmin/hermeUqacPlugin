@@ -343,6 +343,12 @@ def _lines(value: Any) -> tuple[list[str], bool]:
     return ([line.strip() for line in text.splitlines() if line.strip()] or [UNKNOWN]), False
 
 
+def _item(line: str, bullets: bool) -> tuple[str, bool]:
+    """A line and whether it is a list item: « - x » or « • x » in a text is an item too."""
+    item = re.sub(r"^[-*•]\s+", "", line)
+    return item, bullets or item != line
+
+
 def _fill_paragraph(para: str, values: dict[str, Any]) -> str:
     runs = _RUN.findall(para)
     text = _unescape("".join(_TEXT.findall(para)))
@@ -367,7 +373,8 @@ def _fill_paragraph(para: str, values: dict[str, Any]) -> str:
     out = []
     for line in lines:
         p_props = ppr_xml
-        if bullets:
+        line, bullet = _item(line, bullets)
+        if bullet:
             indent = '<w:ind w:left="360" w:hanging="240"/>'
             p_props = (p_props.replace("</w:pPr>", indent + "</w:pPr>") if p_props
                        else f"<w:pPr>{indent}</w:pPr>")

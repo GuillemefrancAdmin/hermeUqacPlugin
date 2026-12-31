@@ -300,7 +300,7 @@ Comme pour la fiche d'initiative (étape 5 du skill `fiche-initiative`), avec `r
   `write_dossier` (V<n+1>) avec la ligne « Révision V<n+1> selon les commentaires de <auteur(s)> ».
 - Enregistre la question, la décision et chaque commentaire dans `<AAAAMMJJ>_DO_Questions-Reponses_7-Approbation.md`.
 - **Approuver** : le dossier est prêt à être présenté pour autorisation de la phase de planification (c'est
-  l'usager qui le dépose). Termine la carte d'approbation, puis `start_phase` avec `"phase": 3` (dossier
+  l'usager qui le dépose). Termine la carte d'approbation, fais le résumé de la phase (`phase_summary`), puis `start_phase` avec `"phase": 3` (dossier
   d'affaires). Termine par un formulaire `clarify` : « Suite du projet » [« Lancer le dossier d'affaires »,
   « Pas maintenant »] ; « Je peux aussi : » (`multi_select`) [« Enregistrer la décision dans Memory Wiki »].
   Avant ce formulaire, rappelle `create_sourcebook` : le dossier approuvé et les documents de la phase rejoignent

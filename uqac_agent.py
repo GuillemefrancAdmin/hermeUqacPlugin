@@ -2368,9 +2368,9 @@ _GATE_LIST = "[" + ", ".join(f"« {c} »" for c in GATE_CHOICES) + "]"
 GATE_RULE = (f"Step gate: the user approves every move to the next step, in one question. (1) When the step's work is "
              f"done: uqac_project step_summary with « card », « summary » (the written summary: what was examined, "
              f"decided and why, the files written, what comes next; a few short paragraphs or bullets) and « audio » (the "
-             f"same told aloud in 4 to 8 plain sentences). Show the written summary in full in the chat and say where the "
-             f"recording is (the page plays it under the step). (2) Ask with clarify, in ONE question, « Étape <n> : "
-             f"{GATE_QUESTION} », choices exactly {_GATE_LIST}. « {GATE_ACCEPT} » : card_done with « gate » = the answer; "
+             f"same told aloud in 4 to 8 plain sentences). (2) Ask with clarify, in ONE question whose text is, word for word, "
+             f"the one step_summary returns: it holds the written summary, which the user would not see otherwise, and ends "
+             f"with « Étape <n> : {GATE_QUESTION} »; choices exactly {_GATE_LIST}. « {GATE_ACCEPT} » : card_done with « gate » = the answer; "
              f"ask nothing more and start the next step. « {REVIEW_FIX} » : ask what to change if unclear, step_summary "
              f"again, ask (2) again. « {GATE_BACK} » or « Pause » : card_gate with « gate » = the answer and « summary » = "
              f"what the user wants changed (empty for a pause); redo the step and start again at (1), or pause. card_done "
@@ -2565,8 +2565,65 @@ def step_summary(root: Path, phase: int, key: str, summary: str, audio: str) -> 
         return f"✗ Résumé écrit non enregistré ({exc})."
     spoken = record_step_audio(root, phase, key, audio)
     rel = path.relative_to(root).as_posix()
-    return (f"✓ Résumé écrit : {rel}\n{spoken}\nShow the written summary in full, say the recording plays under the step "
-            f"in the UQAC Projets page, then ask, in one question, « Étape {number} : {GATE_QUESTION} » {_GATE_LIST}.")
+    return (f"✓ Résumé écrit : {rel}\n{spoken}\nThe user has not seen this summary yet. Now call clarify with ONE question, "
+            f"choices {_GATE_LIST}. Its « question » is the whole text between the two lines, copied word for word "
+            f"with its line breaks (a question shows no markdown):\n-----\nÉtape {number} · {title.rstrip('.')}\n\n"
+            f"{_plain(summary)}\n\nRésumé audio : page UQAC Projets, sous l'étape.\n\nÉtape {number} : {GATE_QUESTION}\n-----")
+
+
+def _plain(text: str) -> str:
+    """Markdown as plain text, for a question: Hermes shows it as it is, line breaks included."""
+    text = re.sub(r"(?m)^\s*#+\s*", "", text.replace("**", "").replace("`", ""))
+    text = re.sub(r"(?m)^[ \t]*\|[ \t:|-]+\|[ \t]*\r?\n?", "", text)  # a table: one line per row
+    text = re.sub(r"(?m)^\s*\|(.+)\|\s*$", lambda m: "• " + " — ".join(c.strip() for c in m.group(1).split("|") if c.strip()), text)
+    text = re.sub(r"\[([^\]]+)\]\([^)]+\)", r"\1", text)
+    return re.sub(r"(?m)^(\s*)[-*] ", r"\1• ", text).strip()
+
+
+# --- The summary of a whole phase, written and told aloud, once its last step is done ---------------------
+PHASE_SUMMARY = "phase"  # <phase folder>/audio/00-phase-resume.md, .mp3 and .txt: number 0, before the steps
+PHASE_SUMMARY_RULE = ("Phase summary: once the last step of a phase is done and before start_phase, call phase_summary with "
+                      "« phase », « summary » (written, in French: what the phase was for, the main decisions and why, the "
+                      "deliverable and its version, what is still « À préciser », what comes next) and « audio » (the same "
+                      "told aloud in French, 10 to 16 plain sentences, about two minutes). Ask no question about it: tell the "
+                      "user it plays at the top of the phase in the UQAC Projets page.")
+
+
+def phase_finished(root: Path, phase: int) -> bool:
+    """Every step of the phase is done on its board (a phase without a board is not started)."""
+    if _board_slug_for(_project_name(root), phase) not in _boards():
+        return False
+    cards = _board_cards(root, phase)
+    return bool(cards) and all(c.get("status") == "done" for c in cards)
+
+
+def has_phase_summary(root: Path, phase: int) -> bool:
+    """Its transcript is there: it is written even when no voice could be made."""
+    return (root / PHASE_FOLDERS[phase - 1] / "audio" / f"00-{PHASE_SUMMARY}.txt").is_file()
+
+
+def phase_summary(root: Path, phase: int, summary: str, audio: str) -> str:
+    """``phase_summary``: the written and spoken summaries of a finished phase, in <phase folder>/audio/."""
+    summary, audio = (summary or "").strip(), (audio or "").strip()
+    if not summary or not audio:
+        return "✗ phase_summary needs « summary » (the written summary) and « audio » (the same told aloud)."
+    if not phase_finished(root, phase):
+        return f"✗ La phase {phase} · {_phase_name(phase)} n'est pas terminée : son résumé se fait après sa dernière étape."
+    try:
+        from . import step_audio
+    except ImportError:
+        import step_audio  # type: ignore[no-redef]
+    folder = root / PHASE_FOLDERS[phase - 1]
+    path = folder / "audio" / f"00-{PHASE_SUMMARY}{SUMMARY_SUFFIX}"
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(f"# Phase {phase} · {_phase_name(phase)} : résumé\n\nProjet {_project_name(root)} · "
+                        f"{datetime.now():%d/%m/%Y %H:%M}\n\n{summary}\n", encoding="utf-8")
+    except OSError as exc:
+        return f"✗ Résumé de la phase non enregistré ({exc})."
+    spoken = step_audio.record(folder, 0, PHASE_SUMMARY, f"Projet {_project_name(root)}. Résumé de la phase {phase}, "
+                                                         f"{_phase_name(phase)}.\n\n{audio}")
+    return f"✓ Résumé écrit de la phase : {path.relative_to(root).as_posix()}\n{spoken}"
 
 
 def gated_card_done(root: Path, phase: int, key: str, summary: str, audio: str | None, gate: str) -> str:
@@ -2584,6 +2641,8 @@ def gated_card_done(root: Path, phase: int, key: str, summary: str, audio: str |
     if result.startswith("✓"):
         result += "\n" + _gate_log(root, phase, key, summary, gate.strip())
         result += "\n" + _quiet_sync(root, phase)  # the step's documents and web references go in the phase's notebook
+        if phase_finished(root, phase):
+            result += f"\nNow the summary of the whole phase {phase}, before anything else. " + PHASE_SUMMARY_RULE
     return result
 
 
@@ -3396,7 +3455,8 @@ def project_state(root: Path) -> str:
     phase = _current_phase_of(root)
     folder = root / PHASE_FOLDERS[phase - 1]
     state = read_state(root)
-    lines = [f"# Reprise — {_project_name(root)}", f"Dossier : {root}", f"Phase courante : {phase} · {_phase_name(phase)}"]
+    lines = [f"# Reprise — {_project_name(root)}", f"Dossier : {root}", f"Phase courante : {phase} · {_phase_name(phase)}",
+             "Langue : écris toujours à l'usager en français, dans cette conversation aussi."]
     notebook = project_notebook(root)
     lines += [f"Notebook SourceBook du projet : {notebook} (la référence du projet : sourcebook_search avec ce notebook)"
               if notebook else
@@ -3441,6 +3501,10 @@ def project_state(root: Path) -> str:
         if silent:
             lines += ["", "Étapes terminées sans résumé audio (fais-le avec card_audio, à partir de leur résultat et "
                       "des fichiers) : " + ", ".join(f"{c['title']} [{c['key']}]" for c in silent)]
+    untold = [p for p in range(1, phase + 1) if phase_finished(root, p) and not has_phase_summary(root, p)]
+    if untold:
+        lines += ["", "Phases terminées sans résumé de phase (fais-le avec phase_summary, à partir du livrable et des résumés "
+                  "de leurs étapes) : " + ", ".join(f"{p} · {_phase_name(p)}" for p in untold)]
     lines += _facts_state(root, phase)
     lines += ["", f"## Questions et réponses ({folder.name}/{USER_REF}/)"]
     qa_files = sorted((folder / USER_REF).glob("*.md"))
@@ -3710,10 +3774,10 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
     if action not in ("pick_folder", "pick_file", "save_file", "start_phase", "card_done", "write_fiche",
                       "write_dossier", "read_dossier", "write_affaires", "read_affaires", "open_file", "read_fiche",
                       "list_references", "save_state", "resume", "list_projects", "card_wait", "card_start", "card_note", "card_reopen",
-                      "card_add", "create_sourcebook", "restart_phase", "card_audio", "card_gate", "step_summary", "phase_sourcebook",
+                      "card_add", "create_sourcebook", "restart_phase", "card_audio", "card_gate", "step_summary", "phase_summary", "phase_sourcebook",
                       "facts", "web_refs", "page_request_done"):
         return ("Unknown action. Use « create », « create_sourcebook », « pick_folder », « pick_file », « save_file », « start_phase », "
-                "« card_done », « step_summary », « write_fiche », « write_dossier », « write_affaires », « open_file », « read_fiche », "
+                "« card_done », « step_summary », « phase_summary », « write_fiche », « write_dossier », « write_affaires », « open_file », « read_fiche », "
                 "« read_dossier », « read_affaires », "
                 "« list_references », « save_state », "
                 "« resume », « list_projects », « card_wait », « card_start », « card_note », « card_reopen », « card_add », "
@@ -3727,7 +3791,7 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
                                 2 if action in ("write_dossier", "read_dossier", "create_sourcebook") else
                                 3 if action in ("write_affaires", "read_affaires") else 0))
         if action in ("save_state", "resume", "card_wait", "card_start", "card_note", "card_reopen", "card_add",
-                      "card_done", "card_audio", "card_gate", "step_summary", "phase_sourcebook", "web_refs", "facts",
+                      "card_done", "card_audio", "card_gate", "step_summary", "phase_summary", "phase_sourcebook", "web_refs", "facts",
                       "page_request_done") and not args.get("phase"):
             phase = _current_phase_of(root)
     except (TypeError, ValueError):
@@ -3771,7 +3835,12 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
     if action == "write_fiche":
         return write_fiche(root, args.get("fiche"), str(args.get("short_title") or ""))
     if action == "start_phase":
+        before = _current_phase_of(root)
+        if phase == before + 1 and phase_finished(root, before) and not has_phase_summary(root, before):
+            return f"✗ La phase {before} n'a pas encore son résumé. " + PHASE_SUMMARY_RULE + " Then call start_phase again."
         return start_phase(root, phase)
+    if action == "phase_summary":
+        return phase_summary(root, phase, str(args.get("summary") or ""), str(args.get("audio") or ""))
     if action == "restart_phase":
         return restart_phase(root, phase)
     if action == "card_audio":
@@ -3846,12 +3915,12 @@ PROJECT_TOOL_SCHEMA = {
                     "« card_audio » (« card », « audio ») records or redoes it for a step already done. action "
                     "« page_request_done » (« path », « summary »): close a request the user made in the UQAC Projets page, "
                     "listed by « resume », once it is done. action « facts »: the facts the phase's document needs. "
-                    + FACT_RULE + " " + GATE_RULE + " "
+                    + FACT_RULE + " " + GATE_RULE + " " + PHASE_SUMMARY_RULE + " "
                     + WEB_REFS_RULE),
     "parameters": {
         "type": "object",
         "properties": {
-            "action": {"type": "string", "enum": ["create", "create_sourcebook", "restart_phase", "pick_folder", "pick_file", "save_file", "start_phase", "card_done", "card_audio", "step_summary", "write_fiche", "write_dossier", "write_affaires", "open_file", "read_fiche", "read_dossier", "read_affaires", "list_references", "save_state", "resume", "list_projects",
+            "action": {"type": "string", "enum": ["create", "create_sourcebook", "restart_phase", "pick_folder", "pick_file", "save_file", "start_phase", "card_done", "card_audio", "step_summary", "phase_summary", "write_fiche", "write_dossier", "write_affaires", "open_file", "read_fiche", "read_dossier", "read_affaires", "list_references", "save_state", "resume", "list_projects",
                                                    "card_wait", "card_start", "card_note", "card_reopen", "card_add", "card_gate", "phase_sourcebook", "web_refs", "facts", "page_request_done"]},
             "facts": {"type": "array", "items": {"type": "object", "properties": {"fact": {"type": "string", "description": "as listed by « facts »"}, "state": {"type": "string", "enum": ["known", "unknown", "ask"]}, "value": {"type": "string", "description": "known: the value, as the user or a file gives it; empty when the user will give it in the questions"}, "who": {"type": "string", "description": "ask: the person or service to ask"}}, "required": ["fact", "state"]},
                       "description": "facts: what the user said of each fact the phase needs; leave out to list the facts and where each stands."},
@@ -3866,12 +3935,12 @@ PROJECT_TOOL_SCHEMA = {
             "project": {"type": "string", "description": "pick_folder, pick_file (documents to copy), save_file, start_phase, card_done: full path of the project folder."},
             "phase": {"type": "integer", "description": "pick_folder, pick_file, save_file (default 1), start_phase, card_done: the phase number, 1 to 6."},
             "card": {"type": "string", "description": "card_done, card_wait, card_start, card_note, card_reopen, card_add: the step's key (agents/phases.yaml, or as listed by « resume »), e.g. « redaction »."},
-            "audio": {"type": "string", "description": "step_summary, card_audio, an approval step's card_done: what was done in the step, told to "
+            "audio": {"type": "string", "description": "phase_summary: the whole phase told aloud, 10 to 16 sentences. step_summary, card_audio, an approval step's card_done: what was done in the step, told to "
                       "the user in French, 4 to 8 spoken sentences (about one minute): what was looked at, what was "
                       "decided and why, the files written or changed, what comes next. Plain sentences: no lists, "
                       "markdown, file paths or abbreviations that read badly aloud. The project, phase and step are "
                       "announced before it."},
-            "summary": {"type": "string", "description": "step_summary: the written summary of the step (what was examined, decided and why, the files written, what comes next). card_done: one line on what was done. card_gate: what the user wants changed in the step. card_wait: what the user is waiting on. card_note: the comment. card_reopen: why. save_state: a few lines on what is settled and what remains."},
+            "summary": {"type": "string", "description": "In French. phase_summary: the written summary of the whole phase. step_summary: the written summary of the step (what was examined, decided and why, the files written, what comes next). card_done: one line on what was done. card_gate: what the user wants changed in the step. card_wait: what the user is waiting on. card_note: the comment. card_reopen: why. save_state: a few lines on what is settled and what remains."},
             "step": {"type": "string", "description": "save_state: where the work stands, e.g. « 2 · Comprendre le besoin — ronde 3 »."},
             "pause": {"type": "boolean", "description": "save_state: true when the user pauses: the current step waits for the user."},
             "pending": {"type": "array", "items": {"type": "string"}, "description": "save_state: the questions asked but not answered yet, as asked."},

@@ -719,11 +719,16 @@ def get_phases(project_id: str):
             card["summary_file"] = _step_summary(root, folder, index, card.get("key") or "")
             card["inputs"] = _step_inputs(root, folder, inputs.get(card.get("key"), []))
             card["questions"] = _step_questions(root, folder, questions.get(card.get("key"), []), index)
+        finished = (number == current == len(ua.PHASE_FOLDERS) and bool(cards)  # no later phase to start: it ends here
+                    and all(c.get("status") == "done" for c in cards))
         phases.append({
             "number": number,
             "folder": folder,
             "name": ua._phase_name(number),
-            "status": "done" if number < current else "current" if number == current else "upcoming",
+            "status": "done" if number < current or finished else "current" if number == current else "upcoming",
+            # the whole phase told aloud and written (uqac_agent.phase_summary)
+            "audio": _step_audio(root, folder, 0, ua.PHASE_SUMMARY) is not None,
+            "summary_file": _step_summary(root, folder, 0, ua.PHASE_SUMMARY),
             "board": slug,
             "board_exists": cards is not None,
             "cards": cards or [],
@@ -733,11 +738,16 @@ def get_phases(project_id: str):
             "web_refs": _web_refs(root, folder, ua.PHASE_CODES[number - 1]),
         })
     fiche, dossier, affaires = _latest_fiche(root), _latest_dossier(root), _latest_affaires(root)
+    summary = _summary(root, fiche, dossier, affaires)
+    over = {p["number"] for p in phases if p["status"] == "done"}
+    for d in summary["deliverables"]:  # the document stays « Brouillon »: its official approval is made in the STI's system
+        if d["phase"] in over:
+            d["statut"] = "Approuvée par vous" if d["kind"] == "fiche" else "Approuvé par vous"
     return {"project": {"id": proj.get("id"), "name": name, "folder": str(root),
                         "fiche": fiche.name if fiche else None, "dossier": dossier.name if dossier else None,
                         "affaires": affaires.name if affaires else None},
             "current": current, "phases": phases,
-            "summary": {**_summary(root, fiche, dossier, affaires),
+            "summary": {**summary,
                         "missing": _missing_counts(root), "requests": [_request_view(r) for r in _page_requests(root)],
                         "timeline": _timeline(root, {p["number"]: p["cards"] for p in phases if p["board_exists"]}),
                         "audio": _audio_list(root, phases)}}
@@ -1461,7 +1471,8 @@ def _audio_list(root: Path, phases: list[dict[str, Any]]) -> list[dict[str, Any]
     """Every spoken summary of the project, phase by phase in step order: the dashboard's « Résumés audio »."""
     out = []
     for p in phases:
-        for card in p["cards"]:
+        whole = {"number": 0, "key": _uqac_agent().PHASE_SUMMARY, "title": "Résumé de la phase", "audio": p["audio"]}
+        for card in [whole, *p["cards"]]:
             if not card.get("audio"):
                 continue
             file = _step_audio(root, p["folder"], card["number"], card["key"])
@@ -1568,14 +1579,16 @@ def _bring_to_front_later(target: Path) -> None:
 
 
 def _requested_audio(root: Path, phase: Any, number: Any, card: Any) -> Path | None:
-    """The recording of the step the page asks for, or None: phase 1–6, step number ≥ 1, a card key."""
+    """The recording of the step the page asks for, or None: phase 1–6, step number ≥ 1, a card key;
+    number 0 is the summary of the whole phase."""
     try:
         phase, number = int(phase or 0), int(number or 0)
     except (TypeError, ValueError):
         return None
     key = str(card or "")
     folders = _uqac_agent().PHASE_FOLDERS
-    if not (1 <= phase <= len(folders) and number > 0 and re.fullmatch(r"[a-z0-9-]+", key)):
+    whole = key == _uqac_agent().PHASE_SUMMARY
+    if not (1 <= phase <= len(folders) and (number == 0 if whole else number > 0) and re.fullmatch(r"[a-z0-9-]+", key)):
         return None
     return _step_audio(root, folders[phase - 1], number, key)
 

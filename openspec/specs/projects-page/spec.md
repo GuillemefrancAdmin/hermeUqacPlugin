@@ -212,6 +212,13 @@ The dashboard SHALL have in « Détails » a « Résumés audio » card listing 
 - **WHEN** no step has a recording
 - **THEN** the card says that each finished step will have one
 
+### Requirement: The summary of a phase
+A phase that has a summary (`audio/00-phase.mp3`) SHALL play it from its banner (« Écouter la phase »), and « Résumés audio » SHALL list it first in its phase. The deliverable of a finished phase SHALL show « Approuvé par vous » in place of the document's own « Brouillon », which only the STI's system changes. Phase 6 SHALL show as finished once its steps are all done. The banner SHALL NOT show the agent's resume note: a paused step shows the question that waits.
+
+#### Scenario: Finished phase 1
+- **WHEN** phase 1 is approved and summed up
+- **THEN** its banner has « Écouter la phase » and the fiche shows « Approuvée par vous »
+
 ### Requirement: Audio summaries in the phase view
 A phase's view SHALL NOT have a « Résumés audio » section: each step's recording is in its row of the phase checklist. The kanban cards SHALL NOT carry the player.
 

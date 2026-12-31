@@ -209,7 +209,7 @@ def _jp(value: float | None) -> str:
 def _pct(part: float | None, whole: float | None) -> str:
     if part is None or not whole:
         return "—" if whole == 0 else UNKNOWN
-    return f"{round(100 * part / whole)} %"
+    return f"{100 * part / whole:.1f}".removesuffix(".0").replace(".", ",") + " %"  # 62,5 %: a column adds up to 100
 
 
 def _range(value: Any) -> tuple[float | None, float | None]:
@@ -238,12 +238,18 @@ def _text_cell(text: Any, width: int, *, bold: bool = False, fill: str = "", rig
     size, side = (min(19, (width - 80) // 42), 40) if narrow else (19, None)
     paras = []
     for line in lines:
+        line, bullet = fd._item(line, bullets)
         jc = '<w:jc w:val="right"/>' if right else ""
         ppr = f'<w:pPr><w:spacing w:before="0" w:after="0"/>{jc}</w:pPr>'
         rpr = fd._rpr(bold=bold, color=fd.INK if bold else fd.TEXT, size=size)
-        paras.append(f'<w:p>{ppr}<w:r>{rpr}<w:t xml:space="preserve">{fd.escape(fd.french(("• " if bullets else "") + line))}'
+        paras.append(f'<w:p>{ppr}<w:r>{rpr}<w:t xml:space="preserve">{fd.escape(fd.french(("• " if bullet else "") + line))}'
                      f'</w:t></w:r></w:p>')
     return fd._cell("".join(paras), width, fill, side)
+
+
+def _together(row: str) -> str:
+    """The row, kept on the same page as the next one."""
+    return re.sub(r"<w:pPr>(?!<w:keepNext/>)", "<w:pPr><w:keepNext/>", row)
 
 
 def _grid(titles: list[str], widths: list[int], rows: list[tuple[list[Any], str]], numeric_from: int = 99) -> str:
@@ -253,6 +259,8 @@ def _grid(titles: list[str], widths: list[int], rows: list[tuple[list[Any], str]
         out.append(fd._row([_text_cell(c, w, bold=kind == "total", fill=fd.PALE if kind == "total" else "",
                                        right=i >= numeric_from)
                             for i, (c, w) in enumerate(zip(cells, widths))]))
+    if len(rows) <= 6 and sum(len(str(c)) for cells, _kind in rows for c in cells) <= 600:  # a short table is never cut
+        out[:-1] = [_together(row) for row in out[:-1]]
     return fd._table(widths, out)
 
 
@@ -321,6 +329,21 @@ def _planning_total(fields: dict) -> float | None:
     return _total(cells) if budget else None
 
 
+def _spread_total(fields: dict) -> float | None:
+    rep = _obj(fields.get("repartition"))
+    lines, n = yearly_lines(rep.get("contributeurs")), len(_years(rep, MAX_YEARS))
+    return _total([v for _name, value in lines for v in _amounts(value, n)]) if lines else None
+
+
+def _known_planning_total(fields: dict) -> tuple[float | None, str]:
+    """The cost of the planning phase and its section: the budget (4.3), or the annual split (4.4) when only the
+    total is known, so 3.2 and 4.3 never say « À préciser » for an amount 4.4 gives."""
+    plan = _planning_total(fields)
+    if plan is None and (spread := _spread_total(fields)) is not None:
+        return spread, "4.4"
+    return plan, "4.3"
+
+
 def _table_echeancier(fields: dict) -> str:
     plan, _ = _range(fields.get("duree_planification_mois"))
     low, high = _range(fields.get("duree_execution_mois"))
@@ -335,12 +358,12 @@ def _table_echeancier(fields: dict) -> str:
 
 
 def _table_budget_global(fields: dict) -> str:
-    plan = _planning_total(fields)
+    plan, ref = _known_planning_total(fields)
     low, high = _range(fields.get("budget_execution_k"))
     total = (plan + low if plan is not None and low is not None else None,
              plan + high if plan is not None and high is not None else None)
     return _grid(["Phase", "Coût estimé"], [5112, 5112], [
-        (["Phase de planification (voir 4.3)", _span(plan, plan, "k$", _k)], ""),
+        ([f"Phase de planification (voir {ref})", _span(plan, plan, "k$", _k)], ""),
         (["Phase d'exécution (fourchette, à titre indicatif)", _span(low, high, "k$", _k)], ""),
         (["Coût total prévu", _span(*total, "k$", _k)], "total"),
     ])
@@ -394,7 +417,9 @@ def _table_budget(fields: dict) -> str:
     rows.append((cells("Sous-total — avant réserves", sub_work), "total"))
     rows += [(cells(label, reserves[key]), "") for key, label in RESERVE_ROWS]
     rows.append((cells("Sous-total — réserves", sub_res), "total"))
-    rows.append((cells("Grand total — phase de planification", grand_cols), "total"))
+    known, _ref = _known_planning_total(fields)
+    rows.append((["Grand total — phase de planification", *(_k(v) for v in grand_cols), _k(known), _pct(known, known)],
+                 "total"))
     return _grid(["Catégorie", *(c for _k2, c in BUDGET_COLUMNS), "Total k$", "%"],
                  [2074, 1500, 1300, 1300, 1500, 1400, 1150], rows, numeric_from=1)
 
@@ -539,8 +564,7 @@ def check(fields: dict) -> list[str]:
     plan = _planning_total(fields)
     rep = _obj(fields.get("repartition"))
     lines = yearly_lines(rep.get("contributeurs"))
-    n = len(_years(rep, MAX_YEARS))
-    spread = _total([v for _name, value in lines for v in _amounts(value, n)]) if lines else None
+    spread = _spread_total(fields)
     months, run, cost = (fields.get(k) for k in ("duree_planification_mois", "duree_execution_mois",
                                                  "budget_execution_k"))
     notes += list_notes(fields, LISTS) + list_notes({"repartition.contributeurs": rep.get("contributeurs")},

@@ -55,7 +55,7 @@ The agent SHALL write the fiche only with `write_fiche`, which saves `1-fiche-in
 - **THEN** a new file ending in `_V2.docx` is saved and `_V1.docx` is unchanged
 
 ### Requirement: Fields fill the Word template
-`write_fiche` SHALL fill `templates/fiche-initiative.docx` from the `fiche` object. A text with line breaks SHALL become one paragraph per line, `benefices` and `parties_prenantes` SHALL become one bullet per item, and a missing or empty field SHALL read « À préciser ». Control characters (text pasted from a PDF) SHALL be left out, in the three Word documents, so that the file opens.
+`write_fiche` SHALL fill `templates/fiche-initiative.docx` from the `fiche` object. A text with line breaks SHALL become one paragraph per line, `benefices` and `parties_prenantes` SHALL become one bullet per item, a line of a text that starts with « - » SHALL become a bullet too (also in the dossiers of phases 2 and 3), and a missing or empty field SHALL read « À préciser ». Control characters (text pasted from a PDF) SHALL be left out, in the three Word documents, so that the file opens.
 
 #### Scenario: Missing field
 - **WHEN** the `fiche` object has no `cartographie`

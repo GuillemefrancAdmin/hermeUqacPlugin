@@ -201,6 +201,59 @@ def step_gate(sb: Sandbox) -> None:
 
 
 @check
+def gate_shows_summary(sb: Sandbox) -> None:
+    """step_summary gives the whole question to ask, the written summary in it as plain text."""
+    project = sb.new_project()
+    summary = "**Fait** : `note.md` lue.\n- Un point\n\n| Option | Avis |\n|---|---|\n| S1 | Oui |"
+    answer = ok(sb.tool(TOOL, {"action": "step_summary", "project": project["folder"], "card": "initialisation",
+                               "summary": summary, "audio": "C'est fait."}))
+    question = answer.split("-----\n")[1]
+    has(question, "Fait : note.md lue.", "• Un point", "• S1 — Oui", "Étape 1 : " + sb.agent.GATE_QUESTION)
+    expect("**" not in question and "|" not in question and "`" not in question, "plain text only", question)
+    has((REPO / "agents" / "uqac" / "SOUL.md").read_text(encoding="utf-8"), "toujours en français")
+    has(sb.tool(TOOL, {"action": "resume", "project": project["folder"]}), "toujours à l'usager en français")
+
+
+@check
+def phase_summaries(sb: Sandbox) -> None:
+    """A finished phase is told aloud as a whole before the next one starts; the page plays it and shows the approval."""
+    project = sb.new_project()
+    folder, view = project["folder"], f"/workspace/{project['id']}"
+    told = {"action": "phase_summary", "project": folder, "phase": 1, "summary": "La phase en bref.", "audio": "Voici la phase."}
+    ok(sb.tool(TOOL, {"action": "write_fiche", "project": folder, "fiche": sb.sample("fiche"), "short_title": "Labo"}))
+    has(sb.tool(TOOL, told), "✗", "n'est pas terminée")
+    has(sb.tool(TOOL, {**told, "audio": ""}), "✗")
+    for card in cards(sb, project, 1):
+        last = finish_step(sb, folder, card["key"])
+        expect(("phase_summary" in last) is (card["key"] == "approbation"), "asked after the last step only", last)
+    has(sb.tool(TOOL, {"action": "start_phase", "project": folder, "phase": 2}), "✗", "phase_summary")
+    has(sb.tool(TOOL, {"action": "resume", "project": folder}), "Phases terminées sans résumé de phase")
+    ok(sb.tool(TOOL, told))
+    has((Path(folder) / "1-fiche-initiative" / "audio" / "00-phase.txt").read_text(encoding="utf-8"), "Résumé de la phase 1")
+    ok(sb.tool(TOOL, {"action": "start_phase", "project": folder, "phase": 2}))
+    expect("sans résumé de phase" not in sb.tool(TOOL, {"action": "resume", "project": folder}), "told once")
+    page = get(sb, view + "/phases")
+    expect(page["phases"][0]["audio"] and not page["phases"][1]["audio"], "the page knows the recording", page["phases"][0])
+    first = page["summary"]["audio"][0]
+    expect((first["number"], first["title"], first["text"]) == (0, "Résumé de la phase", "Voici la phase."), "listed first", first)
+    expect(get(sb, view + "/audio", phase=1, number=0, card="phase")["size"] > 0, "it plays")
+    expect(sb.api("GET", view + "/audio", query={"phase": 1, "number": 0, "card": "revue"})["status"] == 404, "0 is the phase only")
+    expect(page["summary"]["deliverables"][0]["statut"] == "Approuvée par vous", "the approval shows", page["summary"]["deliverables"])
+
+
+@check
+def last_phase_ends(sb: Sandbox) -> None:
+    """Once the last step of phase 6 is done, the phase and the project show as finished."""
+    project = sb.new_project()
+    ok(sb.tool(TOOL, {"action": "start_phase", "project": project["folder"], "phase": 6}))
+    phase = lambda: get(sb, f"/workspace/{project['id']}/phases")["phases"][5]
+    for card in cards(sb, project, 6):
+        expect(phase()["status"] == "current", "not finished yet")
+        finish_step(sb, project["folder"], card["key"])
+    expect(phase()["status"] == "done", "phase 6 is finished", phase()["status"])
+
+
+@check
 def phase_facts(sb: Sandbox) -> None:
     """The facts a phase needs are listed, saved with what the user said, and told again at resume."""
     project = sb.new_project()
@@ -444,6 +497,23 @@ def shared_notebooks(sb: Sandbox) -> None:
     notebook(own, "nb_nouveau", 7)  # made by the agent: the SourceBook page shows it
     expect("nb_nouveau" in seen(shared), "a new notebook of the agent is in the shared folder", seen(shared))
     expect(sb.agent._share_sourcebook(agent) == "", "the second time changes nothing")
+
+
+@check
+def planning_total_from_split(sb: Sandbox) -> None:
+    """When only the total of the planning budget is known (4.4), 3.2 and the grand total of 4.3 show it."""
+    project = sb.new_project()
+    folder = Path(project["folder"])
+    fields = {**sb.sample("dossier"), "problematique": "Constats :\n- Un registre perdu", "budget_execution_k": [20, 60], "budget": {}, "repartition": {
+        "annees": ["2026-2027"], "contributeurs": [{"nom": "Service", "investissements": [0], "depenses": [8]}]}}
+    has(sb.tool(TOOL, {"project": str(folder), "action": "write_dossier", "dossier": fields}), "✓", "4.3 :", "4.4 :")
+    text = sb.read(str(next((folder / sb.agent.PHASE_FOLDERS[1]).glob("DO_*_V1.docx"))))
+    has(text, "voir 4.4", "8,0 k$", "entre 28,0 et 68,0 k$", "À préciser", "• Un registre perdu")
+    split = {row: {"remuneration": k, "ressources_externes": 0, "impartition": 0, "acquisition": 0} for row, k in
+             (("mise_en_oeuvre", 5), ("gestion_projet", 2), ("gestion_risques", 1), ("aleas", 0), ("imprevus", 0))}
+    has(sb.tool(TOOL, {"project": str(folder), "action": "write_dossier", "dossier": {**fields, "budget": split}}), "✓")
+    has(sb.read(str(next((folder / sb.agent.PHASE_FOLDERS[1]).glob("DO_*_V2.docx")))),
+        "voir 4.3", "62,5 %", "25 %", "12,5 %")
 
 
 @check

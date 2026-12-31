@@ -293,7 +293,7 @@ de l'étape, dans `1-fiche-initiative/audio/`), la question à l'usager, puis `u
   "Révision V<n+1> selon les commentaires"}` puis `{"card": "approbation-v<n+1>", "title": "Relecture et approbation
   de la fiche V<n+1>"}` ; puis termine la carte d'approbation courante (« Modifier — relecture de V<n> »). La révision
   devient l'étape courante ; termine-la quand V<n+1> est enregistrée.
-- **Approuver** : termine la carte d'approbation courante (« Approuvée — V<n> »), puis `start_phase` (étape 5).
+- **Approuver** : termine la carte d'approbation courante (« Approuvée — V<n> »), fais le résumé de la phase (`phase_summary`), puis `start_phase` (étape 5).
 - Un thème « repris de la fiche » (sans question) : termine quand même sa carte, résumé « repris de la fiche ».
 
 ## 3. Rédiger la nouvelle version
