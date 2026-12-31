@@ -48,5 +48,5 @@
 
 ## 9. Integration
 
-- [ ] 9.1 Make the real video of one finished phase of a test project, without then with ComfyUI; done when it lasts 2 to 3 minutes and the user accepts it
+- [x] 9.1 Make the real video of one finished phase of a test project, without then with ComfyUI; done when it lasts 2 to 3 minutes and the user accepts it
 - [x] 9.2 Raise the version in `plugin.yaml`, `dashboard/manifest.json` and `agents/uqac/distribution.yaml` together, and run every check and `openspec validate phase-presentation-video --strict`; done when all pass

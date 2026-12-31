@@ -13,11 +13,15 @@ The harness SHALL load the plugin from the working tree into an empty Hermes hom
 - **THEN** the sandbox is empty again and runs the edited code
 
 ### Requirement: Nothing outside the sandbox
-The harness SHALL refuse, and record, any write outside its folder, any program start and any network access by the plugin. The dialogs, the voice, SourceBook and the opening of files SHALL be simulated.
+The harness SHALL refuse, and record, any write outside its folder, any program start and any network access by the plugin. The dialogs, the voice, SourceBook, the opening of files, the video renderer and ComfyUI SHALL be simulated.
 
 #### Scenario: The plugin starts a program
 - **WHEN** the plugin tries to restart Hermes Desktop or to install a plugin
 - **THEN** no program is started, the plugin reports a failure and the attempt is listed
+
+#### Scenario: A phase video is rendered
+- **WHEN** a check renders the video of a finished phase
+- **THEN** the simulated renderer writes a small stand-in file in the sandbox, and no program or network is used
 
 ### Requirement: Checks
 `python testing/launch.py check` SHALL run every check, each in an empty sandbox, and exit with 0 only when all pass. `--json` SHALL give the report as JSON, and names SHALL limit the run to these checks.

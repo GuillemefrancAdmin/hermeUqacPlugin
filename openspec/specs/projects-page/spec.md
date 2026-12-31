@@ -4,6 +4,7 @@
 The UQAC Projets page of Hermes Desktop: where the user sees every UQAC project at a glance, finds the one that needs them, and follows a project through its LGGRI phases, deliverables and steps.
 
 ## Requirements
+
 ### Requirement: Page in the Hermes Desktop sidebar
 The plugin SHALL add a « UQAC Projets » page to the Hermes Desktop sidebar (route `/uqac-projets`). It SHALL list the UQAC projects of every agent (Hermes projects whose `AGENTS.md` says « Type : UQAC »), once per folder. Everything the user reads on the page SHALL be in French. The page SHALL follow Hermes Desktop's design tokens, so it reads correctly in the light and the dark theme.
 
@@ -227,10 +228,10 @@ Each phase view SHALL have its own « SourceBook de la phase » card, right afte
 - **WHEN** the user opens phase 1 of a project whose first step is not accepted yet
 - **THEN** the « SourceBook de la phase » card says « pas encore de notebook (créé quand la première étape est acceptée) »
 
-
 #### Scenario: The project's SourceBook card
 - **WHEN** the user opens « Détails » in the dashboard of a project in phase 3
 - **THEN** « SourceBook du projet » shows, with the project's notebook and its sources, each solution's and phases 1 to 3's notebooks, and « Ouvrir dans SourceBook »
+
 ### Requirement: Markdown documents shown in Hermes
 A Markdown document of the project (.md, .markdown or .txt) opened from the page SHALL be shown in a window of the page, rendered as HTML with Hermes's Markdown renderer (headings, lists, tables), with its name, its path, when it changed, « Ouvrir dans Windows » and « Fermer ». The page SHALL read it through the backend (GET /workspace/{id}/document) and only inside the project; a file over 2 MB SHALL say to open it in Windows. Any other file SHALL keep opening on this computer.
 
@@ -374,3 +375,25 @@ The page SHALL draw every icon from one set of line icons, in the text's colour,
 #### Scenario: Project list
 - **WHEN** the user chooses « Liste » on the home, then clicks « Phase »
 - **THEN** the projects show as a table sorted by phase, and the home opens as a table at the next visit
+
+### Requirement: The video of a phase
+A finished phase's view SHALL have a « Vidéo de présentation » section with its latest version, length and date, and « Regarder », which opens it in Windows's video player. It SHALL show the state of a rendering under way, the reason of a failure, and « Pas à jour » for an out-of-date video. A phase that is not finished SHALL NOT show the section.
+
+#### Scenario: Watching the video
+- **WHEN** the user clicks « Regarder » on finished phase 1
+- **THEN** the latest version of its video opens in Windows's video player
+
+#### Scenario: Rendering under way
+- **WHEN** the video of phase 2 is being rendered
+- **THEN** the section shows the current stage and updates by itself until it is done or failed
+
+### Requirement: Asking for a phase's video from the page
+A finished phase SHALL offer « Créer la vidéo », or « Refaire la vidéo » when it has one. The page SHALL open the agent's chat with the request; it SHALL NOT write the scenario or start the rendering itself. Without the renderer, it SHALL show `/uqac init video` instead.
+
+#### Scenario: First video asked from the page
+- **WHEN** the user clicks « Créer la vidéo » on finished phase 1
+- **THEN** the agent's chat opens on this project with the request, and the agent prepares the scenario to approve
+
+#### Scenario: Renderer not installed
+- **WHEN** the renderer is not installed
+- **THEN** the section says that `/uqac init video` adds it, and has no « Créer la vidéo »
