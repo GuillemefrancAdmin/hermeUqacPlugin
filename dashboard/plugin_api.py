@@ -436,8 +436,11 @@ def _cq_clarity(parsed: dict[str, Any], answers: dict[str, dict[str, str]]) -> d
             "answered": sum(1 for q in parsed["questions"] if q["id"] in answers)}
 
 
-DELIVERABLES = ((3, "DA", "affaires", "Dossier d'affaires"), (2, "DO", "dossier", "Dossier d'opportunité"),
-                (1, "FI", "fiche", "Fiche d'initiative"))
+def _deliverables() -> list[tuple[int, str, str, str]]:
+    """(phase, code, kind, label) of every Word deliverable, the furthest first (uqac_agent.DELIVERABLES)."""
+    return [(d.phase, d.code, d.kind, d.label) for d in reversed(_uqac_agent().DELIVERABLES)]
+
+
 _HOME_CACHE: dict[str, tuple[tuple, dict[str, Any]]] = {}
 
 
@@ -501,7 +504,7 @@ def _make_home_card(root: Path, current: int) -> dict[str, Any]:
     cards = boards.get(current)
     waiting = next((c for c in cards or [] if c.get("status") == "blocked"), None)
     deliverable = None
-    for phase, prefix, kind, label in DELIVERABLES:
+    for phase, prefix, kind, label in _deliverables():
         latest = _latest_fiche(root, phase, prefix)
         if latest is not None:
             m = re.search(r"_V(\d+)\.docx$", latest.name, re.I)
@@ -520,7 +523,6 @@ def _make_home_card(root: Path, current: int) -> dict[str, Any]:
     # What the page's banner shows too (« nextAction » of plugin.js): what waits, else the current step.
     step = waiting or next((c for c in cards or [] if c.get("current")), None) or next(
         (c for c in cards or [] if c.get("status") == "ready"), None)
-    written = {phase: kind for phase, _prefix, kind, _label in DELIVERABLES}.get(current)
     return {
         "phase_name": ua._phase_name(current),
         "steps_done": sum(1 for c in cards or [] if c.get("status") == "done"),
@@ -529,8 +531,8 @@ def _make_home_card(root: Path, current: int) -> dict[str, Any]:
         "waiting_step": waiting.get("title") if waiting else None,
         "next_step": step.get("title") if step else None,
         # its document is to be read and approved, and the user has not decided yet
-        "approve": bool(step and str(step.get("key") or "").startswith("approbation") and deliverable
-                        and deliverable["kind"] == written and not any(r["phase"] == current for r in requests)),
+        "approve": bool(step and _approves(root, current, step.get("key") or "")
+                        and not any(r["phase"] == current for r in requests)),
         "deliverable": deliverable,
         "last_activity": time.strftime("%Y-%m-%dT%H:%M:%S", time.localtime(last)) if last else None,
         "last_activity_ts": last,
@@ -543,13 +545,26 @@ def _make_home_card(root: Path, current: int) -> dict[str, Any]:
 
 
 def _home_document(root: Path) -> tuple[int, str]:
-    """How much the project's latest deliverable still leaves « À préciser », and the last date of its milestones."""
-    for phase, prefix, _kind, _label in DELIVERABLES:
+    """How much the project's latest deliverable still leaves « À préciser », and the last date of the milestones, from
+    the furthest deliverable that has some."""
+    unknown = None
+    for phase, prefix, _kind, _label in _deliverables():
         latest = _latest_fiche(root, phase, prefix)
         if latest is not None:
             found = _document(latest)
-            return len(found["missing"]), found["deadline"]
-    return 0, ""
+            unknown = len(found["missing"]) if unknown is None else unknown
+            if found["deadline"]:
+                return unknown, found["deadline"]
+    return unknown or 0, ""
+
+
+def _approves(root: Path, phase: int, key: str) -> str:
+    """The deliverable a step approves (its kind), when it is written; else ""."""
+    ua = _uqac_agent()
+    step = ua.step_key(key) if phase == ua.EXECUTION else key
+    # a revision repeats the approval: « approbation-v2 »
+    return next((d.kind for d in ua.DELIVERABLES if d.phase == phase and d.step and (step == d.step or step.startswith(d.step + "-"))
+                 and _latest_fiche(root, phase, d.code) is not None), "")
 
 
 def _phase_spans(timeline: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -713,14 +728,16 @@ def get_phases(project_id: str):
                     spec[old_key] = list(dict.fromkeys(g for k in new_keys for g in spec.get(k, [])))
         for index, card in enumerate(cards or [], 1):
             card["number"] = index
-            card["goal"] = goals.get(card.get("key"), "")
+            step = ua.step_key(card.get("key") or "")  # « rapport-2 », of milestone 2, is « rapport »
+            card["goal"] = goals.get(step, "")
+            card["approves"] = _approves(root, number, card.get("key") or "")
             # a step's spoken and written summaries exist from step_summary on, before the user accepts the step
             audio = card.get("key") and card.get("status") != "todo" and _step_audio(root, folder, index, card["key"])
             card["audio"] = bool(audio)
             card["audio_file"] = audio.name if audio else None
             card["summary_file"] = _step_summary(root, folder, index, card.get("key") or "")
-            card["inputs"] = _step_inputs(root, folder, inputs.get(card.get("key"), []))
-            card["questions"] = _step_questions(root, folder, questions.get(card.get("key"), []), index)
+            card["inputs"] = _step_inputs(root, folder, inputs.get(step, []))
+            card["questions"] = _step_questions(root, folder, questions.get(step, []), index)
         finished = (number == current == len(ua.PHASE_FOLDERS) and bool(cards)  # no later phase to start: it ends here
                     and all(c.get("status") == "done" for c in cards))
         phases.append({
@@ -735,6 +752,7 @@ def get_phases(project_id: str):
             "board": slug,
             "board_exists": cards is not None,
             "cards": cards or [],
+            "deliverables": [{"kind": d.kind, "label": d.label} for d in ua.DELIVERABLES if d.phase == number],
             "planned_cards": [c["title"] for c in ua._phase_cards(number)],
             "resume": state if number == current and state else None,
             "notebook": _phase_notebook(agents_md, number),
@@ -744,8 +762,10 @@ def get_phases(project_id: str):
     summary = _summary(root, fiche, dossier, affaires)
     over = {p["number"] for p in phases if p["status"] == "done"}
     for d in summary["deliverables"]:  # the document stays « Brouillon »: its official approval is made in the STI's system
-        if d["phase"] in over:
-            d["statut"] = "Approuvée par vous" if d["kind"] == "fiche" else "Approuvé par vous"
+        item = ua.deliverable(d["kind"])
+        path = root / ua.PHASE_FOLDERS[d["phase"] - 1] / d["file"]
+        if item.step and (d["phase"] in over or _approved(phases[d["phase"] - 1]["cards"], d["kind"], path)):
+            d["statut"] = "Approuvée par vous" if d["kind"] in ("fiche", "charte", "architecture") else "Approuvé par vous"
     return {"project": {"id": proj.get("id"), "name": name, "folder": str(root),
                         "goal": ua.project_goal(root) or summary["identity"].get("titre", ""),
                         "fiche": fiche.name if fiche else None, "dossier": dossier.name if dossier else None,
@@ -1385,6 +1405,14 @@ def _summary(root: Path, fiche: Path | None, dossier: Path | None, affaires: Pat
                 ("Code du projet", _row_value(rows, "Code du projet"))):
             if value:
                 figures.append([name, value])
+    for item in (d for d in ua.DELIVERABLES if d.phase > 3):  # made by the agent: the same history table in each
+        path = _latest_fiche(root, item.phase, item.code)
+        if path is not None:
+            doc = _doc_tables(path)
+            rows = doc.get("rows", [])
+            deliverables.append(_deliverable(path, item.phase, item.label, item.kind, doc.get("comments", 0),
+                                             re.split(r"\s+—\s+", _row_value(rows, "Statut"))[0]))
+            history += _history(rows, item.label, (0, 3, 1, 2), item.phase)
     activity = []
     for number, folder in enumerate(ua.PHASE_FOLDERS, 1):
         base = root / folder
@@ -1416,16 +1444,16 @@ def _timeline(root: Path, boards: dict[int, list[dict[str, Any]]]) -> list[dict[
             if c.get("status") == "done" and c.get("completed_at"):
                 events.append(_event(float(c["completed_at"]), phase, "step", c.get("title") or "",
                                      (c.get("result") or "")[:200]))
-    labels = {prefix: (phase, label) for phase, prefix, _kind, label in DELIVERABLES}
+    labels = {(phase, prefix): label for phase, prefix, _kind, label in _deliverables()}
     for number, folder in enumerate(ua.PHASE_FOLDERS, 1):
         base = root / folder
         if not base.is_dir():
             continue
         for f in base.glob("*_V*.docx"):
-            m = re.match(r"^(FI|DO|DA)_.*_V(\d+)\.docx$", f.name, re.I)
-            if m and not f.name.startswith("~$"):
+            m = re.match(r"^([A-Z-]+)_.*_V(\d+)\.docx$", f.name)
+            if m and (number, m.group(1)) in labels:
                 events.append(_event(f.stat().st_mtime, number, "version",
-                                     f"{labels[m.group(1).upper()][1]} V{m.group(2)}", f.name))
+                                     f"{labels[number, m.group(1)]} V{m.group(2)}", f.name))
         ref = base / "userreference"
         for f in ref.glob("*Questions-Reponses*.md") if ref.is_dir() else []:
             rounds = re.findall(r"(?m)^## Ronde (\d+)", _read_text(f))
@@ -1692,7 +1720,7 @@ def _goal_text(root: Path, phase: int, card: str) -> tuple[str, str] | None:
         said = f"Phase {phase}, {ua._phase_name(phase)}."
         goal = ua._phase_goal(phase)
         if card:
-            step = next((c for c in ua._phase_cards(phase) if c["key"] == card), None)
+            step = next((c for c in ua._phase_cards(phase) if c["key"] == ua.step_key(card)), None)
             goal = step["goal"] if step else ""
             said += f" Étape : {step['title']}." if step else ""
     else:
@@ -1778,7 +1806,7 @@ def open_in_windows(project_id: str, body: dict = Body(...)):
                                 status_code=500)
         return {"ok": True, "opened": str(audio)}
     if what == "comparison":  # what changed since the version before, as tracked changes (« kind » of deliverable)
-        wanted = next(((p, prefix) for p, prefix, kind, _label in DELIVERABLES if kind == body.get("kind")), None)
+        wanted = next(((p, prefix) for p, prefix, kind, _label in _deliverables() if kind == body.get("kind")), None)
         latest = _latest_fiche(root, *wanted) if wanted else None
         dc = _docx_compare()
         if latest is None or dc.previous(latest) is None:
@@ -1805,14 +1833,12 @@ def open_in_windows(project_id: str, body: dict = Body(...)):
             import subprocess  # a program is never started from the page: Explorer shows it, selected
             subprocess.Popen(["explorer", "/select,", str(target)])  # noqa: S603, S607
             return {"ok": True, "opened": str(target.parent)}
-    target = target if what == "file" else {"folder": lambda: root, "fiche": lambda: _latest_fiche(root),
-              "dossier": lambda: _latest_dossier(root), "affaires": lambda: _latest_affaires(root)}.get(what, lambda: None)()
-    if target is None:
-        missing = {"fiche": "Aucune fiche d'initiative dans ce projet.",
-                   "dossier": "Aucun dossier d'opportunité dans ce projet.",
-                   "affaires": "Aucun dossier d'affaires dans ce projet."}
-        return JSONResponse({"error": {"code": "not_found", "message": missing.get(what, "Choix inconnu.")}},
-                            status_code=404)
+    if what != "file":
+        wanted = next((d for d in _deliverables() if d[2] == what), None)
+        target = root if what == "folder" else _latest_fiche(root, wanted[0], wanted[1]) if wanted else None
+        if target is None:
+            return JSONResponse({"error": {"code": "not_found", "message": f"« {wanted[3]} » : pas encore rédigé dans ce projet."
+                                           if wanted else "Choix inconnu."}}, status_code=404)
     try:
         if hasattr(os, "startfile"):
             os.startfile(str(target))  # noqa: S606 — a path inside the project, chosen above
@@ -1897,19 +1923,27 @@ def _request_view(request: dict[str, Any]) -> dict[str, Any]:
 
 def _missing_counts(root: Path) -> dict[str, int]:
     """Per deliverable (« affaires », « dossier », « fiche »), how many entries are still « À préciser »."""
-    return {kind: len(_document(latest)["missing"]) for phase, prefix, kind, _label in DELIVERABLES
+    return {kind: len(_document(latest)["missing"]) for phase, prefix, kind, _label in _deliverables()
             if (latest := _latest_fiche(root, phase, prefix)) is not None}
 
 
-def _approval(root: Path, phase: int, path: Path) -> dict[str, Any]:
+def _approved(cards: list[dict[str, Any]], kind: str, path: Path) -> bool:
+    """The step that approves this deliverable was finished after its latest version was written."""
+    return any(c.get("approves") == kind and c["status"] == "done" and float(c.get("completed_at") or 0) >= path.stat().st_mtime
+               for c in cards)
+
+
+def _approval(root: Path, phase: int, path: Path, kind: str) -> dict[str, Any]:
     """Whether this version is approved, and whether it can be approved now (its approval step is the current one)."""
     ua = _uqac_agent()
+    if not ua.deliverable(kind).step:
+        return {"approved": False, "can": False, "why": "Ce document ne s'approuve pas ici : il garde des décisions déjà prises."}
     cards = _board_cards(ua._board_slug_for(ua._project_name(root), phase)) or []
-    steps = [c for c in cards if str(c.get("key") or "").startswith("approbation")]
-    done = max((float(c["completed_at"]) for c in steps if c["status"] == "done" and c.get("completed_at")), default=0)
-    if done and done >= path.stat().st_mtime:
+    steps = [{**c, "approves": kind} for c in cards if _approves(root, phase, c.get("key") or "") == kind]
+    if _approved(steps, kind, path):
         return {"approved": True, "can": False, "why": "Cette version est déjà approuvée."}
-    pending = [r for r in _page_requests(root) if r["open"] and r["phase"] == phase]
+    code = path.name.split("_")[0]
+    pending = [r for r in _page_requests(root) if r["open"] and r["phase"] == phase and r["document"].split("_")[0] == code]
     if any(r["kind"] == "approval" for r in pending):
         return {"approved": False, "can": False, "why": "Votre approbation attend l'agent."}
     if pending:
@@ -1929,7 +1963,7 @@ def get_review(project_id: str, kind: str = Query("")):
     if error:
         return error
     ua = _uqac_agent()
-    found = [(k, label, phase, latest) for phase, prefix, k, label in DELIVERABLES
+    found = [(k, label, phase, latest) for phase, prefix, k, label in _deliverables()
              if (latest := _latest_fiche(root, phase, prefix)) is not None]
     listed = [{"kind": k, "label": label, "phase": phase, "file": f.name} for k, label, phase, f in found]
     chosen = next((d for d in found if not kind or d[0] == kind), None)
@@ -1938,7 +1972,7 @@ def get_review(project_id: str, kind: str = Query("")):
     k, label, phase, path = chosen
     doc = _document(path)
     m = re.search(r"_V(\d+)\.docx$", path.name, re.I)
-    approval = _approval(root, phase, path)
+    approval = _approval(root, phase, path, k)
     comparison = _comparison(path)
     if not doc["readable"]:
         approval = {**approval, "can": False, "why": "Le document est illisible : fermez-le dans Word."}
@@ -1969,7 +2003,7 @@ def make_request(project_id: str, body: dict = Body(...)):
     kind = str(body.get("kind") or "")
     if kind not in dr.REQUEST_KINDS:
         return _refuse("bad_kind", "Demande inconnue.")
-    chosen = next(((phase, prefix) for phase, prefix, k, _label in DELIVERABLES if k == body.get("document")), None)
+    chosen = next(((phase, prefix) for phase, prefix, k, _label in _deliverables() if k == body.get("document")), None)
     path = _latest_fiche(root, *chosen) if chosen else None
     if path is None:
         return _refuse("not_found", "Ce document n'est plus dans le projet.", 404)
@@ -1988,7 +2022,7 @@ def make_request(project_id: str, body: dict = Body(...)):
     if any(len(str(i["value"])) > dr.MAX_VALUE for i in items):  # never cut without a word
         return _refuse("too_long", f"Un texte dépasse {dr.MAX_VALUE} caractères.")
     if kind == "approval":
-        approval = _approval(root, phase, path)
+        approval = _approval(root, phase, path, str(body["document"]))
         if not approval["can"]:
             return _refuse("not_now", approval["why"], 409)
         if (path.parent / ("~$" + path.name[2:])).exists():

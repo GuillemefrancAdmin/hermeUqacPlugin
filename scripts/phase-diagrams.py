@@ -570,7 +570,7 @@ def APPROVAL(doc, read, write, code, theme, nxt):
 
 
 def SIMPLE_APPROVAL(task, redo, nxt_task, nxt_end, nxt_data):
-    """The approval step of a phase still in construction: Approuver, Modifier (back to the writing) or Rejeter."""
+    """The approval step of phases 4 and 6: Approuver, Modifier (back to the writing) or Rejeter."""
     cols = [[T("s_dec", "user", task, "user", row="top")], [G("g_dec", "user", "Décision ?", row="top")]]
     end = [[T("a_rej", "sys", "Proposer d'enregistrer la décision et sa raison dans Memory Wiki", "send", row="top"),
             nxt_task],
@@ -767,8 +767,9 @@ PHASE3_PAGES = [
                ("s7", "gate7", ""), *GATE_FLOWS(7, "s7", "a_show", above=22), *_a3[2]]},
 ]
 
-# Phases 4 to 6: still in construction (the files are proposed)
-WIP = "<b>Phase en construction</b> : les étapes viennent de agents/phases.yaml ; les fichiers sont proposés. "
+# Phases 4 to 6
+REVIEW = ("Avant chaque approbation, un sous-agent relit le document sans le modifier (independent_review) ; ses constats vont "
+          "dans userreference/…_Relecture-independante.md. ")
 
 
 def agent_step(n, k, text, marker="script"):
@@ -786,7 +787,7 @@ _a4 = SIMPLE_APPROVAL("Donner l'accord pour démarrer : Approuver · Modifier ·
 B4 = board(4, "Planification", "4-planification", "PLAN", APPROVAL_NOTE)
 PHASE4_PAGES = [
     {"id": "phase4", "name": "4 · Planification", "title": "4 · Planification",
-     "desc": WIP + "L'agent rédige la charte, l'architecture et le backlog ; l'usager valide chacun et donne l'accord de "
+     "desc": REVIEW + "L'agent rédige la charte, l'architecture et le backlog ; l'usager valide chacun et donne l'accord de "
              "démarrer. " + B4,
      "zones": [
          zone("k1", "Étape 1 · Charte et plans de gestion", "1. Charte et plans de gestion", "01-charte",
@@ -803,11 +804,11 @@ PHASE4_PAGES = [
          {"step": None, "head": "Fin de la phase", "cols": _a4[1]},
      ],
      "data": [*START_DATA(4, "Planification"),
-              ("s1", "fi", "d1", f"Charte-projet_V{LT}n{GT}.md et Plans-gestion_V{LT}n{GT}.md"),
+              ("s1", "fi", "d1", f"CHARTE_AAAAMMJJ_{LT}titre{GT}_V{LT}n{GT}.docx"),
               ("u2", "ref", "q2", "Questions et réponses de la validation"),
-              ("s3", "fi", "d3", f"Analyse-architecture_V{LT}n{GT}.md"),
+              ("s3", "fi", "d3", f"ARCHITECTURE_AAAAMMJJ_{LT}titre{GT}_V{LT}n{GT}.docx"),
               ("u4", "ref", "q4", "Questions et réponses de la validation"),
-              ("s5", "fi", "d5", f"Backlog-initial_V{LT}n{GT}.md"), *_a4[3]],
+              ("s5", "fi", "d5", f"BACKLOG_AAAAMMJJ_{LT}titre{GT}_V{LT}n{GT}.docx"), *_a4[3]],
      "flows": [("start", "s0", ""), ("s0", "s1", ""), ("s1", "gate1", ""), *GATE_FLOWS(1, "s1", "u2"),
                ("u2", "gate2", ""), *GATE_FLOWS(2, "u2", "s3"), ("s3", "gate3", ""), *GATE_FLOWS(3, "s3", "u4"),
                ("u4", "gate4", ""), *GATE_FLOWS(4, "u4", "s5"), ("s5", "gate5", ""), *GATE_FLOWS(5, "s5", "s_dec"),
@@ -818,9 +819,10 @@ B5 = board(5, "Réalisation", "5-realisation", "REAL",
            "L'approbation des livrables du jalon n'a pas d'autre porte : la décision de l'usager en tient lieu.")
 PHASE5_PAGES = [
     {"id": "phase5", "name": "5 · Réalisation", "title": "5 · Réalisation",
-     "desc": WIP + "Une boucle par jalon : l'agent guide les travaux et produit le rapport d'avancement ; l'usager le "
-             "valide, tranche les enjeux, risques et demandes de changement, et approuve les livrables du jalon. Le tableau "
-             "ne sait pas encore répéter la boucle pour chaque jalon. " + B5,
+     "desc": REVIEW + "Une boucle par jalon : l'agent guide les travaux et produit le rapport d'avancement ; l'usager le "
+             "valide, tranche les enjeux, risques et demandes de changement, et approuve les livrables du jalon. Quand "
+             "un jalon est approuvé, l'outil ajoute au tableau les étapes du suivant (travaux-2, rapport-2…). Les tâches du "
+             f"backlog sont sur un tableau à part, {LT}projet{GT}-5-taches (task_board). " + B5,
      "zones": [
          zone("k1", "Étape 1 · Guider les travaux", "1. Guider les travaux", "01-travaux",
               [*START(5, "Planification"), *agent_step(1, 1, "Guider les travaux de la phase", "service")]),
@@ -840,10 +842,10 @@ PHASE5_PAGES = [
              [E("ok", "sys", "Vers : Clôture et bilan", "end", "general", row="bottom")]]},
      ],
      "data": [*START_DATA(5, "Réalisation"),
-              ("s2", "fi", "d_rap", "Rapport-avancement_AAAAMMJJ.md"),
+              ("s2", "fi", "d_rap", f"RAPPORT_AAAAMMJJ_{LT}titre{GT}_V{LT}n{GT}.docx"),
               ("u3", "ref", "q3", "Questions et réponses de la validation"),
-              ("u4", "fi", "d_reg", "Registre-decisions.md : enjeux, risques, changements et chaque décision"),
-              ("u5", "fi", "d_jal", f"Jalon-{LT}n{GT}/ : livrables approuvés"),
+              ("u4", "fi", "d_reg", f"REGISTRE-DECISIONS_AAAAMMJJ_{LT}titre{GT}_V{LT}n{GT}.docx : enjeux, risques, changements et chaque décision"),
+              ("u5", "ref", "d_jal", "Questions et réponses : approbation du jalon et réserves"),
               ("a_next", "root", "d_next", "AGENTS.md : phase courante → 6 · Clôture et bilan")],
      "flows": [("start", "s0", ""), ("s0", "s1", ""), ("s1", "gate1", ""), *GATE_FLOWS(1, "s1", "s2"),
                ("s2", "gate2", ""), *GATE_FLOWS(2, "s2", "u3"), ("u3", "gate3", ""), *GATE_FLOWS(3, "u3", "g1"),
@@ -854,14 +856,14 @@ PHASE5_PAGES = [
 ]
 
 _a6 = SIMPLE_APPROVAL("Valider et clore officiellement le projet : Approuver · Modifier · Rejeter", "s2",
-                      T("a_close", "sys", "Clore le projet : AGENTS.md → Projet clos (état pas encore connu de Hermes)",
+                      T("a_close", "sys", "Clore le projet : dernière étape terminée, résumé de la phase (phase_summary)",
                         "service", row="bottom"),
                       E("ok", "sys", "Projet clos", "end", "terminate", row="bottom"),
-                      ("a_close", "root", "d_next", "AGENTS.md : Projet clos"))
+                      ("a_close", "root", "d_next", "AGENTS.md : note de reprise « Projet clos »"))
 B6 = board(6, "Clôture et bilan", "6-cloture", "CLOT", APPROVAL_NOTE)
 PHASE6_PAGES = [
     {"id": "phase6", "name": "6 · Clôture et bilan", "title": "6 · Clôture et bilan",
-     "desc": WIP + "L'usager approuve les livrables finaux, l'agent rédige le rapport de fermeture et le bilan (modèle du "
+     "desc": REVIEW + "L'usager approuve les livrables finaux, l'agent rédige le rapport de fermeture et le bilan (modèle du "
              "SCT), l'usager clôt le projet. " + B6,
      "zones": [
          zone("k1", "Étape 1 · Livrables finaux", "1. Livrables finaux", "01-livrables",
@@ -873,7 +875,7 @@ PHASE6_PAGES = [
      ],
      "data": [*START_DATA(6, "Clôture et bilan"),
               ("u1", "ref", "q1", "Questions et réponses : livrables finaux"),
-              ("s2", "fi", "d2", f"Rapport-fermeture_V{LT}n{GT}.md (rapport et bilan)"), *_a6[3]],
+              ("s2", "fi", "d2", f"FERMETURE_AAAAMMJJ_{LT}titre{GT}_V{LT}n{GT}.docx (rapport et bilan)"), *_a6[3]],
      "flows": [("start", "s0", ""), ("s0", "u1", ""), ("u1", "gate1", ""), *GATE_FLOWS(1, "u1", "s2"),
                ("s2", "gate2", ""), *GATE_FLOWS(2, "s2", "s_dec"), *_a6[2]]},
 ]

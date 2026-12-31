@@ -29,7 +29,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Iterator
+from typing import Any, Callable, Iterator, NamedTuple
 
 PLUGIN_NAME = "uqac-project-management"
 log = logging.getLogger("hermes_cli.plugins.uqac")
@@ -2192,10 +2192,11 @@ def _project_chats(root: Path) -> list[tuple[HermesAgent, str, str, int]]:
 
 
 def _project_boards(root: Path) -> list[str]:
-    """The kanban boards of the project's phases that exist."""
+    """The kanban boards of the project that exist: its phases' and its execution tasks'."""
     name = _project_name(root)
     boards = _root_home() / "kanban" / "boards"
-    return [s for s in (_board_slug_for(name, n) for n in range(1, len(PHASE_FOLDERS) + 1)) if (boards / s).is_dir()]
+    return [s for s in (*(_board_slug_for(name, n) for n in range(1, len(PHASE_FOLDERS) + 1)), _tasks_slug(root))
+            if (boards / s).is_dir()]
 
 
 def _safe_to_remove(root: Path) -> bool:
@@ -2301,6 +2302,17 @@ def project_goal(root: Path) -> str:
     return m.group(1).strip() if m else ""
 
 
+def _set_agents_line(root: Path, name: str, text: str) -> None:
+    """Write or replace « <name> : <text> » before the sections of the project's AGENTS.md; an empty text removes it."""
+    path = root / "AGENTS.md"
+    head, mark, rest = path.read_text(encoding="utf-8").partition("\n## ")
+    line = f"{name} : {text}\n" if text else ""
+    head, count = re.subn(rf"(?m)^{name}[ \t]*:.*(?:\n|\Z)", lambda _m: line, head, count=1)
+    if not count and line:
+        head = head.rstrip("\n") + "\n" + line
+    path.write_text(head + mark + rest, encoding="utf-8")
+
+
 def set_project_goal(root: Path, text: str) -> str:
     """``project_goal``: write or replace the project's goal, before the sections of AGENTS.md."""
     text = " ".join((text or "").split())
@@ -2308,15 +2320,8 @@ def set_project_goal(root: Path, text: str) -> str:
         return "✗ project_goal needs « summary ». " + GOAL_RULE
     if len(text) > GOAL_MAX:
         return f"✗ Goal too long ({len(text)} characters). " + GOAL_RULE
-    path = root / "AGENTS.md"
-    line = f"{GOAL_LINE} : {text}"
     try:
-        body = path.read_text(encoding="utf-8")
-        head, mark, rest = body.partition("\n## ")
-        head, count = re.subn(rf"(?m)^{GOAL_LINE}[ \t]*:.*$", lambda _m: line, head, count=1)
-        if not count:
-            head = head.rstrip("\n") + f"\n{line}\n"
-        path.write_text(head + mark + rest, encoding="utf-8")
+        _set_agents_line(root, GOAL_LINE, text)
     except (OSError, UnicodeDecodeError) as exc:
         return f"✗ But du projet non enregistré ({exc})."
     return f"✓ But du projet : {text}"
@@ -2344,6 +2349,201 @@ def _phase_cards(phase: int) -> list[dict[str, Any]]:
     return cards
 
 
+# --- The Word deliverables of the phases, in the order they are written; a phase's main one comes last -------------
+class Deliverable(NamedTuple):
+    phase: int
+    code: str  # <code>_<date>_<titre>_V<n>.docx in the phase folder
+    kind: str  # its name in the tools and in the page
+    label: str
+    step: str  # the step in which the user approves it; "" when it is not approved by itself
+
+
+DELIVERABLES = (
+    Deliverable(1, "FI", "fiche", "Fiche d'initiative", "approbation"),
+    Deliverable(2, "DO", "dossier", "Dossier d'opportunité", "approbation"),
+    Deliverable(3, "DA", "affaires", "Dossier d'affaires", "approbation"),
+    Deliverable(4, "CHARTE", "charte", "Charte de projet", "valider-charte"),
+    Deliverable(4, "ARCHITECTURE", "architecture", "Analyse et architecture", "valider-architecture"),
+    Deliverable(4, "BACKLOG", "backlog", "Backlog initial", "approbation"),
+    Deliverable(5, "REGISTRE-DECISIONS", "registre", "Registre des décisions", ""),
+    Deliverable(5, "RAPPORT", "rapport", "Rapport d'avancement", "valider-rapport"),
+    Deliverable(6, "FERMETURE", "fermeture", "Rapport de fermeture et bilan", "approbation"))
+SAVED_KINDS = tuple(d.kind for d in DELIVERABLES if d.phase >= 4)  # those without a write_* action: save_document
+
+
+def deliverable(kind: str = "", phase: int = 0) -> Deliverable | None:
+    """The deliverable called *kind*, else the main one of *phase*."""
+    found = [d for d in DELIVERABLES if (d.kind == kind if kind else d.phase == phase)]
+    return found[-1] if found else None
+
+
+def latest_deliverable(root: Path, item: Deliverable) -> Path | None:
+    from . import docx_compare
+    found = docx_compare.versions(root / PHASE_FOLDERS[item.phase - 1], item.code)
+    return found[max(found)] if found else None
+
+
+def step_key(key: str) -> str:
+    """The step of agents/phases.yaml a card repeats: « rapport-2 » (milestone 2) is « rapport »."""
+    base = re.sub(r"-\d+$", "", key or "")
+    return base if base in {c["key"] for c in _phase_cards(EXECUTION)} else key
+
+
+# --- Phase 5 goes milestone by milestone: its steps are repeated for each one -----------------------------------------
+EXECUTION = 5
+MILESTONES_LINE = "Jalons de l'exécution"
+MILESTONES_MAX = 20
+MILESTONES_RULE = ("Milestones: phase 5 repeats its steps for each milestone. At its first step, call « milestones » with "
+                   "« milestones » = the execution's milestones in order, as the approved backlog names them (without the "
+                   "project's closing, which is phase 6). When a milestone is approved, the tool puts the next one's steps on the "
+                   "board (« travaux-2 », « rapport-2 »…); the phase ends with the last one.")
+
+
+def milestones(root: Path) -> list[str]:
+    """The milestones of the execution, from the project's AGENTS.md; [] when not recorded yet."""
+    m = re.search(rf"(?m)^{MILESTONES_LINE}[ \t]*:[ \t]*(\S.*)$", _read_text(root / "AGENTS.md"))
+    return [n for part in (m.group(1).split("|") if m else []) if (n := re.sub(r"^\s*\d+\.\s*", "", part).strip())]
+
+
+def _milestone_cards(number: int) -> list[dict[str, Any]]:
+    """The steps of phase 5 for the milestone *number*: the first keeps the keys of agents/phases.yaml."""
+    cards = _phase_cards(EXECUTION)
+    return cards if number == 1 else [{**c, "key": f"{c['key']}-{number}", "title": f"Jalon {number} · {c['title']}"}
+                                      for c in cards]
+
+
+def _add_milestone_steps(root: Path, slug: str) -> int:
+    """Put on the board the steps of each milestone whose previous one is approved. Returns the last milestone there."""
+    from . import uqac_kanban
+    wanted, last = list(_milestone_cards(1)), 1
+    seen = {c["key"]: c["status"] for c in uqac_kanban.board(slug)}
+    for number in range(2, len(milestones(root)) + 1):
+        steps = _milestone_cards(number)
+        if steps[0]["key"] not in seen and seen.get(_milestone_cards(number - 1)[-1]["key"]) != "done":
+            break
+        wanted, last = wanted + steps, number
+    if last > 1:
+        uqac_kanban.ensure_board(slug, wanted, lambda c: _card_body(root, EXECUTION, c))
+    return last
+
+
+def set_milestones(root: Path, names: Any) -> str:
+    """``milestones``: record the execution's milestones, or change those not begun yet."""
+    if isinstance(names, str):
+        names = [n for n in re.split(r"[|\n]", names) if n.strip()]
+    names = [re.sub(r"^\s*\d+\.\s*", "", " ".join(str(n).replace("|", "/").split())) for n in names] \
+        if isinstance(names, list) else []
+    known = milestones(root)
+    if not names:
+        return ("✓ Jalons : " + " ; ".join(f"{n}. {name}" for n, name in enumerate(known, 1)) if known
+                else "✗ No milestone recorded yet. " + MILESTONES_RULE)
+    if not all(names) or len(names) > MILESTONES_MAX:
+        return f"✗ « milestones » must list 1 to {MILESTONES_MAX} names, none empty."
+    slug = _board_slug_for(_project_name(root), EXECUTION)
+    begun = 0
+    if slug in _boards():
+        cards = _board_cards(root, EXECUTION)
+        if cards is None:
+            return f"✗ Tableau « {slug} » illisible : jalons non enregistrés."
+        begun = max([1, *(int(m.group(1)) for c in cards if (m := re.fullmatch(r"travaux-(\d+)", c.get("key") or "")))])
+    if known and len(names) < begun:
+        return f"✗ Le jalon {begun} est déjà commencé : la liste doit garder au moins {begun} jalon(s). Rien n'est changé."
+    try:
+        _set_agents_line(root, MILESTONES_LINE, " | ".join(f"{n}. {name}" for n, name in enumerate(names, 1)))
+    except (OSError, UnicodeDecodeError) as exc:
+        return f"✗ Jalons non enregistrés ({exc})."
+    if begun:
+        _board_cards(root, EXECUTION)
+    return f"✓ {len(names)} jalon(s) : " + " ; ".join(f"{n}. {name}" for n, name in enumerate(names, 1))
+
+
+# --- The execution's tasks: the backlog on a board of its own, beside the steps of phase 5 --------------------------
+TASKS_BOARD = "5-taches"
+TASK_STATES = {"done": "terminée", "blocked": "bloquée", "ready": "prête", "todo": "à venir", "running": "en cours",
+               "review": "en revue"}
+
+
+def _tasks_slug(root: Path) -> str:
+    return f"{_slug(_project_name(root))}-{TASKS_BOARD}"
+
+
+def task_board(root: Path, tasks: Any) -> str:
+    """``task_board``: the backlog's tasks as cards (created, or brought up to date); without « tasks », where they
+    stand. Everything is checked before anything is written."""
+    from . import uqac_kanban
+    slug = _tasks_slug(root)
+    if isinstance(tasks, str):
+        try:
+            tasks = json.loads(tasks)
+        except ValueError:
+            return "✗ « tasks » is not valid JSON. Nothing changed."
+    exists = slug in _boards()
+    try:
+        known = {c["key"]: c for c in uqac_kanban.tasks(slug)} if exists else {}
+    except Exception as exc:  # noqa: BLE001 — a board Hermes cannot read
+        return f"✗ Kanban « {slug} »: {exc}"
+    if not tasks:
+        return _tasks_report(root, slug, list(known.values())) if known else (
+            "✗ No task board yet: « tasks » must list the backlog's tasks, each {id, title, milestone, body}.")
+    if not isinstance(tasks, list) or not all(isinstance(t, dict) for t in tasks):
+        return "✗ « tasks » must be a list of objects. Nothing changed."
+    wrong, ready, seen = [], [], set(known)
+    names = milestones(root)
+    for index, given in enumerate(tasks, 1):
+        key = " ".join(str(given.get("id") or "").split())
+        title = " ".join(str(given.get("title") or "").split())
+        after = given.get("after")
+        try:
+            milestone = int(given["milestone"]) if given.get("milestone") is not None else known.get(key, {}).get("milestone")
+        except (TypeError, ValueError):
+            milestone = -1
+        if not key:
+            wrong.append(f"n° {index} : « id » manque")
+        elif key in {t["id"] for t in ready}:
+            wrong.append(f"{key} : deux fois dans la liste")
+        elif key not in known and (not title or milestone is None):
+            wrong.append(f"{key} : nouvelle tâche, il lui faut « title » et « milestone » (0 : travaux transversaux)")
+        elif milestone < 0 or (names and milestone > len(names)):
+            wrong.append(f"{key} : jalon inconnu ({given.get('milestone')})")
+        elif after is not None and (not isinstance(after, list) or any(a not in seen for a in after)):
+            wrong.append(f"{key} : « after » doit nommer des tâches déjà au tableau ou plus haut dans la liste")
+        elif given.get("done") not in (None, True, False):
+            wrong.append(f"{key} : « done » est true ou false")
+        seen.add(key)
+        body = str(given.get("body") or "").strip()
+        ready.append({"id": key, "title": f"{key} — {title}" if title else "", "milestone": milestone or 0, "after": after,
+                      "body": f"Carte : {key}\nJalon : {milestone}\n\n{body}" if body or key not in known else "",
+                      "done": given.get("done"), "result": str(given.get("result") or "").strip(),
+                      "note": str(given.get("note") or "").strip()})
+    if wrong:
+        return "✗ Nothing changed:\n" + "\n".join(f"- {w}" for w in wrong)
+    if not exists:
+        failed = _make_board(slug, f"{_project_name(root)} · 5 · Tâches de l'exécution",
+                             f"Projet UQAC {_project_name(root)} : les tâches du backlog", root / PHASE_FOLDERS[EXECUTION - 1])
+        if failed:
+            return failed
+    try:
+        count = uqac_kanban.put_tasks(slug, ready)
+        cards = uqac_kanban.tasks(slug)
+    except Exception as exc:  # noqa: BLE001
+        return f"✗ Kanban « {slug} »: {exc}. Call task_board again with the same list: nothing is created twice."
+    return f"✓ {count['created']} task(s) created, {count['changed']} updated.\n" + _tasks_report(root, slug, cards)
+
+
+def _tasks_report(root: Path, slug: str, cards: list[dict[str, Any]]) -> str:
+    names = milestones(root)
+    lines = [f"✓ Tableau « {slug} » : {sum(c['status'] == 'done' for c in cards)} / {len(cards)} tâches terminées"]
+    for number in sorted({c["milestone"] for c in cards}, key=lambda n: (n == 0, n)):
+        mine = [c for c in cards if c["milestone"] == number]
+        name = "Travaux transversaux" if not number else f"Jalon {number}" + (f" · {names[number - 1]}" if number <= len(names) else "")
+        lines += ["", f"{name} : {sum(c['status'] == 'done' for c in mine)} / {len(mine)}"]
+        for c in mine:
+            detail = c["result"] or next(iter(c["comments"]), "")
+            lines.append(f"- [{c['key']}] {c['title'].removeprefix(c['key'] + ' — ')} : "
+                         f"{TASK_STATES.get(c['status'], c['status'])}" + (f" — {detail[:200]}" if detail else ""))
+    return "\n".join(lines)
+
+
 SLUG_MAX = 40  # characters of the project name kept in a board name
 
 
@@ -2366,16 +2566,22 @@ def _card_body(root: Path, phase: int, card: dict[str, str]) -> str:
             f"Carte : {card['key']}" + (f"\nÉtape du skill : {card['step']}" if card.get("step") else ""))
 
 
+def _make_board(slug: str, name: str, description: str, folder: Path) -> str:
+    """Create a kanban board; the ✗ line when Hermes refuses, else ""."""
+    code, out = _run_hermes(["kanban", "boards", "create", slug, "--name", name, "--description", description,
+                             "--default-workdir", str(folder)], CONFIG_TIMEOUT_S)
+    return "" if code == 0 else f"✗ Kanban board « {slug} » not created (exit {code}):\n{_tail(out, 4)}"
+
+
 def create_phase_board(root: Path, phase: int) -> str:
     """The kanban board of *phase* for the project at *root*: one card per task of agents/phases.yaml, no
     assignee (so no agent runs a card on its own), the phase folder as workspace. Safe to repeat."""
     slug, name = _board_slug_for(_project_name(root), phase), _phase_name(phase)
     if slug not in _boards():
-        code, out = _run_hermes(["kanban", "boards", "create", slug, "--name", f"{_project_name(root)} · {phase} · {name}",
-                                 "--description", f"Projet UQAC {_project_name(root)} : phase {phase} · {name} (LGGRI)",
-                                 "--default-workdir", str(root / PHASE_FOLDERS[phase - 1])], CONFIG_TIMEOUT_S)
-        if code != 0:
-            return f"✗ Kanban board « {slug} » not created (exit {code}):\n{_tail(out, 4)}"
+        failed = _make_board(slug, f"{_project_name(root)} · {phase} · {name}",
+                             f"Projet UQAC {_project_name(root)} : phase {phase} · {name} (LGGRI)", root / PHASE_FOLDERS[phase - 1])
+        if failed:
+            return failed
     try:
         from . import uqac_kanban
         done = uqac_kanban.ensure_board(slug, _phase_cards(phase), lambda c: _card_body(root, phase, c))
@@ -2687,6 +2893,8 @@ def phase_summary(root: Path, phase: int, summary: str, audio: str) -> str:
 def gated_card_done(root: Path, phase: int, key: str, summary: str, audio: str | None, gate: str) -> str:
     """``card_done`` from the agent: only once the step has its written and spoken summaries and the user, who saw
     them, accepted to go on (step gate). An approval step's own decision is its gate."""
+    if phase == EXECUTION and not milestones(root):
+        return "✗ Étape non terminée : les jalons de l'exécution ne sont pas encore enregistrés. " + MILESTONES_RULE
     decision = (gate or "").strip().lower().startswith(("approuver", "modifier"))  # an approval step's own decision
     if not decision:
         path = step_summary_file(root, phase, key)
@@ -2707,6 +2915,13 @@ def gated_card_done(root: Path, phase: int, key: str, summary: str, audio: str |
         result += "\n" + _quiet_sync(root, phase)  # the step's documents and web references go in the phase's notebook
         if phase_finished(root, phase):
             result += f"\nNow the summary of the whole phase {phase}, before anything else. " + PHASE_SUMMARY_RULE
+        elif phase == EXECUTION and step_key(key) == _phase_cards(EXECUTION)[-1]["key"]:
+            number = int(m.group(1)) + 1 if (m := re.search(r"-(\d+)$", key)) else 2
+            names = milestones(root)
+            if number <= len(names):
+                result = result.replace(" Every step of the phase is done.", "")
+                result += (f"\nMilestone {number - 1} is approved. Its steps are on the board for the next one: milestone {number} "
+                           f"« {names[number - 1]} », first step « travaux-{number} ».")
     return result
 
 
@@ -2868,7 +3083,7 @@ def write_fiche(root: Path, fiche: Any, short_title: str = "") -> str:
         return f"✗ Could not write the Word fiche: {exc}"
     return (f"✓ Fiche d'initiative V{version} saved (Word): {out}\nLink: [{out.name}]({out.as_uri()})"
             + (f"\n⚠ Ignored fields (not in the template): {', '.join(unknown)}." if unknown else "")
-            + compare_with_previous(out))
+            + compare_with_previous(out) + _review_reminder(deliverable("fiche")))
 
 
 # --- What changed since the previous version --------------------------------------------------------------------
@@ -2892,13 +3107,15 @@ def compare_with_previous(new: Path) -> str:
             "only what changed, and may comment in either file.")
 
 
-def compare_versions(root: Path, phase: int, wanted: str = "") -> str:
+def compare_versions(root: Path, phase: int, wanted: str = "", kind: str = "") -> str:
     """Two versions of a phase's deliverable compared on demand: « 1-3 », default the latest with the one before."""
     from . import docx_compare
-    code = PHASE_DELIVERABLE.get(phase)
-    found = docx_compare.versions(root / PHASE_FOLDERS[phase - 1], code) if code else {}
+    item = deliverable(kind, phase)
+    if item is None:
+        return "✗ « document » must be one of: " + ", ".join(d.kind for d in DELIVERABLES) + "."
+    found = docx_compare.versions(root / PHASE_FOLDERS[item.phase - 1], item.code)
     if len(found) < 2:
-        return f"✗ Phase {phase} has no two versions of a Word deliverable to compare."
+        return f"✗ « {item.label} » has no two versions to compare."
     numbers = [int(n) for n in re.findall(r"\d+", wanted)]
     if not numbers:
         numbers = sorted(found)[-2:]
@@ -2914,6 +3131,122 @@ def compare_versions(root: Path, phase: int, wanted: str = "") -> str:
     if out is None:
         return f"✓ {old.name} and {new.name} have the same text: no comparison copy."
     return f"✓ Comparison copy (Word, tracked changes since {old.name}): {out}\nLink: [{out.name}]({out.as_uri()})"
+
+
+# --- The documents of phases 4 to 6: made by the agent (python-docx), numbered and kept by the plugin ---------------
+def save_document(root: Path, kind: str, path: str, short_title: str = "") -> str:
+    """``save_document``: keep a Word file the agent made as the next version of a deliverable of phases 4 to 6. Without
+    « path »: the version to write in it."""
+    from . import docx_compare, fiche_docx
+    item = deliverable(kind)
+    if item is None or kind not in SAVED_KINDS:
+        return "✗ « document » must be one of: " + ", ".join(SAVED_KINDS) + "."
+    folder = root / PHASE_FOLDERS[item.phase - 1]
+    found = docx_compare.versions(folder, item.code)
+    number = max(found, default=0) + 1
+    title = _title_slug(short_title) if short_title.strip() else ""
+    if not title and found:  # the same title as the version before
+        title = re.sub(rf"^{re.escape(item.code)}_\d+_|_V\d+\.docx$", "", found[max(found)].name)
+    if not path.strip():
+        return (f"✓ Next version of « {item.label} »: V{number}. Write « V{number} » in its « Version » row and its history, save it "
+                "outside the project, then call save_document again with « path »"
+                + ("" if title else " and « short_title » (2 to 4 words)") + ".")
+    source = _given_path(path)
+    if not source.is_file() or source.suffix.lower() != ".docx":
+        return f"✗ No Word file (.docx) at {source}."
+    if source.resolve().is_relative_to(root.resolve()):
+        return "✗ Make the file outside the project folder (your scratch folder): save_document names it and copies it in."
+    if not title:
+        return "✗ « short_title » is required for the first version: 2 to 4 words."
+    try:
+        text = fiche_docx.read(source)
+    except Exception as exc:  # noqa: BLE001 — not a readable Word document
+        return f"✗ {source.name} is not a readable Word document: {exc}"
+    if not re.search(rf"\bV{number}\b", text):
+        return f"✗ The document does not say « V{number} », the version it will have: correct it, then save it again. Nothing saved."
+    out = folder / f"{item.code}_{datetime.now():%Y%m%d}_{title}_V{number}.docx"
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+        with source.open("rb") as src, out.open("xb") as dst:  # never over another file
+            shutil.copyfileobj(src, dst)
+    except OSError as exc:
+        return f"✗ {out.name} not saved: {exc}"
+    return (f"✓ {item.label} V{number} saved (Word): {out}\nLink: [{out.name}]({out.as_uri()})" + compare_with_previous(out)
+            + _review_reminder(item))
+
+
+# --- A second pair of eyes: a sub-agent reads each deliverable before the user does -------------------------------------
+REVIEW_THEME = "Relecture-independante"
+REVIEW_LEVELS = ("bloquant", "à corriger", "mineur")
+REVIEW_RULE = ("Independent review: before you ask the user to approve a deliverable, call independent_review with « document »: "
+               "it returns a brief. Pass it word for word as « context » to delegate_task (one task, goal « Relire ce livrable "
+               "sans le modifier »), and end your turn until its answer comes back. Check each finding in the files yourself, "
+               "then record them all with independent_review and « findings » (an empty list when there is none), each with your "
+               "« decision ». Correct what is certain in one new version, and tell the user in the approval question what is left "
+               "for them to decide. One review per deliverable and round of work: a version that only corrects its findings is "
+               "not reviewed again. If delegate_task is not available, say so to the user and go on without the review.")
+
+
+def _review_reminder(item: Deliverable) -> str:
+    return (f"\nBefore the user is asked to approve it: independent_review with « document » = « {item.kind} » "
+            "(unless this version only corrects the findings of a review).") if item.step else ""
+
+
+def independent_review(root: Path, kind: str, phase: int, findings: Any = None) -> str:
+    """``independent_review``: the brief of the sub-agent that reads the latest version of a deliverable; with
+    « findings », what it found and what was decided, kept in the phase's userreference/."""
+    item = deliverable(kind, phase)
+    if item is None:
+        return "✗ « document » must be one of: " + ", ".join(d.kind for d in DELIVERABLES) + "."
+    path = latest_deliverable(root, item)
+    if path is None:
+        return f"✗ « {item.label} » is not written yet."
+    ref = root / PHASE_FOLDERS[item.phase - 1] / USER_REF
+    if findings is None:
+        earlier = [f for d in DELIVERABLES if d is not item and d.phase <= item.phase and (f := latest_deliverable(root, d))]
+        lines = [f"Tu relis « {item.label} » du projet UQAC « {_project_name(root)} » avant que l'usager l'approuve. Tu ne l'as "
+                 "pas écrit : cherche ce qui est faux, pas ce qui est bien. Réponds en français.",
+                 "", "LECTURE SEULE : ne modifie, ne crée et ne supprime aucun fichier ; n'appelle aucune action qui écrit "
+                 "(write_*, save_*, card_*, step_summary, start_phase…).",
+                 "", "Document à relire :", f"- {path}", "", "Ce qui fait foi (lis-le en entier) :",
+                 *(f"- {f}" for f in earlier), f"- les questions et réponses et les notes : {ref}",
+                 f"- les documents donnés par l'usager : {root / PHASE_FOLDERS[item.phase - 1] / USER_FILES}",
+                 "", "Lis un .docx avec `uqac_project` {\"action\": \"read_document\", \"project\": "
+                 f"{json.dumps(str(root), ensure_ascii=False)}, \"path\": <chemin>}}.",
+                 "", "Cherche :",
+                 "1. Un fait, un nom, une date ou un chiffre qu'aucune source ne donne, écrit comme s'il était établi (« À "
+                 "préciser », « déduit » ou « hypothèse » : correct).",
+                 "2. Une contradiction avec les documents qui font foi, ou entre deux endroits du document.",
+                 "3. Un total, un écart ou un pourcentage faux : refais les calculs avec un outil.",
+                 "4. Une décision ou une réponse de l'usager oubliée ou déformée.",
+                 "5. Une section vide, un critère qu'on ne peut pas vérifier, une phrase incompréhensible.",
+                 "", "Rends seulement une liste, le plus grave d'abord : niveau (" + ", ".join(REVIEW_LEVELS) + "), endroit "
+                 "(section), problème, preuve (fichier et passage). Ne signale ni le style ni ce dont tu n'as pas la preuve. "
+                 "Rien trouvé : dis-le."]
+        return "Brief for delegate_task, to pass word for word as « context »:\n-----\n" + "\n".join(lines) + "\n-----\n" + REVIEW_RULE
+    if isinstance(findings, str):
+        try:
+            findings = json.loads(findings)
+        except ValueError:
+            findings = None
+    if not isinstance(findings, list) or not all(isinstance(f, dict) for f in findings):
+        return "✗ « findings » must be a list of {level, where, problem, decision}; [] when nothing was found."
+    line = lambda f, name: " ".join(str(f.get(name) or "").split())
+    if any(line(f, "level") not in REVIEW_LEVELS or not line(f, "problem") or not line(f, "decision") for f in findings):
+        return ("✗ Each finding needs « level » (" + ", ".join(REVIEW_LEVELS) + "), « problem » and « decision » (what you "
+                "corrected, what the user must decide, or why it is not a problem). Nothing saved.")
+    out = ref / f"{datetime.now():%Y%m%d}_{item.code}_{REVIEW_THEME}.md"
+    text = [f"## {path.name} — {datetime.now():%d/%m/%Y %H:%M}", ""]
+    text += [f"- **{line(f, 'level')}** · {line(f, 'where') or 'document'} : {line(f, 'problem')}\n  - Décision : {line(f, 'decision')}"
+             for f in findings] or ["Aucun problème trouvé."]
+    try:
+        ref.mkdir(parents=True, exist_ok=True)
+        head = "" if out.is_file() else f"# {item.label} : relecture indépendante\n\nProjet : {_project_name(root)}\n\n"
+        with out.open("a", encoding="utf-8") as fh:
+            fh.write(head + "\n".join(text) + "\n\n")
+    except OSError as exc:
+        return f"✗ Relecture non enregistrée ({exc})."
+    return f"✓ Independent review recorded, {len(findings)} finding(s): {out.relative_to(root).as_posix()}"
 
 
 def _comparison_notes(new: Path) -> list[tuple[Path, dict[str, Any]]]:
@@ -3136,7 +3469,6 @@ WEB_REFS_RULE = ("Each phase has its own SourceBook notebook (« Notebook Source
                  "during a phase (web search, page read, sourcebook_deep_research results) is recorded at once with "
                  "« web_refs » (« refs »: [{url, title, note}]): it goes in the phase's References-web file and in its "
                  "notebook. Never leave a web reference you used unrecorded.")
-PHASE_DELIVERABLE = {1: "FI", 2: "DO", 3: "DA"}  # the Word deliverable of a phase: <code>_<date>_<titre>_V<n>.docx
 
 
 def _phase_nb_line(phase: int) -> str:
@@ -3215,19 +3547,13 @@ def add_web_refs(root: Path, phase: int, refs: Any) -> str:
 
 def _phase_documents(root: Path, phase: int) -> list[Path]:
     """The files of the phase that go in its notebook: the user's documents, the questions and answers and notes,
-    the latest version of the phase's deliverable. Word lock files, audio and archives are left out."""
+    the latest version of each of the phase's deliverables. Word lock files, audio and archives are left out."""
     folder = root / PHASE_FOLDERS[phase - 1]
     files = []
     for sub in (USER_FILES, USER_REF):
         if (folder / sub).is_dir():
             files += sorted(p for p in (folder / sub).rglob("*") if p.is_file() and not p.name.startswith(("~$", ".")))
-    code = PHASE_DELIVERABLE.get(phase)
-    if code:
-        found = [(int(m.group(1)), f) for f in folder.glob(f"{code}_*_V*.docx")
-                 if not f.name.startswith("~$") and (m := re.search(r"_V(\d+)\.docx$", f.name, re.I))]
-        if found:
-            files.append(max(found)[1])
-    return files
+    return files + [f for d in DELIVERABLES if d.phase == phase and (f := latest_deliverable(root, d))]
 
 
 def _known_web_source(store: Any, url: str, skip: str) -> tuple[str, str] | None:
@@ -3384,7 +3710,7 @@ def write_dossier(root: Path, dossier: Any, short_title: str = "") -> str:
             + (f"\n⚠ Ignored fields (not in the template): {', '.join(unknown)}." if unknown else "")
             + ("\n⚠ À revoir selon le guide du SCT (tell the user, or fix and write again):\n"
                + "\n".join(f"- {n}" for n in notes) if notes else "")
-            + compare_with_previous(out))
+            + compare_with_previous(out) + _review_reminder(deliverable("dossier")))
 
 
 def write_affaires(root: Path, affaires: Any, short_title: str = "") -> str:
@@ -3415,7 +3741,7 @@ def write_affaires(root: Path, affaires: Any, short_title: str = "") -> str:
             + (f"\n⚠ Ignored fields (not in the template): {', '.join(unknown)}." if unknown else "")
             + ("\n⚠ À revoir selon le guide du SCT (tell the user, or fix and write again):\n"
                + "\n".join(f"- {n}" for n in notes) if notes else "")
-            + compare_with_previous(out))
+            + compare_with_previous(out) + _review_reminder(deliverable("affaires")))
 
 
 RESUME_HEADING = "## Reprise"
@@ -3492,6 +3818,8 @@ def _board_cards(root: Path, phase: int) -> list[dict[str, Any]] | None:
         from . import uqac_kanban
         slug = _board_slug_for(_project_name(root), phase)
         uqac_kanban.ensure_board(slug, _phase_cards(phase), lambda c: _card_body(root, phase, c))
+        if phase == EXECUTION:
+            _add_milestone_steps(root, slug)
         return uqac_kanban.board(slug)
     except Exception as exc:
         warn(f"Tableau kanban de la phase {phase} de « {root.name} » illisible", exc)
@@ -3552,7 +3880,8 @@ def _page_requests(root: Path) -> list[str]:
              "instructions. Après chacune : `page_request_done` avec son « path »."]
     for r in waiting:
         lines += ["", f"### {r['label']} — {r['path']}"]
-        latest = {1: _latest_fiche, 2: _latest_dossier, 3: _latest_affaires}[r["phase"]](root)
+        item = next((d for d in DELIVERABLES if d.code == r["document"].split("_")[0]), None)
+        latest = latest_deliverable(root, item) if item else None
         try:
             same = latest is not None and latest.name == r["document"] and doc_review.fingerprint(latest) == r["sha"]
         except OSError as exc:  # Word holds it
@@ -3669,10 +3998,15 @@ def project_state(root: Path) -> str:
     lines += ["", f"## Documents de référence ({folder.name}/{USER_FILES}/)",
               f"- {len(refs)} document(s)" + (" ; pas encore de revue écrite" if refs and not revue_time else "")]
     lines += [f"- Ajouté après la revue, à revoir : {f.relative_to(folder / USER_FILES)}" for f in newer]
-    if phase in (1, 2, 3):
-        fiche = {1: _latest_fiche, 2: _latest_dossier, 3: _latest_affaires}[phase](root)
-        lines += ["", {1: "## Fiche d'initiative (Word)", 2: "## Dossier d'opportunité (Word)",
-                       3: "## Dossier d'affaires (Word)"}[phase]]
+    if phase == EXECUTION:
+        names = milestones(root)
+        lines += ["", "## Jalons de l'exécution"]
+        lines += [f"{n}. {name}" for n, name in enumerate(names, 1)] or ["Pas encore enregistrés (action « milestones »)."]
+        if _tasks_slug(root) in _boards():
+            lines += ["", "## Tâches de l'exécution", task_board(root, None).removeprefix("✓ ")]
+    for item in (d for d in DELIVERABLES if d.phase == phase):
+        fiche = latest_deliverable(root, item)
+        lines += ["", f"## {item.label} (Word)"]
         if fiche is None:
             lines.append("Pas encore rédigée.")
         else:
@@ -3720,32 +4054,22 @@ def _latest_fiche(root: Path) -> Path | None:
     return max(found)[1] if found else None
 
 
-def _latest_dossier(root: Path) -> Path | None:
-    found = [(int(m.group(1)), f) for f in (root / PHASE_FOLDERS[1]).glob("DO_*_V*.docx")
-             if (m := re.search(r"_V(\d+)\.docx$", f.name, re.I))]
-    return max(found)[1] if found else None
-
-
-def _latest_affaires(root: Path) -> Path | None:
-    found = [(int(m.group(1)), f) for f in (root / PHASE_FOLDERS[2]).glob("DA_*_V*.docx")
-             if (m := re.search(r"_V(\d+)\.docx$", f.name, re.I))]
-    return max(found)[1] if found else None
-
-
 def _project_path(root: Path, path: str) -> Path:
     """A document's path as given: full, or from the project's folder."""
     inside = root / str(path or "").strip().strip('"')
     return inside if os.path.lexists(inside) else root / _given_path(path)
 
 
-def read_fiche(root: Path, path: str = "", phase: int = 1) -> str:
-    """The fiche (phase 1), the dossier d'opportunité (phase 2) or the dossier d'affaires (phase 3) as the user left it in Word: its text,
-    their comments and their tracked changes."""
+def read_fiche(root: Path, path: str = "", phase: int = 1, kind: str = "") -> str:
+    """A deliverable as the user left it in Word (the one named *kind*, else the phase's main one, or the file at
+    *path*): its text, their comments and their tracked changes."""
     from . import fiche_docx
-    latest = {2: _latest_dossier, 3: _latest_affaires}.get(phase, _latest_fiche)
-    target = _project_path(root, path) if path.strip() else latest(root)
+    item = deliverable(kind, phase)
+    if item is None:
+        return "✗ « document » must be one of: " + ", ".join(d.kind for d in DELIVERABLES) + "."
+    target = _project_path(root, path) if path.strip() else latest_deliverable(root, item)
     if target is None or not target.is_file():
-        where = f"{PHASE_FOLDERS[phase - 1 if phase in (2, 3) else 0]}/"
+        where = f"{PHASE_FOLDERS[item.phase - 1]}/"
         return f"✗ No Word document found{f' at {target}' if target else ' in ' + where}."
     from . import docx_compare
     if target.parent.name == docx_compare.FOLDER:  # a comparison copy: its version, with what the user wrote in the copy
@@ -3882,6 +4206,14 @@ def restart_phase(root: Path, phase: int) -> str:
                     lines.append(f"- Phase {p} · {_phase_name(p)} : tableau vidé, la phase redevient à venir")
             except Exception as exc:
                 lines.append(f"✗ Tableau « {slug} » non vidé : {exc}")
+    if phase <= EXECUTION:
+        _set_agents_line(root, MILESTONES_LINE, "")  # planned again
+        if _tasks_slug(root) in _boards():
+            try:
+                from . import uqac_kanban
+                uqac_kanban.reset(_tasks_slug(root))
+            except Exception as exc:
+                lines.append(f"✗ Tableau « {_tasks_slug(root)} » non vidé : {exc}")
     started = start_phase(root, phase)  # Phase courante, Tableau kanban, fresh cards
     if started.startswith("✗") or "\n✗" in started:
         lines.append(started)
@@ -3924,13 +4256,15 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
                       "write_dossier", "read_dossier", "write_affaires", "read_affaires", "open_file", "read_fiche",
                       "list_references", "save_state", "resume", "list_projects", "card_wait", "card_start", "card_note", "card_reopen",
                       "card_add", "create_sourcebook", "restart_phase", "card_audio", "card_gate", "step_summary", "phase_summary", "project_goal", "phase_sourcebook",
-                      "facts", "web_refs", "page_request_done", "compare_versions"):
+                      "facts", "web_refs", "page_request_done", "compare_versions", "milestones", "task_board",
+                      "save_document", "read_document", "independent_review"):
         return ("Unknown action. Use « create », « create_sourcebook », « pick_folder », « pick_file », « save_file », « start_phase », "
                 "« card_done », « step_summary », « phase_summary », « project_goal », « write_fiche », « write_dossier », « write_affaires », « open_file », « read_fiche », "
                 "« read_dossier », « read_affaires », "
                 "« list_references », « save_state », "
                 "« resume », « list_projects », « card_wait », « card_start », « card_note », « card_reopen », « card_add », "
-                "« card_audio », « card_gate », « phase_sourcebook », « web_refs », « facts », « compare_versions » or « page_request_done ».")
+                "« card_audio », « card_gate », « phase_sourcebook », « web_refs », « facts », « compare_versions », « milestones », « task_board », "
+                "« save_document », « read_document », « independent_review » or « page_request_done ».")
     root = _uqac_root(str(args.get("project") or ""))
     if root is None:
         return "✗ « project » must be the full path of a UQAC project folder (its AGENTS.md has « Type : UQAC »)."
@@ -3941,7 +4275,8 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
                                 3 if action in ("write_affaires", "read_affaires") else 0))
         if action in ("save_state", "resume", "card_wait", "card_start", "card_note", "card_reopen", "card_add",
                       "card_done", "card_audio", "card_gate", "step_summary", "phase_summary", "project_goal", "phase_sourcebook", "web_refs", "facts",
-                      "page_request_done", "compare_versions") and not args.get("phase"):
+                      "page_request_done", "compare_versions", "milestones", "task_board", "save_document", "read_document",
+                      "independent_review") and not args.get("phase"):
             phase = _current_phase_of(root)
     except (TypeError, ValueError):
         phase = 0
@@ -3967,8 +4302,19 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
         return list_references(root, phase)
     if action == "read_fiche":
         return read_fiche(root, str(args.get("path") or ""))
+    document = str(args.get("document") or "").strip()
     if action == "compare_versions":
-        return compare_versions(root, phase, str(args.get("versions") or ""))
+        return compare_versions(root, phase, str(args.get("versions") or ""), document)
+    if action == "read_document":
+        return read_fiche(root, str(args.get("path") or ""), phase, document)
+    if action == "save_document":
+        return save_document(root, document, str(args.get("path") or ""), str(args.get("short_title") or ""))
+    if action == "independent_review":
+        return independent_review(root, document, phase, args.get("findings"))
+    if action == "milestones":
+        return set_milestones(root, args.get("milestones"))
+    if action == "task_board":
+        return task_board(root, args.get("tasks"))
     if action == "read_dossier":
         return read_fiche(root, str(args.get("path") or ""), phase=2)
     if action == "read_affaires":
@@ -3990,6 +4336,10 @@ def project_tool(args: dict | None = None, **_: Any) -> str:
         before = _current_phase_of(root)
         if phase == before + 1 and phase_finished(root, before) and not has_phase_summary(root, before):
             return f"✗ La phase {before} n'a pas encore son résumé. " + PHASE_SUMMARY_RULE + " Then call start_phase again."
+        if before == EXECUTION and phase == before + 1 and not phase_finished(root, before):
+            return ("✗ La phase 5 n'est pas terminée : ses étapes se font pour chaque jalon. " + MILESTONES_RULE + " If the user "
+                    "decides to stop the execution earlier, call « milestones » with only the milestones done or begun, and finish "
+                    "the steps left on the board.")
         return start_phase(root, phase)
     if action == "phase_summary":
         return phase_summary(root, phase, str(args.get("summary") or ""), str(args.get("audio") or ""))
@@ -4054,7 +4404,14 @@ PROJECT_TOOL_SCHEMA = {
                     "fiche in Word, when the user asks to see it. action « read_fiche »: read the Word fiche the user "
                     "reviewed (« path », default: the latest version): its current text, the user's Word comments with "
                     "the text each points at, and tracked changes, also those left in its comparison copy; write the next version from it. "
-                    "action « compare_versions » (« phase », « versions » like « 1-3 », default the last two): a copy of the newer "
+                    "Phases 4 to 6 have no write_* action: make the Word file yourself with python-docx, outside the project; "
+                    "action « save_document » (« document »: charte, architecture, backlog, registre, rapport or fermeture) first without "
+                    "« path » gives the version to write in it, then with « path » (and « short_title ») keeps it as "
+                    "<CODE>_<AAAAMMJJ>_<Titre-court>_V<n>.docx in its phase folder. action « read_document » (« document » or « path »): "
+                    "like read_fiche, for any deliverable. action « task_board » (phase 5): the approved backlog as cards on the "
+                    "board <projet>-5-taches, with « tasks »; the same action updates them (« done », « result », « note »), and without "
+                    "« tasks » says where they stand. " + MILESTONES_RULE + " " + REVIEW_RULE + " "
+                    "action « compare_versions » (« document » or « phase », « versions » like « 1-3 », default the last two): a copy of the newer "
                     "version with what changed as Word tracked changes, in <phase>/comparaisons/; each new version of a "
                     "deliverable gets its own by itself. action "
                     "« list_references »: list every document the user gave for a phase (userfileinput/, subfolders "
@@ -4078,13 +4435,28 @@ PROJECT_TOOL_SCHEMA = {
         "type": "object",
         "properties": {
             "action": {"type": "string", "enum": ["create", "create_sourcebook", "restart_phase", "pick_folder", "pick_file", "save_file", "start_phase", "card_done", "card_audio", "step_summary", "phase_summary", "project_goal", "write_fiche", "write_dossier", "write_affaires", "open_file", "read_fiche", "read_dossier", "read_affaires", "list_references", "save_state", "resume", "list_projects",
-                                                   "card_wait", "card_start", "card_note", "card_reopen", "card_add", "card_gate", "phase_sourcebook", "web_refs", "facts", "page_request_done", "compare_versions"]},
+                                                   "card_wait", "card_start", "card_note", "card_reopen", "card_add", "card_gate", "phase_sourcebook", "web_refs", "facts", "page_request_done", "compare_versions",
+                                                   "milestones", "task_board", "save_document", "read_document", "independent_review"]},
+            "document": {"type": "string", "enum": [d.kind for d in DELIVERABLES], "description": "save_document, read_document, compare_versions, independent_review: which deliverable (default: the main one of the phase)."},
+            "milestones": {"type": "array", "items": {"type": "string"}, "description": "milestones: the names of the execution's milestones, in order."},
+            "tasks": {"type": "array", "items": {"type": "object", "properties": {
+                "id": {"type": "string", "description": "as in the backlog, e.g. « T1.2 »"}, "title": {"type": "string"},
+                "milestone": {"type": "integer", "description": "its milestone's number; 0: work across the milestones"},
+                "body": {"type": "string", "description": "period, priority, acceptance criterion, effort, source, decisions"},
+                "after": {"type": "array", "items": {"type": "string"}, "description": "ids it depends on; left out: the task before it in the list; []: none"},
+                "done": {"type": "boolean"}, "result": {"type": "string", "description": "done: what was delivered, effort spent"},
+                "note": {"type": "string", "description": "a comment on its progress"}}, "required": ["id"]},
+                "description": "task_board: the tasks to create (title and milestone needed) or to update (id and what changes)."},
+            "findings": {"type": "array", "items": {"type": "object", "properties": {
+                "level": {"type": "string", "enum": list(REVIEW_LEVELS)}, "where": {"type": "string"},
+                "problem": {"type": "string"}, "decision": {"type": "string", "description": "corrected in V<n>, left to the user, or not a problem and why"}},
+                "required": ["level", "problem", "decision"]}, "description": "independent_review: what the review found, once you checked it; [] when nothing. Left out: get the brief."},
             "facts": {"type": "array", "items": {"type": "object", "properties": {"fact": {"type": "string", "description": "as listed by « facts »"}, "state": {"type": "string", "enum": ["known", "unknown", "ask"]}, "value": {"type": "string", "description": "known: the value, as the user or a file gives it; empty when the user will give it in the questions"}, "who": {"type": "string", "description": "ask: the person or service to ask"}}, "required": ["fact", "state"]},
                       "description": "facts: what the user said of each fact the phase needs; leave out to list the facts and where each stands."},
             "refs": {"type": "array", "items": {"type": "object", "properties": {"url": {"type": "string"}, "title": {"type": "string"}, "note": {"type": "string"}}, "required": ["url"]},
                      "description": "web_refs: every web page found during the phase (web search, page read, deep research), each with its URL, its title and what it brought."},
             "gate": {"type": "string", "description": f"card_done, card_gate: the user's answer to the step gate, as chosen: « {GATE_ACCEPT} » (card_done), « {GATE_BACK} » or « {GATE_PAUSE} » (card_gate); an approval step: its decision."},
-            "path": {"type": "string", "description": "save_file: full path of the file or folder the user attached. open_file: full path of the project's document to open. read_fiche: the .docx to read (default: the latest version). page_request_done: the request's path, as « resume » gives it."},
+            "path": {"type": "string", "description": "save_file: full path of the file or folder the user attached. open_file: full path of the project's document to open. read_fiche: the .docx to read (default: the latest version). page_request_done: the request's path, as « resume » gives it. save_document: the Word file you made. read_document: the .docx to read."},
             "versions": {"type": "string", "description": "compare_versions: the two versions, e.g. « 1-3 » (default: the last two)."},
             "title": {"type": "string", "description": "pick_folder, pick_file: the question shown in the dialog's title bar. card_add: the new step's title."},
             "start": {"type": "string", "description": "pick_folder, pick_file: optional folder the dialog opens in."},
@@ -4104,7 +4476,7 @@ PROJECT_TOOL_SCHEMA = {
             "pending": {"type": "array", "items": {"type": "string"}, "description": "save_state: the questions asked but not answered yet, as asked."},
             "next": {"type": "string", "description": "save_state: the next action when the user comes back."},
             "solution": {"type": "string", "description": "create_sourcebook: the name of a proposed solution, to create (once) its own SourceBook notebook; leave out for the project's notebook."},
-            "short_title": {"type": "string", "description": "write_fiche, write_dossier, write_affaires: 2 to 4 words for the file name, e.g. « Evaluation VMware » (default: from titre)."},
+            "short_title": {"type": "string", "description": "write_fiche, write_dossier, write_affaires, save_document: 2 to 4 words for the file name, e.g. « Evaluation VMware » (default: from titre)."},
             "fiche": {
                 "type": "object",
                 "description": ("write_fiche: the fields of the fiche, in French. A text with line breaks gives one "

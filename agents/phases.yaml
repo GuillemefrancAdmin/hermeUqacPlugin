@@ -90,27 +90,27 @@
   name: Planification
   goal: "Préparer l'exécution : qui fait quoi, comment et quand. Livrables : la charte de projet, l'architecture et le backlog."
   cards:
-    - {key: charte, title: "Élaborer la charte de projet et les plans de gestion", goal: "Fixer les règles du projet : objectifs, rôles, autorité, suivi et gestion des changements.", who: agent}
-    - {key: valider-charte, title: "Valider la charte et les plans", goal: "Relire la charte et confirmer que ses règles conviennent à tous.", who: usager}
-    - {key: architecture, title: "Préparer l'analyse détaillée et l'architecture", goal: "Décrire en détail ce que la solution doit faire et comment elle sera construite.", who: agent}
-    - {key: valider-architecture, title: "Valider l'analyse et l'architecture", goal: "Confirmer que l'analyse et l'architecture répondent aux besoins avant de découper le travail.", who: usager}
-    - {key: backlog, title: "Générer le backlog initial", goal: "Découper le travail en tâches classées par priorité, avec leur estimation et leur critère d'acceptation.", who: agent}
-    - {key: approbation, title: "Donner l'accord pour démarrer", goal: "Décider si la planification est complète et si l'exécution peut commencer.", who: usager}
+    - {key: charte, title: "Élaborer la charte de projet et les plans de gestion", goal: "Fixer les règles du projet : objectifs, rôles, autorité, suivi et gestion des changements.", who: agent, step: "1. Charte et plans de gestion (save_document charte)", inputs: ["../3-dossier-affaires/DA_*_V*.docx", "userfileinput/*"], questions: ["userreference/*_PLAN_Questions-Reponses_1-Charte.md"]}
+    - {key: valider-charte, title: "Valider la charte et les plans", goal: "Relire la charte et confirmer que ses règles conviennent à tous.", who: usager, step: "2. Faire valider", inputs: ["CHARTE_*_V*.docx", "userreference/*_CHARTE_Relecture-independante.md"], questions: ["userreference/*_PLAN_Questions-Reponses_1-Charte.md"]}
+    - {key: architecture, title: "Préparer l'analyse détaillée et l'architecture", goal: "Décrire en détail ce que la solution doit faire et comment elle sera construite.", who: agent, step: "3. Analyse et architecture (save_document architecture)", inputs: ["CHARTE_*_V*.docx", "../3-dossier-affaires/DA_*_V*.docx"], questions: ["userreference/*_PLAN_Questions-Reponses_2-Architecture.md"]}
+    - {key: valider-architecture, title: "Valider l'analyse et l'architecture", goal: "Confirmer que l'analyse et l'architecture répondent aux besoins avant de découper le travail.", who: usager, step: "4. Faire valider", inputs: ["ARCHITECTURE_*_V*.docx", "userreference/*_ARCHITECTURE_Relecture-independante.md"], questions: ["userreference/*_PLAN_Questions-Reponses_2-Architecture.md"]}
+    - {key: backlog, title: "Générer le backlog initial", goal: "Découper le travail en tâches classées par priorité, avec leur estimation et leur critère d'acceptation.", who: agent, step: "5. Backlog initial (save_document backlog)", inputs: ["CHARTE_*_V*.docx", "ARCHITECTURE_*_V*.docx"], questions: ["userreference/*_PLAN_Questions-Reponses_3-Backlog.md"]}
+    - {key: approbation, title: "Donner l'accord pour démarrer", goal: "Décider si la planification est complète et si l'exécution peut commencer.", who: usager, step: "6. Faire valider : accord pour démarrer", inputs: ["BACKLOG_*_V*.docx", "userreference/*_BACKLOG_Relecture-independante.md"], questions: ["userreference/*_PLAN_Questions-Reponses_4-Approbation.md"]}
 
 5-realisation:
   name: Réalisation
   goal: "Réaliser le projet jalon par jalon, en suivant l'avancement, les risques et les changements. Livrables : les rapports d'avancement et les livrables de chaque jalon."
   cards:
-    - {key: travaux, title: "Guider les travaux de la phase", goal: "Organiser les tâches du jalon et régler les points ouverts avant et pendant les travaux.", who: agent}
-    - {key: rapport, title: "Produire le rapport d'avancement", goal: "Dresser l'état du projet : tâches, efforts, coûts, jalons et risques.", who: agent}
-    - {key: valider-rapport, title: "Valider le rapport d'avancement", goal: "Vérifier que le rapport d'avancement est juste avant de le remettre au comité directeur.", who: usager}
-    - {key: decisions, title: "Décider : enjeux, risques, demandes de changement", goal: "Trancher les enjeux, les risques et les demandes de changement qui touchent le projet.", who: usager}
-    - {key: approbation, title: "Approuver les livrables du jalon", goal: "Vérifier que les livrables du jalon respectent leurs critères et décider de les accepter.", who: usager}
+    - {key: travaux, title: "Guider les travaux de la phase", goal: "Organiser les tâches du jalon et régler les points ouverts avant et pendant les travaux.", who: agent, step: "1. Guider les travaux (milestones, task_board)", inputs: ["../4-planification/BACKLOG_*_V*.docx", "userfileinput/*"], questions: ["userreference/*_REAL_Questions-Reponses_1-Travaux.md"]}
+    - {key: rapport, title: "Produire le rapport d'avancement", goal: "Dresser l'état du projet : tâches, efforts, coûts, jalons et risques.", who: agent, step: "2. Rapport d'avancement (task_board, save_document rapport)", inputs: ["../4-planification/BACKLOG_*_V*.docx", "../4-planification/CHARTE_*_V*.docx"], questions: ["userreference/*_REAL_Questions-Reponses_2-Rapport.md"]}
+    - {key: valider-rapport, title: "Valider le rapport d'avancement", goal: "Vérifier que le rapport d'avancement est juste avant de le remettre au comité directeur.", who: usager, step: "3. Valider le rapport", inputs: ["RAPPORT_*_V*.docx", "userreference/*_RAPPORT_Relecture-independante.md"], questions: ["userreference/*_REAL_Questions-Reponses_2-Rapport.md"]}
+    - {key: decisions, title: "Décider : enjeux, risques, demandes de changement", goal: "Trancher les enjeux, les risques et les demandes de changement qui touchent le projet.", who: usager, step: "4. Décider (save_document registre)", inputs: ["RAPPORT_*_V*.docx", "REGISTRE-DECISIONS_*_V*.docx"], questions: ["userreference/*_REAL_Questions-Reponses_3-Decisions.md"]}
+    - {key: approbation, title: "Approuver les livrables du jalon", goal: "Vérifier que les livrables du jalon respectent leurs critères et décider de les accepter.", who: usager, step: "5. Approuver les livrables du jalon", inputs: ["RAPPORT_*_V*.docx", "REGISTRE-DECISIONS_*_V*.docx"], questions: ["userreference/*_REAL_Questions-Reponses_4-Approbation.md"]}
 
 6-cloture:
   name: Clôture et bilan
   goal: "Faire approuver les livrables finaux, fermer le projet et en tirer les leçons. Livrable : le rapport de fermeture et bilan."
   cards:
-    - {key: livrables, title: "Approuver les livrables finaux", goal: "Confirmer que tout ce qui était prévu est livré et accepté.", who: usager}
-    - {key: redaction, title: "Rédiger le rapport de fermeture et le bilan (modèle SCT)", goal: "Écrire le rapport de fermeture : résultats, écarts, coûts réels et leçons apprises.", who: agent}
-    - {key: approbation, title: "Valider et clore officiellement le projet", goal: "Approuver le bilan et fermer officiellement le projet.", who: usager}
+    - {key: livrables, title: "Approuver les livrables finaux", goal: "Confirmer que tout ce qui était prévu est livré et accepté.", who: usager, step: "1. Livrables finaux", inputs: ["../5-realisation/RAPPORT_*_V*.docx", "../5-realisation/REGISTRE-DECISIONS_*_V*.docx", "../4-planification/CHARTE_*_V*.docx"], questions: ["userreference/*_CLOT_Questions-Reponses_1-Livrables.md"]}
+    - {key: redaction, title: "Rédiger le rapport de fermeture et le bilan (modèle SCT)", goal: "Écrire le rapport de fermeture : résultats, écarts, coûts réels et leçons apprises.", who: agent, step: "2. Rapport de fermeture et bilan (save_document fermeture)", inputs: ["../5-realisation/RAPPORT_*_V*.docx", "../5-realisation/REGISTRE-DECISIONS_*_V*.docx", "userfileinput/*"], questions: ["userreference/*_CLOT_Questions-Reponses_2-Bilan.md"]}
+    - {key: approbation, title: "Valider et clore officiellement le projet", goal: "Approuver le bilan et fermer officiellement le projet.", who: usager, step: "3. Clore le projet", inputs: ["FERMETURE_*_V*.docx", "userreference/*_FERMETURE_Relecture-independante.md"], questions: ["userreference/*_CLOT_Questions-Reponses_3-Approbation.md"]}

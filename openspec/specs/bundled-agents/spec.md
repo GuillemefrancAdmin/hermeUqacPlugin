@@ -53,6 +53,13 @@ A freshly installed agent SHALL be set up as follows:
 - **WHEN** `grill-me` is uninstalled from the installed, up-to-date `uqac` agent
 - **THEN** `/uqac init` lists the agent with "add the skill grill-me to « uqac », from the Hermes skills hub", and approving it installs the skill
 
+### Requirement: A skill for each phase
+The `uqac` agent SHALL come with one skill per phase, kept in `agents/uqac/skills/uqac/`: `fiche-initiative`, `dossier-opportunite`, `dossier-affaires`, `planification-projet`, `realisation-projet` and `cloture-projet`. It stays one agent for the whole project.
+
+#### Scenario: Starting phase 4
+- **WHEN** the dossier d'affaires is approved and the user goes on
+- **THEN** the agent follows `planification-projet`
+
 ### Requirement: Agent instructions
 The `uqac` agent's instructions (`SOUL.md`) SHALL be written in French. They SHALL name the `/uqac` commands. They SHALL tell the agent never to install on its own initiative and to follow the `uqac_setup` instructions when `/uqac init` asks.
 

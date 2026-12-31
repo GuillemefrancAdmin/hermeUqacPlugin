@@ -44,7 +44,7 @@ The home SHALL offer a search field (matching the project's name or folder, acce
 - **THEN** only the projects with a step waiting for the user remain, and an empty result says so with a way back to « Tous »
 
 ### Requirement: Project view
-Clicking a project's card or row SHALL open its view: a back link « ← Projets », the project's name, a status badge (En cours, En attente de vous or Projet terminé), a line of facts (promoteur and service, creation date, last activity, latest deliverable with its version and status, each left out until it exists), « Reprendre » (only where the phase's banner does not already show it), and a « ⋯ » menu with Ouvrir le dossier, Ouvrir the latest deliverable (when one exists), Recommencer la phase and Supprimer. One tab bar SHALL let the user switch between « Tableau de bord » and the phase stepper (phases 1 to 6; done ✓, waiting for the user !, current or to come), the selected tab underlined. The view SHALL open on the dashboard.
+Clicking a project's card or row SHALL open its view: a back link « ← Projets », then the project's own header card, on every tab above the tab bar and the phase's banner: its initials, « Projet », its name, a status badge (En cours, En attente de vous or Projet terminé), its goal with « Écouter le but », a line of facts (promoteur and service, creation date, last activity, latest deliverable with its version and status, each left out until it exists), « Reprendre » (only where the phase's banner does not already show it), and a « ⋯ » menu with Ouvrir le dossier, Ouvrir the latest deliverable (when one exists), Recommencer la phase and Supprimer. One tab bar SHALL let the user switch between « Tableau de bord » and the phase stepper (phases 1 to 6; done ✓, waiting for the user !, current or to come), the selected tab underlined. The view SHALL open on the dashboard.
 
 #### Scenario: Opening a project
 - **WHEN** the user clicks the card of « Test DO »
@@ -230,12 +230,12 @@ A Markdown document of the project (.md, .markdown or .txt) opened from the page
 - **WHEN** the user clicks « 20261221_FI_Questions-Reponses_1-Projet.md » under step 1
 - **THEN** a window shows it rendered, its rounds as headings and each answer under its question, without leaving Hermes
 
-### Requirement: Phases under construction
-Phases 4 to 6 (Planification, Réalisation, Clôture et bilan), which the uqac agent does not run yet, SHALL be marked « En construction » wherever the page shows them, in grey with a lock: a badge on their box of « Avancement », a lock in the tab bar, and a banner at the top of their phase view saying the agent does not do this phase yet and that phases 1 to 3 are ready. The marks SHALL read in the light and the dark theme.
+### Requirement: Deliverables of every phase
+The page SHALL treat the Word documents of phases 4 to 6 as those of phases 1 to 3: listed with their versions, status and comparison, read, completed and corrected in « Relecture » and « À préciser », and approved there while the step that approves them is the current one (`valider-charte`, `valider-architecture`, `approbation`, `valider-rapport` or `approbation`, whatever the milestone). The register of decisions SHALL not be approved by itself. A phase's deliverables not written yet SHALL be named.
 
-#### Scenario: Opening phase 4
-- **WHEN** the user presses 4 in a project
-- **THEN** the phase view starts with the banner « Phase 4 · Planification : en construction » above the phase's status
+#### Scenario: The charter to approve
+- **WHEN** the charter is written and « Valider la charte et les plans » is the current step
+- **THEN** the dashboard offers to read it and « Relecture » can approve it
 
 ### Requirement: Audio summaries on the dashboard
 The dashboard SHALL have in « Détails » a « Résumés audio » card listing every spoken summary of the project, grouped by phase in step order. Each row SHALL show the step's number and title, its short result (« Étape : »), the transcript (« Résumé : », three lines with « Lire tout » when longer), « Écouter » and when it was recorded. The data SHALL come from `summary.audio` of `GET /workspace/{id}/phases`.

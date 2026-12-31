@@ -22,8 +22,7 @@
  * (what the latest deliverable leaves unknown, to fill in), Relecture (its text, corrections, approval), Solutions
  * (the options side by side) and Détails (activity, audio, SourceBook, history).
  * Sidebar: the entry counts what waits for the user, with Windows notifications (watchProjects).
- * Phases after BUILT_PHASES (4 to 6) are marked « En construction », grey with a lock: in Avancement, in the tab
- * bar and as a banner at the top of their phase view (ConstructionSection).
+ * The project has its own header card (ProjectHeader) on each of its pages, above the tabs and the phase's banner.
  * Icons: one inline line-icon set (ICONS, Icon), no emoji. Colours: the states take the theme's (--uqac-done, -current,
  * -attention); a phase's colour tints its banner, bars and buttons (uqac-tint); each phase has its own emblem: shape, colour and icon (PHASE_LOOK, PhaseBadge), each project a badge of its initials
  * (Avatar), each file a type badge (FileType), each section and tile a tinted icon badge.
@@ -277,13 +276,8 @@ button.uqac-tile:hover{box-shadow:var(--uqac-shadow-up);transform:translateY(-1p
 .uqac-step.is-done .uqac-step-num{background:var(--uqac-done);border-color:var(--uqac-done);color:#fff}
 .uqac-step.is-current .uqac-step-num{border-color:var(--uqac-current);color:var(--uqac-current);box-shadow:0 0 0 3px color-mix(in srgb,var(--uqac-current) 18%,transparent)}
 .uqac-step.is-waiting .uqac-step-num{border-color:var(--uqac-attention);color:var(--uqac-attention);background:none;box-shadow:0 0 0 3px color-mix(in srgb,var(--uqac-attention) 18%,transparent)}
-.uqac-step .uqac-lock{color:var(--ui-text-tertiary)}
 .uqac-step-line{flex:1 1 10px;min-width:6px;max-width:40px;height:2px;background:var(--uqac-line)}
 .uqac-step-line.is-done{background:var(--uqac-done)}
-.uqac-wip{display:inline-flex;align-items:center;gap:4px;padding:2px 7px;border-radius:999px;font-size:11px;font-weight:500;color:var(--ui-text-tertiary);border:1px dashed var(--uqac-line-strong);background:var(--uqac-ink-wash);white-space:nowrap}
-.uqac-wip-banner{display:flex;align-items:flex-start;gap:12px;padding:12px 16px;border-radius:var(--uqac-radius);background:var(--uqac-ink-wash);color:var(--ui-text-secondary)}
-.uqac-wip-banner b{font-size:13px;color:var(--ui-text-primary)}
-.uqac-wip-banner>.uqac-ico{color:var(--ui-text-tertiary);margin-top:1px}
 .uqac-view-tab{border:1px solid transparent;background:none;border-radius:999px;padding:6px 13px;font:inherit;font-size:12px;color:var(--ui-text-secondary);cursor:pointer;white-space:nowrap}
 .uqac-view-tab:hover{background:var(--uqac-ink-wash)}
 .uqac-view-tab.is-selected{color:var(--hue-ink,var(--ui-text-primary));font-weight:600;background:color-mix(in srgb,var(--hue,var(--uqac-current)) 14%,transparent)}
@@ -317,6 +311,10 @@ button.uqac-tile:hover{box-shadow:var(--uqac-shadow-up);transform:translateY(-1p
 .uqac-stack{display:flex;flex-direction:column;gap:10px;min-width:0}
 /* Project header: back link, name and badges, facts */
 .uqac-back{display:inline-flex;align-items:center;gap:4px}
+.uqac-header.is-project{flex-direction:column;align-items:stretch;flex-wrap:nowrap;gap:8px;padding:14px 24px 10px}
+.uqac-project{display:flex;align-items:flex-start;gap:16px;padding:14px 18px}
+.uqac-project-text{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px}
+.uqac-project-over{display:flex;align-items:center;gap:8px;font-size:11px;font-weight:600;color:var(--ui-text-tertiary)}
 .uqac-facts{display:flex;flex-wrap:wrap;gap:4px 18px;font-size:12px;color:var(--ui-text-secondary);margin-top:4px}
 .uqac-fact{display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%}
 .uqac-fact>.uqac-ico{color:var(--ui-text-tertiary)}
@@ -345,7 +343,7 @@ button.uqac-tile:hover{box-shadow:var(--uqac-shadow-up);transform:translateY(-1p
 .uqac-where{font-size:11.5px;font-weight:600;color:var(--ui-text-tertiary)}
 .uqac-banner-steps{display:flex;align-items:center;gap:12px;font-size:12px;color:rgba(255,255,255,.92);font-variant-numeric:tabular-nums;max-width:460px;margin-top:4px}
 .uqac-banner .uqac-bar{background:rgba(255,255,255,.24)}.uqac-banner .uqac-bar>span{background:#fff}
-.uqac-banner .uqac-chip,.uqac-banner .uqac-wip{color:#fff;border-color:transparent;background:rgba(255,255,255,.18)}
+.uqac-banner .uqac-chip{color:#fff;border-color:transparent;background:rgba(255,255,255,.18)}
 .uqac-banner .uqac-chip.is-waiting{color:#7a3d00;background:#ffe2ad}
 .uqac-banner-actions{display:flex;flex-wrap:wrap;gap:10px}
 .uqac-hero-title{font-size:15px;font-weight:600;line-height:1.3}
@@ -868,7 +866,7 @@ const shade = (hex, f) => {
 
 /**
  * A phase's emblem: its shape, filled with a gradient of its colour, its white icon and, from 40 px, its number in a
- * pip; ringed for the current phase (« solid »), greyed while the phase is in construction (« dim »).
+ * pip; ringed for the current phase (« solid »), greyed when « dim ».
  */
 function PhaseBadge({ number, size = 26, solid, dim, title }) {
   const n = Number(number)
@@ -977,20 +975,6 @@ function Field({ label, value }) {
 }
 
 const PHASE_NAMES = ['Fiche d\u2019initiative', 'Dossier d\u2019opportunité', 'Dossier d\u2019affaires', 'Planification', 'Réalisation', 'Clôture et bilan']
-/** Phases the uqac agent runs today; the later ones are shown « En construction ». */
-const BUILT_PHASES = 3
-const underConstruction = (n) => Number(n) > BUILT_PHASES
-const WipBadge = () => h('span', { className: 'uqac-wip' }, h(Icon, { name: 'lock', size: 11 }), 'En construction')
-
-/** First section of a phase view not built yet: a quiet banner, grey, with a lock. */
-function ConstructionSection({ phase }) {
-  if (!underConstruction(phase.number)) return null
-  return h('div', { className: 'uqac-wip-banner', role: 'status' },
-    h(Icon, { name: 'lock', size: 18 }),
-    h('div', { className: 'flex flex-col gap-1' },
-      h('b', {}, `Phase ${phase.number} · ${phase.name} : en construction`),
-      h('span', {}, `L\u2019agent uqac ne fait pas encore cette phase. Les phases 1 à ${BUILT_PHASES} sont prêtes ; celle-ci arrivera dans une prochaine version du plugin.`)))
-}
 
 /** The mini stepper of a project card: 6 segments, done / current / to come. */
 function MiniStepper({ current, done }) {
@@ -1005,8 +989,7 @@ function MiniStepper({ current, done }) {
 
 /**
  * The project's one tab bar: « Tableau de bord », then the phase stepper — the six phases,
- * each numbered circle showing its state (✓ done, ! waiting for the user, the number otherwise; a lock when the phase
- * is in construction). The selected tab is underlined.
+ * each numbered circle showing its state (✓ done, ! waiting for the user, the number otherwise). The selected tab is underlined.
  */
 function ProjectNav({ phases, selected, onSelect }) {
   const tab = (key, value, className, title, children) => h('button', {
@@ -1025,11 +1008,10 @@ function ProjectNav({ phases, selected, onSelect }) {
   for (const p of phases) {
     if (p !== phases[0]) items.push(h('span', { key: `l${p.number}`, className: `uqac-step-line ${p.status !== 'upcoming' ? 'is-done' : ''}` }))
     const c = phaseCounts(p)
-    const wip = underConstruction(p.number)
     const mark = p.status === 'done' ? h(Icon, { name: 'check', size: 12, strokeWidth: 3 }) : c.waiting ? '!' : p.number
     items.push(tab(`s${p.number}`, String(p.number), `is-${p.status} ${c.waiting ? 'is-waiting' : ''}`,
-      `${wip ? 'En construction · ' : ''}${STATUS_LABEL[p.status]} · ${c.done} / ${c.total} étapes${c.waiting ? ` · ${c.waiting} en attente de vous` : ''} (touche ${p.number})`,
-      [h('span', { key: 'n', className: 'uqac-step-num' }, mark), p.name, wip && h('span', { key: 'w', className: 'uqac-lock', 'aria-label': 'En construction' }, h(Icon, { name: 'lock', size: 12 }))]))
+      `${STATUS_LABEL[p.status]} · ${c.done} / ${c.total} étapes${c.waiting ? ` · ${c.waiting} en attente de vous` : ''} (touche ${p.number})`,
+      [h('span', { key: 'n', className: 'uqac-step-num' }, mark), p.name]))
   }
   return h('nav', { className: 'uqac-nav', 'aria-label': 'Vues du projet' }, items)
 }
@@ -1775,9 +1757,11 @@ function RestartSection({ phase, project }) {
 // ---------------------------------------------------------------------------
 
 function latestDeliverable(summary) {
-  const list = summary?.deliverables || []
-  return list.reduce((best, d) => (!best || d.phase > best.phase ? d : best), null)
+  return (summary?.deliverables || []).reduce((best, d) => (!best || d.phase >= best.phase ? d : best), null)
 }
+
+/** The main deliverable of a phase: the last one of the list, which follows the process. */
+const phaseDeliverable = (summary, number) => (summary?.deliverables || []).filter((d) => d.phase === number).pop()
 
 function totalCost(summary) {
   const figures = summary?.figures || []
@@ -1792,7 +1776,7 @@ const TILE_ICON = { 'À préciser': 'notes', 'En attente de vous': 'alert', Livr
 function Tiles({ data, scope, onSection }) {
   const waiting = []
   for (const p of scope ? [scope] : data.phases) for (const card of p.cards || []) if (card.status === 'blocked') waiting.push(card)
-  const doc = scope ? (data.summary?.deliverables || []).find((d) => d.phase === scope.number) : latestDeliverable(data.summary)
+  const doc = scope ? phaseDeliverable(data.summary, scope.number) : latestDeliverable(data.summary)
   const missing = doc && !scope ? data.summary?.missing?.[doc.kind] : null
   const cost = scope ? '' : totalCost(data.summary)
   const tile = (label, value, note, extra = {}) => h(extra.onClick ? 'button' : 'div', { key: label, type: extra.onClick ? 'button' : undefined, onClick: extra.onClick, title: extra.title, className: `uqac-card uqac-tile ${extra.onClick ? 'uqac-focus' : ''}` },
@@ -1899,7 +1883,6 @@ function PhasesPanel({ data, onOpenPhase }) {
   const all = data.phases.map(phaseCounts)
   const done = all.reduce((n, c) => n + c.done, 0)
   const total = all.reduce((n, c) => n + c.total, 0)
-  const deliverables = data.summary?.deliverables || []
   const solutions = data.summary?.solution_notebooks || []
   const notebook = data.summary?.notebook
   // The phase whose summaries are open: the user's choice (0: closed), else the furthest phase that has some
@@ -1917,13 +1900,12 @@ function PhasesPanel({ data, onOpenPhase }) {
     h('div', { className: 'uqac-stop-text' }, text.filter(Boolean)))
   const items = data.phases.map((p, i) => {
     const c = all[i]
-    const doc = deliverables.find((d) => d.phase === p.number)
+    const doc = phaseDeliverable(data.summary, p.number)
     const mine = opened?.phase.number === p.number
     return stop(p.number, p.name, p.status, [
       h('span', { key: 's' }, `${STATUS_LABEL[p.status]} · ${p.board_exists ? `${c.done} / ${c.total} étapes` : plural(c.total, 'étape prévue', 'étapes prévues')}`),
       p.status === 'current' && p.board_exists && h(Bar, { key: 'b', done: c.done, total: c.total }),
       c.waiting > 0 && h('span', { key: 'w', style: { color: 'var(--uqac-attention)', fontWeight: 600 } }, `${c.waiting} en attente de vous`),
-      underConstruction(p.number) && h('span', { key: 'wip', className: 'uqac-inl uqac-muted' }, h(Icon, { name: 'lock', size: 11 }), 'En construction'),
       doc && h('button', { key: 'd', type: 'button', className: 'uqac-link uqac-small uqac-focus', style: { textDecoration: 'underline' }, title: `Ouvrir ${doc.label} ${doc.version} dans Word`, onClick: () => openInWindows(data.project, doc.kind) }, `Ouvrir la ${doc.version} dans Word`),
       p.number === 2 && (notebook || solutions.length > 0) && h('span', { key: 'n', className: 'uqac-muted' },
         [notebook && plural(notebook.sources ?? 0, 'source'), solutions.length > 0 && plural(solutions.length, 'solution')].filter(Boolean).join(' · ')),
@@ -2006,12 +1988,11 @@ function CompareButton({ project, kind, version, ...rest }) {
 
 function DeliverablesSection({ data, scope }) {
   const list = (data.summary?.deliverables || []).filter((d) => !scope || d.phase === scope.number)
-  // The (current) phase's deliverable, when it is not written yet (phases 1 to 3 have one in Word)
+  // The (current) phase's deliverables not written yet
   const number = scope ? scope.number : data.current
-  const missing = scope?.status === 'upcoming' ? null
-    : { 1: ['fiche', 'Fiche d\u2019initiative'], 2: ['dossier', 'Dossier d\u2019opportunité'], 3: ['affaires', 'Dossier d\u2019affaires'] }[number]
-  const notYet = missing && !list.some((d) => d.kind === missing[0]) ? missing[1] : null
-  return h(Section, { title: scope ? 'Livrable de la phase' : 'Livrables', icon: 'file-text' },
+  const expected = data.phases.find((p) => p.number === number)?.deliverables || []
+  const notYet = scope?.status === 'upcoming' ? [] : expected.filter((e) => !list.some((d) => d.kind === e.kind)).map((e) => e.label)
+  return h(Section, { title: scope ? (expected.length > 1 ? 'Livrables de la phase' : 'Livrable de la phase') : 'Livrables', icon: 'file-text' },
     !list.length && h(Empty, { icon: 'file' }, 'Aucun livrable rédigé pour l\u2019instant.'),
     list.length > 0 && h('div', { className: 'uqac-rows' },
       list.map((d) => h('div', { key: d.kind, className: 'uqac-row', style: { alignItems: 'center' } },
@@ -2028,7 +2009,7 @@ function DeliverablesSection({ data, scope }) {
           d.open_in_word && h('span', { className: 'uqac-small', style: { color: 'var(--uqac-attention)' } }, 'Ouvert dans Word : enregistrez-le (Ctrl+S) pour que l\u2019agent voie vos changements.')),
         d.comparison?.with && h(CompareButton, { project: data.project, kind: d.kind, version: d.comparison.with, size: 'sm', variant: 'ghost' }),
         h(Button, { size: 'sm', variant: 'outline', onClick: () => openInWindows(data.project, d.kind), children: 'Ouvrir' })))),
-    notYet && h('div', { className: 'uqac-muted uqac-small' }, `${notYet} : pas encore rédigé.`))
+    notYet.length > 0 && h('div', { className: 'uqac-muted uqac-small' }, `Pas encore rédigé : ${notYet.join(', ')}.`))
 }
 
 function FiguresSection({ data, scope }) {
@@ -2390,8 +2371,9 @@ const LEVEL_LABEL = ['Faible', 'Partielle', 'Bonne', 'Élevée']
 function SolutionsView({ data }) {
   const project = data.project
   const [excluded, setExcluded] = useState(false)
-  const latest = useReview(project, '')
-  // The dossier d'affaires may not compare yet: then the dossier d'opportunité's scenarios
+  // The dossier d'affaires compares the solutions, whatever is written after it; it may not yet: then the dossier
+  // d'opportunité's scenarios
+  const latest = useReview(project, (data.summary?.deliverables || []).some((d) => d.kind === 'affaires') ? 'affaires' : '')
   const older = !!latest.data?.document && !latest.data.document.solutions && latest.data.documents.some((d) => d.kind === 'dossier') && latest.data.document.kind !== 'dossier'
   const second = useReview(project, 'dossier', older)
   return h(WithReview, { query: older ? second : latest, empty: 'Les solutions comparées s\u2019afficheront ici, avec le dossier d\u2019opportunité.' }, (document) => {
@@ -2476,7 +2458,6 @@ function Dashboard({ data, scope, details, onOpenPhase, onSection }) {
   const render = (list) => list.map((S, i) => h(S, { key: i, ...props }))
   return h('div', { className: 'flex flex-col uqac-fade', style: { gap: 18 } },
     !details && h(PhaseBanner, { data, scoped: !!scope, phase: scope || data.phases.find((p) => p.number === data.current) || data.phases[0], onReview: () => onSection('review') }),
-    scope && h(ConstructionSection, { phase: scope }),
     !details && h(Tiles, { data, scope, onSection }),
     render(lists.top),
     h('div', { className: 'uqac-layout' },
@@ -2509,7 +2490,7 @@ export function nextAction(data) {
     card,
     waiting: card?.status === 'blocked',
     // its deliverable is to be read and approved, and the user has not decided yet
-    approve: /^approbation/.test(card?.key || '') && phase.number <= BUILT_PHASES && (data.summary?.deliverables || []).some((d) => d.phase === phase.number) &&
+    approve: !!card?.approves &&
       !(data.summary?.requests || []).some((r) => r.open && r.phase === phase.number),
     next: phase?.resume?.next || '',
     asked: pendingText(phase?.resume?.pending),
@@ -2553,8 +2534,7 @@ function PhaseBanner({ data, phase, scoped, onReview }) {
     h('div', { className: 'uqac-banner-text' },
       h('div', { className: 'flex flex-wrap items-center gap-2' },
         h('span', { className: 'uqac-banner-over' }, `Phase ${phase.number} sur ${data.phases.length}${now && !scoped ? ` · ${phase.name}` : ''}`),
-        now && waiting ? h(Chip, { tone: 'is-waiting', dot: true }, 'En attente de vous') : !now && h(Chip, {}, STATUS_LABEL[phase.status] || phase.status),
-        underConstruction(phase.number) && h(WipBadge, {})),
+        now && waiting ? h(Chip, { tone: 'is-waiting', dot: true }, 'En attente de vous') : !now && h(Chip, {}, STATUS_LABEL[phase.status] || phase.status)),
       h('h2', { className: 'uqac-banner-title' }, !scoped && step && h('span', { className: 'uqac-banner-over', style: { display: 'block', letterSpacing: 0, marginBottom: 3 } }, step), scoped ? phase.name : title),
       scoped || !now || !card ? goalLine({ goal: phase.goal }) : goalLine({ card, goal: card.goal }),
       scoped && now
@@ -2688,7 +2668,19 @@ function DeleteReport({ lines, onClose }) {
 // Project view: header, stepper, « À faire maintenant », then the dashboard or a phase
 // ---------------------------------------------------------------------------
 
-const DOC_OPEN = { affaires: 'Ouvrir le dossier d\u2019affaires', dossier: 'Ouvrir le dossier d\u2019opportunité', fiche: 'Ouvrir la fiche d\u2019initiative' }
+/** The project's own header, on each of its pages: which project it is, its state, its goal (told aloud on demand) and
+ * its facts; « children »: its buttons. The phase's banner comes below, under the tabs. */
+function ProjectHeader({ data, project, home, status, children }) {
+  const name = project.name || home.slug
+  return h('section', { className: 'uqac-card uqac-project', 'aria-label': `Projet ${name}` },
+    h(Avatar, { name, size: 52 }),
+    h('div', { className: 'uqac-project-text' },
+      h('div', { className: 'uqac-project-over' }, 'Projet', status),
+      h('h1', { className: 'uqac-h1', title: name }, name),
+      h(GoalLine, { project, goal: data?.project?.goal }),
+      h(ProjectFacts, { data, project: home })),
+    h('div', { className: 'flex items-center gap-2' }, children))
+}
 
 // The header's line of facts: who the project is for (from the fiche), when it was created, its last activity and its
 // latest deliverable. A fact the project does not have yet is left out.
@@ -2889,10 +2881,10 @@ function ProjectView({ project, tab, setTab, onBack, onDeleted, menuOpen, setMen
   const proj = data?.project || project
   const current = data?.current || project.phase || 1
   const currentPhase = data?.phases?.find((p) => p.number === current)
-  const latest = proj.affaires ? 'affaires' : proj.dossier ? 'dossier' : proj.fiche ? 'fiche' : null
+  const latest = latestDeliverable(data?.summary)
   const menu = [
     { label: 'Ouvrir le dossier du projet', title: proj.folder, onClick: () => openInWindows(proj, 'folder') },
-    latest && { label: DOC_OPEN[latest], title: proj[latest], onClick: () => openInWindows(proj, latest) },
+    latest && { label: `Ouvrir « ${latest.label} » dans Word`, title: latest.file, onClick: () => openInWindows(proj, latest.kind) },
     'sep',
     currentPhase && currentPhase.status !== 'upcoming' && { label: `Recommencer la phase ${current} à zéro…`, danger: true, onClick: () => setRestartOpen(true) },
     { label: 'Supprimer le projet…', danger: true, onClick: () => setDeleteOpen(true) }
@@ -2909,18 +2901,12 @@ function ProjectView({ project, tab, setTab, onBack, onDeleted, menuOpen, setMen
       : h(Chip, { tone: 'is-current', dot: true }, 'En cours')
 
   return h('div', { className: 'flex min-h-0 flex-1 flex-col' },
-    h('div', { className: 'uqac-header', style: { alignItems: 'flex-start' } },
-      h('div', { className: 'flex min-w-0 flex-col gap-1' },
+    h('div', { className: 'uqac-header is-project' },
+      h('div', { className: 'uqac-row-between' },
         h('button', { type: 'button', className: 'uqac-link uqac-focus uqac-back', style: { textAlign: 'left' }, onClick: onBack, title: 'Revenir aux projets (Échap)' },
           h(Icon, { name: 'arrow-left', size: 13 }), 'Projets'),
-        h('div', { className: 'flex flex-wrap items-center gap-2' },
-          h(Avatar, { name: proj.name || project.slug, size: 34 }),
-          h('h1', { className: 'uqac-h1', title: proj.name || project.slug }, proj.name || project.slug),
-          status),
-        h(ProjectFacts, { data, project }),
-        onDashboard && h(GoalLine, { project: proj, goal: data?.project?.goal })),
-      h('div', { className: 'flex items-center gap-2' },
-        h(ShortcutsHint, {}),
+        h(ShortcutsHint, {})),
+      h(ProjectHeader, { data, project: proj, home: project, status },
         !inBanner && !isLoading && h(Button, { size: 'sm', variant: 'outline', title: 'Ouvrir une conversation avec l\u2019agent uqac sur ce projet (R)', onClick: () => resume(proj), children: 'Reprendre' }),
         h(MoreMenu, { items: menu, open: menuOpen, setOpen: setMenuOpen }))),
     data?.phases && h(ProjectNav, { phases: data.phases, selected: onDashboard || !phase ? 'dashboard' : tab, onSelect: setTab }),

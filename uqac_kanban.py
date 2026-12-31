@@ -19,6 +19,7 @@ Uses Hermes's own kanban library, in the Hermes process (the plugin's tools and 
 from __future__ import annotations
 
 import json
+import re
 import time
 from typing import Any, Iterator
 from contextlib import contextmanager
@@ -64,6 +65,12 @@ def _key_of(slug: str, task: Any) -> str:
     return ""
 
 
+def _milestone_of(task: Any) -> int:
+    """« Jalon : <n> » in a task of the execution's board (0: work across the milestones)."""
+    m = re.search(r"(?m)^Jalon : (\d+)", getattr(task, "body", None) or "")
+    return int(m.group(1)) if m else 0
+
+
 def _chain(conn: Any, slug: str) -> list[dict[str, Any]]:
     """The board's cards in process order: follow the parent links, else creation order."""
     kdb, _ = _api()
@@ -91,7 +98,7 @@ def _chain(conn: Any, slug: str) -> list[dict[str, Any]]:
             break
     return [{"id": t.id, "key": _key_of(slug, t), "title": t.title, "status": t.status,
              "result": t.result or "", "block_kind": getattr(t, "block_kind", None),
-             "completed_at": getattr(t, "completed_at", None),
+             "completed_at": getattr(t, "completed_at", None), "milestone": _milestone_of(t),
              "parents": parents.get(t.id, [])} for t in (by_id[i] for i in order)]
 
 
@@ -335,3 +342,55 @@ def add(slug: str, key: str, title: str, body: str) -> str:
                         parents=[last] if last else [], board=slug)
         _normalize(conn, _chain(conn, slug))
     return f"✓ Step « {title} » ({key}) added at the end of the board."
+
+
+# --- The board of the execution's tasks (phase 5): the backlog, one card per task --------------------------------
+
+def put_tasks(slug: str, tasks: list[dict[str, Any]]) -> dict[str, int]:
+    """Create or update tasks: {id, title, body, milestone, after: [ids] or None, done: bool or None, result, note}.
+    A new task follows « after », else the one before it: the milestones' tasks form one chain, those across the
+    milestones (0) another. The caller has checked them (uqac_agent.task_board). Safe to repeat."""
+    kdb, _ = _api()
+    count = {"created": 0, "changed": 0}
+    with _conn(slug) as conn:
+        chain = [c for c in _chain(conn, slug) if c["status"] != "archived"]
+        by_key = {c["key"]: c for c in chain if c["key"]}
+        last = {bool(c["milestone"]): c["id"] for c in chain}
+        for task in tasks:
+            card, stream = by_key.get(task["id"]), bool(task["milestone"])
+            if card is None:
+                after = task.get("after")
+                parents = [by_key[k]["id"] for k in after] if after is not None else [last[stream]] if stream in last else []
+                tid = kdb.create_task(conn, title=task["title"], body=task["body"], created_by=AUTHOR,
+                                      idempotency_key=f"{slug}:{task['id']}", parents=parents, board=slug)
+                by_key[task["id"]] = card = {"id": tid, "status": "todo", "parents": parents}
+                last[stream] = tid
+                count["created"] += 1
+            else:
+                edits = {k: task[k] for k in ("title", "body") if task.get(k)}
+                if edits:
+                    kdb.edit_task(conn, card["id"], **edits)
+                count["changed"] += 1
+            if task.get("done") is True:
+                if card["status"] != "done":  # real work does not always follow the planned order
+                    _force_done(conn, card["id"], task.get("result") or "Terminée")
+                elif task.get("result"):
+                    kdb.edit_task(conn, card["id"], result=task["result"])
+                card["status"] = "done"
+            elif task.get("done") is False and card["status"] == "done":
+                _set_status(conn, card["id"], "ready")
+                card["status"] = "ready"
+            if task.get("note"):
+                kdb.add_comment(conn, card["id"], AUTHOR, task["note"])
+        kdb.recompute_ready(conn)
+    return count
+
+
+def tasks(slug: str) -> list[dict[str, Any]]:
+    """The tasks of the execution, in order, each with its last comment."""
+    kdb, _ = _api()
+    with _conn(slug) as conn:
+        chain = [c for c in _chain(conn, slug) if c["status"] != "archived"]
+        for card in chain:
+            card["comments"] = [c.body for c in kdb.list_comments(conn, card["id"])[-1:]]
+    return chain

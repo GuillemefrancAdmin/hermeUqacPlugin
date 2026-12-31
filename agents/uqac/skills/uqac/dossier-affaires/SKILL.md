@@ -1,7 +1,7 @@
 ---
 name: dossier-affaires
 description: "Rédiger le dossier d'affaires d'un projet UQAC (phase 3 du processus LGGRI, gabarit « Dossier d'affaires allégé » du Secrétariat du Conseil du trésor), en document Word : à partir du dossier d'opportunité approuvé et des notebooks SourceBook du projet et de ses solutions, comparer les solutions, faire choisir la solution recommandée, puis établir bénéfices, gouvernance, risques, efforts et informations financières avec des rondes grill-me."
-version: 0.1.2
+version: 0.1.3
 author: "GuillemefrancAdmin"
 license: MIT
 platforms: [linux, macos, windows]
@@ -224,8 +224,7 @@ Comme pour le dossier d'opportunité, avec `read_affaires` :
   de la phase rejoignent le notebook), termine la carte d'approbation, fais le résumé de la phase (`phase_summary`), puis `start_phase` avec `"phase": 4`
   (planification). Termine par un formulaire `clarify` : « Suite du projet » [« Passer à la planification »,
   « Pas maintenant »] ; « Je peux aussi : » (`multi_select`) [« Enregistrer la décision dans Memory Wiki »].
-  La phase 4 n'a pas encore de skill : à « Passer à la planification », montre son tableau et ses étapes, et aide
-  l'usager sans gabarit.
+  À « Passer à la planification », suis le skill `planification-projet`.
 - **Rejeter** : le projet est en pause ; propose d'enregistrer la décision et sa raison dans Memory Wiki.
 
 ## Pause et reprise

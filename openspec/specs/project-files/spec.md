@@ -62,10 +62,24 @@ Action `save_file` with `path` (and `phase`, default 1) SHALL copy the file or f
 - **WHEN** `save_file` gets a path that is not on disk
 - **THEN** the tool answers « ✗ No file or folder » and copies nothing
 
-### Requirement: Comparison copy of each new version
-From the second version of a deliverable on, `write_fiche`, `write_dossier` and `write_affaires` SHALL also save `<phase>/comparaisons/<code>_<date>_<titre>_Comparaison-V<n-1>-V<n>.docx`, and give its link. It is the new version with what was added since the version before as tracked insertions and what was removed as tracked deletions, paragraph by paragraph and table row by table row: accepting them all SHALL give the text of the new version, refusing them all the text of the old one, where the user's own tracked changes count as accepted. Only text is compared, not formatting. Every page SHALL say that it is a comparison copy and name the official document. The versions SHALL not be changed, and the copy SHALL never be taken for a version. When the text is the same, no copy is made and the reply says so. When it cannot be made, the version is saved all the same and the user is warned.
+### Requirement: Word documents of phases 4 to 6
+`save_document` SHALL keep a Word file made by the agent as the next version of a deliverable: `CHARTE`, `ARCHITECTURE` and `BACKLOG` (phase 4), `RAPPORT` and `REGISTRE-DECISIONS` (phase 5), `FERMETURE` (phase 6), named `<code>_<AAAAMMJJ>_<titre>_V<n>.docx` in the phase folder. Without a file it SHALL say the version to write. It SHALL refuse a file that is not a readable Word document, that does not state that version, or that lies in the project folder, and SHALL never replace a version. `read_document` SHALL read any deliverable as `read_fiche` does.
 
-`compare_versions` SHALL do the same on demand for any two versions of a phase (default: the last two).
+#### Scenario: Wrong version inside
+- **WHEN** the next version is V2 and the file only says V1
+- **THEN** nothing is saved and the answer says which version to write
+
+### Requirement: Independent review before approval
+Before the user is asked to approve a deliverable, in every phase, the agent SHALL have it read by a sub-agent that did not write it. `independent_review` SHALL return its brief: the document, the earlier deliverables and the phase's answers and files, what to look for, and to change nothing. With `findings`, it SHALL append them, each with its level and what was decided, to `<phase>/userreference/<AAAAMMJJ>_<code>_Relecture-independante.md`. The answer that saves a deliverable to approve SHALL remind the agent of it.
+
+#### Scenario: Nothing found
+- **WHEN** `independent_review` is called with an empty list of findings
+- **THEN** the file says no problem was found in that version
+
+### Requirement: Comparison copy of each new version
+From the second version of a deliverable on, `write_fiche`, `write_dossier`, `write_affaires` and `save_document` SHALL also save `<phase>/comparaisons/<code>_<date>_<titre>_Comparaison-V<n-1>-V<n>.docx`, and give its link. It is the new version with what was added since the version before as tracked insertions and what was removed as tracked deletions, paragraph by paragraph and table row by table row: accepting them all SHALL give the text of the new version, refusing them all the text of the old one, where the user's own tracked changes count as accepted. Only text is compared, not formatting. Every page SHALL say that it is a comparison copy and name the official document. The versions SHALL not be changed, and the copy SHALL never be taken for a version. When the text is the same, no copy is made and the reply says so. When it cannot be made, the version is saved all the same and the user is warned.
+
+`compare_versions` SHALL do the same on demand for any two versions of a deliverable (`document`, default: the phase's main one, its last two).
 
 #### Scenario: Revision after comments
 - **WHEN** `write_dossier` saves V2 while V1 is there
@@ -83,6 +97,8 @@ From the second version of a deliverable on, `write_fiche`, `write_dossier` and 
 - **THEN** the report of the version lists the comment, with the name of the copy
 
 ### Requirement: Open a project document on the computer
+The agent SHALL open a document only when the user chose or asked it.
+
 Action `open_file` with `path` SHALL open that file with its default application (Word for a `.docx`) only when it is an existing file inside the project folder; a path outside the project SHALL be refused with « ✗ « path » must be an existing file inside the project ».
 
 #### Scenario: Document outside the project

@@ -142,6 +142,20 @@ Creating a board again, or resuming a project, SHALL add the missing steps of `a
 - **WHEN** a project resumes whose phase 1 board still holds `nom-dossier` and `documents`, both done
 - **THEN** the card `initialisation` is added first and done, the two old cards are archived, and « Revue des documents » keeps its recording `03-revue.mp3`
 
+### Requirement: Phase 5 repeats its steps for each milestone
+`milestones` SHALL record the execution's milestones, in order, in the project's `AGENTS.md` (« Jalons de l'exécution »). No step of phase 5 SHALL be finished before that. When the last step of a milestone is done, the steps of the next one SHALL be added to the board with the keys `<step>-<n>` and the titles « Jalon <n> · … », and take the goal and files of the step they repeat. The phase SHALL be finished, and its summary accepted, only after the last milestone, and `start_phase` 6 SHALL be refused before. The milestones not begun yet can be changed; those begun cannot be removed.
+
+#### Scenario: First of two milestones approved
+- **WHEN** `approbation` is done and two milestones are recorded
+- **THEN** `travaux-2` is the current step, and neither `phase_summary` nor `start_phase` 6 is accepted
+
+### Requirement: Board of the execution's tasks
+`task_board` SHALL create the board `<project slug>-5-taches` from the backlog's tasks, one unassigned card per task with its milestone, chained in the order given or after the tasks it names, and SHALL update them (done with a result, reopened, a note). Called again with the same tasks it SHALL create nothing twice. The whole list SHALL be checked before anything is written. Without tasks it SHALL say where each stands, by milestone. Restarting phase 5 or an earlier one SHALL empty this board, and deleting the project SHALL delete it.
+
+#### Scenario: A task without a milestone
+- **WHEN** one new task of the list has no milestone
+- **THEN** the answer names it and no board or card is created
+
 ### Requirement: Board naming
 The board SHALL be named `<project slug>-<phase folder>`, for example `evaluation-vmware-1-fiche-initiative`, with the phase folder as its default workspace, and `AGENTS.md` SHALL name it « Tableau kanban : … ».
 

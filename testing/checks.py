@@ -11,6 +11,7 @@ import json
 import os
 import re
 import runpy
+import shutil
 import sys
 import time
 import traceback
@@ -374,6 +375,162 @@ def last_phase_ends(sb: Sandbox) -> None:
         expect(phase()["status"] == "current", "not finished yet")
         finish_step(sb, project["folder"], card["key"])
     expect(phase()["status"] == "done", "phase 6 is finished", phase()["status"])
+
+
+def _approve(sb: Sandbox, folder: str, card: str) -> str:
+    return ok(sb.tool(TOOL, {"action": "card_done", "project": folder, "card": card, "summary": "Approuvé.",
+                             "gate": "Approuver avec réserves : une suite", "audio": "Vous avez approuvé."}))
+
+
+@check
+def milestones_repeat(sb: Sandbox) -> None:
+    """Phase 5 repeats its steps for each milestone; its summary and phase 6 wait for the last one."""
+    project = sb.new_project()
+    folder = project["folder"]
+    call = lambda action, **more: sb.tool(TOOL, {"action": action, "project": folder, **more})
+    ok(call("start_phase", phase=5))
+    ok(call("step_summary", card="travaux", summary="Fait.", audio="Fait."))
+    done = {"card": "travaux", "summary": "Fait.", "gate": sb.agent.GATE_ACCEPT}
+    has(call("card_done", **done), "✗", "jalons", "milestones")
+    has(call("resume"), "Pas encore enregistrés")
+    has(call("milestones", milestones=["Contrat", ""]), "✗")
+    ok(call("milestones", milestones=["1. Contrat | gré à gré", "Mise en service"]))
+    expect(sb.agent.milestones(Path(folder)) == ["Contrat / gré à gré", "Mise en service"], "recorded", sb.agent.milestones(Path(folder)))
+    ok(call("card_done", **done))
+    close = lambda *keys: [ok(sb.module("uqac_kanban").done("projet-test-5-realisation", k, "Fait.")) for k in keys]  # quicker
+    close("rapport", "valider-rapport", "decisions")
+    told = {"phase": 5, "summary": "x", "audio": "x"}
+    answer = _approve(sb, folder, "approbation")
+    has(answer, "travaux-2", "Mise en service")
+    expect("Every step of the phase" not in answer and "phase_summary" not in answer, "the phase goes on", answer)
+    has(call("phase_summary", **told), "✗", "n'est pas terminée")
+    has(call("start_phase", phase=6), "✗", "chaque jalon")
+    board = cards(sb, project, 5)
+    expect([c["key"] for c in board[5:]] == [f"{k}-2" for k in ("travaux", "rapport", "valider-rapport", "decisions", "approbation")],
+           "the next milestone's steps", board)
+    expect(board[5]["current"] and board[5]["title"].startswith("Jalon 2 · ") and board[6]["goal"] == board[1]["goal"] != "",
+           "they are the same steps", board[5:7])
+    get(sb, f"/workspace/{project['id']}/goal-audio", phase=5, card="rapport-2")  # its goal is told
+    has(call("milestones", milestones=["Contrat"]), "✗", "déjà commencé")
+    ok(call("milestones", milestones=["Contrat", "Mise en service", "Garantie"]))
+    ok(call("card_reopen", card="approbation", summary="Une réserve"))
+    expect(len(cards(sb, project, 5)) == 10, "reopening a milestone adds nothing")
+    _approve(sb, folder, "approbation")
+    for number in (2, 3):
+        close(*(f"{key}-{number}" for key in ("travaux", "rapport", "valider-rapport", "decisions")))
+        answer = _approve(sb, folder, f"approbation-{number}")
+    has(answer, "phase_summary")
+    expect(len(cards(sb, project, 5)) == 15, "three milestones", len(cards(sb, project, 5)))
+    has(call("start_phase", phase=6), "✗", "phase_summary")
+    ok(call("phase_summary", **told))
+    ok(call("start_phase", phase=6))
+
+
+@check
+def execution_tasks(sb: Sandbox) -> None:
+    """The backlog's tasks on their own board: checked first, created once, updated, emptied and deleted with the project."""
+    project = sb.new_project()
+    folder, slug = project["folder"], "projet-test-5-taches"
+    call = lambda tasks=None: sb.tool(TOOL, {"action": "task_board", "project": folder, **({"tasks": tasks} if tasks else {})})
+    ok(sb.tool(TOOL, {"action": "start_phase", "project": folder, "phase": 5}))
+    ok(sb.tool(TOOL, {"action": "milestones", "project": folder, "milestones": ["Contrat", "Essais"]}))
+    has(call(), "✗")
+    first = {"id": "T1.1", "title": "Négocier", "milestone": 1, "body": "Critère : contrat signé"}
+    has(call([first, {"id": "T1.2", "title": "Signer"}, {"id": "T9.1", "title": "x", "milestone": 9}]), "✗ Nothing changed", "T1.2", "T9.1")
+    has(call([first, {"id": "T1.2", "title": "Signer", "milestone": 1, "after": ["T7"]}]), "✗", "after")
+    expect(slug not in sb.agent._boards(), "nothing was made")
+    tasks = [first, {"id": "T1.2", "title": "Signer", "milestone": 1}, {"id": "T2.1", "title": "Essayer", "milestone": 2},
+             {"id": "T0.1", "title": "Suivre", "milestone": 0}, {"id": "T2.2", "title": "Former", "milestone": 2, "after": []}]
+    has(ok(call(tasks)), "5 task(s) created", "0 / 5", "Jalon 2 · Essais : 0 / 2", "Travaux transversaux")
+    has(ok(call(tasks)), "0 task(s) created")
+    state = lambda: {c["key"]: c["status"] for c in sb.module("uqac_kanban").tasks(slug)}
+    expect(state() == {"T1.1": "ready", "T1.2": "todo", "T2.1": "todo", "T0.1": "ready", "T2.2": "ready"}, "the chain", state())
+    has(ok(call([{"id": "T1.2", "done": True, "result": "Signé, 3 j-p"}, {"id": "T0.1", "note": "En retard"}])), "Signé, 3 j-p", "En retard")
+    expect(state()["T1.2"] == "done" and state()["T1.1"] == "ready", "a task done before the one ahead of it", state())
+    ok(call([{"id": "T1.2", "done": False}]))
+    expect(state()["T1.2"] != "done", "reopened", state())
+    has(sb.tool(TOOL, {"action": "resume", "project": folder}), "## Tâches de l'exécution", "[T2.2]")
+    expect(len(cards(sb, project, 5)) == 5, "the steps' board is not touched")
+    has(str(get(sb, f"/workspace/{project['id']}/delete-plan")["boards"]), slug)
+    ok(sb.tool(TOOL, {"action": "restart_phase", "project": folder, "phase": 5}))
+    expect(not state() and not sb.agent.milestones(Path(folder)), "emptied with the phase", state())
+    post(sb, f"/workspace/{project['id']}/delete", {"confirm": "Projet test"})
+    expect(slug not in sb.agent._boards(), "deleted with the project")
+
+
+@check
+def later_documents(sb: Sandbox) -> None:
+    """The Word documents of phases 4 to 6: numbered by the plugin, compared, shown and approved in the page, reviewed."""
+    project = sb.new_project()
+    folder, base = Path(project["folder"]), f"/workspace/{project['id']}"
+    call = lambda action, **more: sb.tool(TOOL, {"action": action, "project": str(folder), **more})
+    ok(call("write_fiche", fiche=sb.sample("fiche"), short_title="Labo"))
+    made = sb.work / "charte.docx"
+    shutil.copyfile(next((folder / "1-fiche-initiative").glob("FI_*.docx")), made)
+    ok(call("start_phase", phase=4))
+    has(call("save_document", document="fiche"), "✗")
+    has(call("save_document", document="charte"), "V1", "short_title")
+    has(call("save_document", document="charte", path=str(made)), "✗", "short_title")
+    has(call("save_document", document="charte", path=str(folder / "AGENTS.md"), short_title="Labo"), "✗")
+    saved = ok(call("save_document", document="charte", path=str(made), short_title="Labo"))
+    has(saved, "CHARTE_", "_Labo_V1.docx", "independent_review")
+    has(call("save_document", document="charte", path=str(made)), "✗", "V2")
+    _rewrite(made, lambda parts: parts.update({"word/document.xml": parts["word/document.xml"].replace("V1", "V2")}))
+    has(ok(call("save_document", document="charte", path=str(made))), "_Labo_V2.docx", "Comparaison-V1-V2")
+    ok(call("compare_versions", document="charte"))
+    has(call("compare_versions", document="backlog"), "✗")
+    has(call("read_document", document="charte"), "## Texte actuel du document")
+    has(call("resume"), "## Charte de projet (Word)", "_V2.docx", "## Backlog initial (Word)", "Pas encore rédigée")
+    page = get(sb, base + "/phases")
+    listed = {d["kind"]: d for d in page["summary"]["deliverables"]}
+    expect(listed["charte"]["version"] == "V2" and listed["charte"]["comparison"]["with"] == "V1", "in the page", listed)
+    expect([d["kind"] for d in page["phases"][3]["deliverables"]] == ["charte", "architecture", "backlog"], "expected ones")
+    expect(any(e["title"] == "Charte de projet V2" for e in page["summary"]["timeline"]), "in the activity", page["summary"]["timeline"])
+    post(sb, base + "/open", {"what": "charte"})
+    post(sb, base + "/open", {"what": "backlog"}, 404, "not_found")
+    # the independent review: a brief, then what it found
+    brief = call("independent_review", document="charte")
+    has(brief, "LECTURE SEULE", "CHARTE_", "FI_", "delegate_task")
+    has(call("independent_review", document="charte", findings=[{"level": "grave", "problem": "x", "decision": "y"}]), "✗")
+    ok(call("independent_review", document="charte", findings=[
+        {"level": "bloquant", "where": "1.5 Budget", "problem": "Total faux", "decision": "Corrigé dans la V3"}]))
+    ok(call("independent_review", document="charte", findings=[]))
+    kept = next((folder / "4-planification" / "userreference").glob("*_CHARTE_Relecture-independante.md")).read_text(encoding="utf-8")
+    has(kept, "Total faux", "Corrigé dans la V3", "Aucun problème trouvé")
+    # approved in the page only while its own step is the current one
+    review = lambda: get(sb, base + "/review", kind="charte")["document"]
+    home = lambda: next(p for p in get(sb, "/projects")["projects"] if p["id"] == project["id"])
+    expect(not review()["approval"]["can"] and not home()["approve"], "not its step yet")
+    finish_step(sb, str(folder), "charte")
+    doc = review()
+    expect(doc["approval"]["can"] and home()["approve"], "« Valider la charte » is the current step", doc["approval"])
+    expect(cards(sb, project, 4)[1]["approves"] == "charte", "the page offers it")
+    asked = post(sb, base + "/request", {"document": "charte", "file": doc["file"], "sha": doc["sha"], "kind": "approval"})["request"]
+    report = call("resume")
+    has(report, asked["path"])
+    expect("a changé depuis cette demande" not in report, "the same document", report)
+    ok(call("page_request_done", path=asked["path"], summary="Approuvée."))
+    _approve(sb, str(folder), "valider-charte")
+    approved = {d["kind"]: d["statut"] for d in get(sb, base + "/phases")["summary"]["deliverables"]}
+    expect(approved["charte"] == "Approuvée par vous" and review()["approval"]["approved"], "approved during the phase", approved)
+
+
+@check
+def bundled_skills(sb: Sandbox) -> None:
+    """Each phase has its skill, whose steps are those of agents/phases.yaml and which never opens Word by itself."""
+    root = REPO / "agents" / "uqac" / "skills" / "uqac"
+    soul = (REPO / "agents" / "uqac" / "SOUL.md").read_text(encoding="utf-8")
+    names = ("fiche-initiative", "dossier-opportunite", "dossier-affaires", "planification-projet", "realisation-projet", "cloture-projet")
+    for phase, name in enumerate(names, 1):
+        text = (root / name / "SKILL.md").read_text(encoding="utf-8")
+        has(text, f"name: {name}")
+        has(soul, f"`{name}`")
+        keys = [k for k in re.findall(r"(?m)^\| \d+ \| `([\w-]+)` \|", text)]
+        wanted = [c["key"] for c in sb.agent._phase_cards(phase)]
+        expect([k for k in keys if k in wanted] == wanted, f"{name}: its steps", keys)
+        for ref in set(re.findall(r"`(references/[\w-]+\.md)`", text)):
+            expect(any((root / n / ref).is_file() for n in (name, "planification-projet")), f"{name}: {ref} is missing")
+    has(soul, "N'ouvre jamais un document dans Word")
 
 
 @check

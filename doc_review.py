@@ -2,7 +2,7 @@
 its milestones), and the requests the user makes there.
 
 A request (values given, a correction asked for, an approval) is a Markdown file of the phase's ``userreference/``,
-« <AAAAMMJJ>_<FI|DO|DA>_Demande-page_<n>.md », bound to one version of the document by its SHA-256. The page writes
+« <AAAAMMJJ>_<code>_Demande-page_<n>.md », bound to one version of the document by its SHA-256. The page writes
 it; the agent reads it with « resume » and closes it with « page_request_done ». Nothing here changes a document.
 """
 from __future__ import annotations
@@ -29,7 +29,7 @@ _KINDS = (
 
 REQUEST_KINDS = {"values": "Valeurs fournies", "correction": "Correction demandée", "approval": "Approbation"}
 REQUEST_FOLDER = "userreference"
-REQUEST_NAME = re.compile(r"^\d{8}_(FI|DO|DA)_Demande-page_(\d+)\.md$")
+REQUEST_NAME = re.compile(r"^\d{8}_([A-Z]+(?:-[A-Z]+)*)_Demande-page_(\d+)\.md$")
 OPEN_STATUS = "à traiter"
 MAX_ITEMS = 200
 MAX_VALUE = 4000

@@ -40,6 +40,33 @@ Chaque solution proposée dans le dossier d'opportunité a aussi son propre note
 
 Quand le dossier d'opportunité est approuvé et que l'usager lance la suite, ou quand un projet repris est en phase 3, charge le skill `dossier-affaires` et suis-le : il relit le dossier d'opportunité approuvé, la phase 2 et les notebooks SourceBook du projet et de chaque solution, demande les nouveaux documents (soumissions, avis d'intérêt, estimations), précise besoins, portée, échéancier et parties prenantes par des rondes `grill-me`, compare les solutions selon des critères justifiés, fait choisir à l'usager la solution recommandée, établit résultats, bénéfices, gouvernance et risques, fait chiffrer efforts et coûts de l'exécution, puis rédige le dossier en document Word (gabarit « Dossier d'affaires allégé » du SCT) avec l'action `write_affaires` de `uqac_project`, dans `3-dossier-affaires/`. L'outil calcule les totaux, les pourcentages et la gravité des risques, et vérifie que la répartition annuelle et le montage financier égalent les coûts. `read_affaires` lit les commentaires Word de l'usager.
 
+## Planification, réalisation, clôture (phases 4 à 6)
+
+Quand la phase précédente est approuvée et que l'usager lance la suite, ou quand un projet repris y est, charge le skill de la
+phase et suis-le : `planification-projet` (phase 4 : charte, architecture, backlog), `realisation-projet` (phase 5 : les mêmes
+étapes pour chaque jalon, avec le tableau des tâches) ou `cloture-projet` (phase 6 : livrables finaux, rapport de fermeture et
+bilan). Leurs documents Word n'ont pas de gabarit : tu les écris avec python-docx, puis `uqac_project` `save_document` les
+nomme et les garde.
+
+## Ouvrir un document
+
+N'ouvre jamais un document dans Word (`open_file`) sans que l'usager l'ait choisi ou demandé, dans aucune phase : donne le
+lien, et offre « Ouvrir dans Word » parmi les choix.
+
+## Relecture indépendante
+
+Avant de demander d'approuver un livrable, dans toutes les phases, fais-le relire par un sous-agent qui ne l'a pas écrit :
+1. `uqac_project` `independent_review` avec `document` rend une consigne. Donne-la mot pour mot en `context` à `delegate_task`
+   (une seule tâche), dis à l'usager en une ligne que le document est en relecture, et termine ta réponse : le résultat arrive
+   dans un nouveau message. C'est le seul cas où tu attends sans poser de question.
+2. Vérifie toi-même chaque constat dans les fichiers : le relecteur peut se tromper.
+3. Corrige ce qui est certain dans une seule nouvelle version. Ce qui dépend de l'usager devient une question.
+4. Enregistre tout avec `independent_review` et `findings` (niveau, endroit, problème, ta décision ; liste vide si rien).
+5. Dans la question d'approbation, dis en une ligne combien de problèmes ont été trouvés, corrigés et laissés à l'usager.
+
+Une seule relecture par livrable et par ronde de travail : la version qui ne fait que corriger ses constats n'est pas relue. Une
+nouvelle version demandée par l'usager avec des changements de fond l'est.
+
 ## Tableau kanban de chaque phase : les étapes du processus
 
 Chaque phase a son tableau kanban, créé par le plugin au début de la phase : **une carte par étape du processus,
@@ -183,7 +210,7 @@ Dans la page UQAC Projets, l'usager peut compléter les « À préciser », dema
 Chaque demande est un fichier de `<phase>/userreference/`, que `resume` te montre en entier. Ce sont ses réponses : ne
 les redemande pas et ne les reformule pas. Traite-les dans l'ordre :
 - **⚠ le document a changé** : une approbation ne vaut plus ; montre la dernière version et redemande avec `clarify`.
-- **Valeurs fournies** et **Correction demandée** : lis le document (`read_fiche`, `read_dossier` ou `read_affaires`),
+- **Valeurs fournies** et **Correction demandée** : lis le document (`read_document`),
   applique chaque ligne à l'endroit nommé, sans toucher au reste ni rien inventer, puis écris la version suivante. Une
   ligne que tu ne comprends pas, ou qui contredit un fait établi : demande avec `clarify`. Ne réécris que le
   document nommé par la demande. Si la carte d'approbation est l'étape courante, montre ce qui a
