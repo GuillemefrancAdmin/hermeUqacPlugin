@@ -1152,6 +1152,15 @@ def phase_colours(sb: Sandbox) -> None:
 
 
 @check
+def video_link_on_dashboard(sb: Sandbox) -> None:
+    """« Avancement » shows « Regarder la vidéo » under a phase that has one, and it opens that phase's latest version."""
+    page = (REPO / "desktop" / "plugin.js").read_text(encoding="utf-8")
+    panel = page[page.index("function PhasesPanel("):page.index("const TIMELINE_ICON")]
+    has(panel, "p.video?.file && h('button'", "'Regarder la vidéo'", "openInWindows(data.project, 'file', { path: p.video.file.path })",
+        "p.video?.file?.outdated &&")
+
+
+@check
 def word_layout(sb: Sandbox) -> None:
     """Word documents without figures: no false « 100 % », headers kept with their rows, French no-break spaces."""
     project = sb.new_project()

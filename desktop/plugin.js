@@ -1964,6 +1964,11 @@ function PhasesPanel({ data, onOpenPhase }) {
       p.status === 'current' && p.board_exists && h(Bar, { key: 'b', done: c.done, total: c.total }),
       c.waiting > 0 && h('span', { key: 'w', style: { color: 'var(--uqac-attention)', fontWeight: 600 } }, `${c.waiting} en attente de vous`),
       doc && h('button', { key: 'd', type: 'button', className: 'uqac-link uqac-small uqac-focus', style: { textDecoration: 'underline' }, title: `Ouvrir ${doc.label} ${doc.version} dans Word`, onClick: () => openInWindows(data.project, doc.kind) }, `Ouvrir la ${doc.version} dans Word`),
+      p.video?.file && h('button', {
+        key: 'v', type: 'button', className: 'uqac-file uqac-focus', title: `Regarder la vidéo de présentation V${p.video.file.version} de la phase ${p.number}${p.video.file.outdated ? ' (pas à jour)' : ''}`,
+        onClick: () => openInWindows(data.project, 'file', { path: p.video.file.path })
+      }, h(Icon, { name: 'play', size: 12 }), h('span', {}, 'Regarder la vidéo')),
+      p.video?.file?.outdated && h('span', { key: 'vo', className: 'uqac-muted' }, 'Vidéo pas à jour'),
       p.number === 2 && (notebook || solutions.length > 0) && h('span', { key: 'n', className: 'uqac-muted' },
         [notebook && plural(notebook.sources ?? 0, 'source'), solutions.length > 0 && plural(solutions.length, 'solution')].filter(Boolean).join(' · ')),
       summaries.some((s) => s.phase === p) && h('button', {

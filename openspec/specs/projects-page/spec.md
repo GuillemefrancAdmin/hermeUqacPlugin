@@ -377,7 +377,12 @@ The page SHALL draw every icon from one set of line icons, in the text's colour,
 - **THEN** the projects show as a table sorted by phase, and the home opens as a table at the next visit
 
 ### Requirement: The video of a phase
-A finished phase's view SHALL have a « Vidéo de présentation » section with its latest version, length and date, and « Regarder », which opens it in Windows's video player. It SHALL show the state of a rendering under way, the reason of a failure, and « Pas à jour » for an out-of-date video. A phase that is not finished SHALL NOT show the section.
+A finished phase's view SHALL have a « Vidéo de présentation » section with its latest version, length and date, and « Regarder », which opens it in Windows's video player. It SHALL show the state of a rendering under way, the reason of a failure, and « Pas à jour » for an out-of-date video. A phase that is not finished SHALL NOT show the section. In the project's « Avancement », each phase that has a video SHALL show « Regarder la vidéo » under its stop, which opens the latest version, with « Vidéo pas à jour » when it is out of date.
+
+#### Scenario: Watching from the dashboard
+- **GIVEN** phases 1 to 3 have a video and phase 4 has none
+- **WHEN** the user opens the project's « Tableau de bord »
+- **THEN** « Regarder la vidéo » is under phases 1 to 3 only, and a click opens that phase's latest version in Windows's video player
 
 #### Scenario: Watching the video
 - **WHEN** the user clicks « Regarder » on finished phase 1
