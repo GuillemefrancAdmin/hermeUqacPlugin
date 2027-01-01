@@ -41,6 +41,8 @@ S_TITLE = "text;html=1;fontSize=28;fontStyle=1;align=left;verticalAlign=top;"
 S_DESC = "text;html=1;whiteSpace=wrap;fontSize=13;align=left;verticalAlign=top;"
 S_FRAME = "rounded=0;whiteSpace=wrap;html=1;fillColor=none;strokeColor=#666666;strokeWidth=2;locked=1;movable=0;resizable=0;"
 ZONE_COLOURS = (("#dae8fc", "#6c8ebf"), ("#fff2cc", "#d6b656"))
+S_VIDEO = "fillColor=#ffe6cc;strokeColor=#d79b00;"
+VIDEO_LINK = "../system/7.%20Presentation%20video%20of%20each%20phase.drawio"
 ZONE_GREY = ("#f5f5f5", "#999999")
 
 # --- grid ----------------------------------------------------------------------------------------------
@@ -62,7 +64,7 @@ def lanes(folder, inputs=True, notebooks=False):
 
 
 LANES = lanes("1-fiche-initiative")  # set by build_page for each diagram
-ROWS = {"top": 0.22, "mid": 0.5, "bottom": 0.78}  # element centre, as a share of the lane height
+ROWS = {"top": 0.22, "mid": 0.5, "bottom": 0.78, "under": 0.83}  # element centre, as a share of the lane height
 SIZES = {"task": (160, 80), "gate": (50, 50), "event": (40, 40)}
 
 
@@ -108,6 +110,39 @@ def FACTS_DATA(code):
 
 def NOTE(id, lane, text):
     return {"id": id, "lane": lane, "kind": "note", "text": text, "row": "mid"}
+
+
+def REVIEW_STEP(k, what):
+    """The independent review of a deliverable, between its writing and the step's gate (id ri<k>)."""
+    return [T(f"ri{k}", "sys", f"Relecture indépendante (independent_review) : un sous-agent relit {what} sans le modifier ; "
+              "l'agent vérifie, corrige, note le reste", "service")]
+
+
+def REVIEW_DATA(k):
+    return (f"ri{k}", "ref", f"d_ri{k}", "…_Relecture-independante.md : constats et décisions")
+
+
+def SUMMARY(n):
+    """The end of a phase: its written and spoken summary (a_sum), without which the next phase is refused."""
+    refused = " ; sans ce résumé, la suite est refusée" if n < 6 else ""
+    return T("a_sum", "sys", f"Résumer la phase entière, à l'écrit et à voix haute (phase_summary){refused}", "service",
+             row="bottom")
+
+
+def VIDEO(n):
+    """The presentation video of the phase (a_vid), optional; the box opens its own diagram."""
+    return {**T("a_vid", "user", f"<b>▶ Vidéo de présentation de la phase {n}</b> (facultative) : vous approuvez le texte, le "
+                "plugin la crée en arrière-plan dans video/. La suite ne l'attend pas.", "user"),
+            "size": (220, 90), "dx": 30, "style": S_VIDEO, "link": VIDEO_LINK}
+
+
+SUMMARY_DATA = ("a_sum", "audio", "d_sum", "00-phase-resume.md, 00-phase.mp3 + .txt")
+VIDEO_FLOW = ("a_sum", "a_vid", "si vous la voulez", {"video": True})
+REVIEW_DESC = (" Avant la décision, un sous-agent relit le document sans le modifier (independent_review) ; une nouvelle version "
+               "avec des changements de fond est relue aussi.")
+END_DESC = (" À la fin de la phase : son résumé écrit et audio (phase_summary), obligatoire, puis sa vidéo de présentation, "
+            "facultative (voir System · 7. Presentation video of each phase).")
+COMPARED = " et sa copie de comparaison (changements suivis depuis la version précédente)"
 
 
 BOARD = (f"Le couloir « Tableau kanban » est le tableau {LT}projet{GT}-1-fiche-initiative : une carte par étape, dans l'ordre. "
@@ -233,13 +268,14 @@ PHASE1_PAGES = [
         "title": "1 · Fiche d'initiative — /uqac newProject (3/4 · Rédaction, pause et reprise)",
         "desc": ("La fiche en <b>Word</b>, à partir des documents revus et des réponses. À droite, en gris : la pause, la "
                  "reprise, les demandes faites dans la page UQAC Projets et l'inscription des pages web, possibles à tout moment de la phase (pas une étape : pas de carte ni de résumé vocal), et où mène "
-                 "« Pause » à chaque porte d'étape. " + BOARD),
+                 "« Pause » à chaque porte d'étape. " + BOARD + REVIEW_DESC),
         "zones": [
             {"step": "k8", "head": "Étape 7 · Rédaction V1 (Word)", "card": "7. Rédaction V1 (Word)", "audio": "07-redaction",
              "cols": [
                 [E("l3_in", "sys", "Depuis la page 2", "catching", "link")],
                 [T("s3", "sys", f"Rédiger la fiche en Word (write_fiche) : gabarit FO-STI-001, nouvelle version V{LT}n{GT}, "
                    "historique avec sa colonne Version", "script")],
+                REVIEW_STEP(7, "la fiche"),
                 *GATE(7),
                 [E("l3_out", "sys", "Suite : page 4, relecture", "throwing", "link")]]},
             {"step": None, "head": "À tout moment : pause, reprise et demandes de la page", "cols": [
@@ -260,12 +296,13 @@ PHASE1_PAGES = [
         ],
         "data": [
             ("s3", "fi", "d_fiche", f"FI_AAAAMMJJ_Titre_V{LT}n{GT}.docx (Word)"),
+            REVIEW_DATA(7),
             ("u_req", "ref", "d_req", f"AAAAMMJJ_FI_Demande-page_{LT}n{GT}.md : la demande et la version du document lue"),
             ("w_ref", "ref", "d_web", "AAAAMMJJ_FI_References-web.md : - [titre](url) — note"),
             ("w_ref", "sb", "sb_web", "La page web, ajoutée au notebook de la phase"),
             ("p_save", "root", "d_reprise", "AGENTS.md : « ## Reprise » (où on en est, questions en attente, prochaine action)"),
         ],
-        "flows": [("l3_in", "s3", ""), ("s3", "gate7", ""), *GATE_FLOWS(7, "s3", "l3_out"), ("p_ev", "p_save", ""), ("r_ev", "r_res", ""), ("u_req", "r_req", "/uqac resume")],
+        "flows": [("l3_in", "s3", ""), ("s3", "ri7", ""), ("ri7", "gate7", ""), *GATE_FLOWS(7, "s3", "l3_out"), ("p_ev", "p_save", ""), ("r_ev", "r_res", ""), ("u_req", "r_req", "/uqac resume")],
     },
     {
         "id": "phase1d", "name": "4/4 · Relecture et décision",
@@ -273,7 +310,7 @@ PHASE1_PAGES = [
         "desc": ("La relecture de la fiche et la décision de l'usager. <b>Approuver</b> passe à la phase 2, <b>Modifier selon "
                  "mes commentaires dans Word</b> fait valider chaque commentaire puis écrit la version suivante (deux cartes "
                  f"ajoutées : Révision et Relecture V{LT}n+1{GT}, chacune avec son résumé vocal), <b>Rejeter</b> met le projet "
-                 "en pause. " + BOARD),
+                 "en pause. " + BOARD + END_DESC),
         "zones": [
             {"step": "k9", "head": "Étape 8 · Relecture et approbation V1", "card": "8. Relecture et approbation V1",
              "audio": "08-approbation", "cols": [
@@ -296,12 +333,13 @@ PHASE1_PAGES = [
                 *GATE(9)]},
             {"step": "k11", "head": f"Relecture V{LT}n+1{GT} (carte ajoutée)", "card": f"Relecture V{LT}n+1{GT} (ajoutée)",
              "audio": f"{LT}NN{GT}-approbation-v{LT}n+1{GT}", "cols": [
-                [T("a_rel", "sys", f"Montrer la version V{LT}n+1{GT} et redemander la décision, comme à l'étape 8", "send")]]},
+                [T("a_rel", "sys", f"Montrer la version V{LT}n+1{GT}{COMPARED} et redemander la décision, comme à l'étape 8", "send")]]},
             {"step": None, "head": "Fin de la phase", "cols": [
                 [T("a_rej", "sys", "Proposer d'enregistrer la décision et sa raison dans Memory Wiki", "send", row="top"),
+                 SUMMARY(1)],
+                [E("stop", "sys", "Projet en pause", "end", "terminate", row="top"), VIDEO(1),
                  T("a_next", "sys", "Passer à la phase 2 : AGENTS.md, tableau kanban et notebook SourceBook de la phase 2", "service", row="bottom")],
-                [E("stop", "sys", "Projet en pause", "end", "terminate", row="top"),
-                 T("a_suite", "sys", "Proposer la suite : Lancer le dossier d'opportunité · Pas maintenant ; en option : "
+                [T("a_suite", "sys", "Proposer la suite : Lancer le dossier d'opportunité · Pas maintenant ; en option : "
                    "Memory Wiki", "send", row="bottom")],
                 [E("ok", "sys", "Vers : Dossier d'opportunité", "end", "general", row="bottom")]]},
         ],
@@ -309,6 +347,7 @@ PHASE1_PAGES = [
             ("a_read", "ref", "q5", "…_FI_Questions-Reponses_5-Approbation.md : décisions, commentaires Word et leur validation"),
             ("a_rev", "fi", "d_fiche2", f"FI_AAAAMMJJ_Titre_V{LT}n+1{GT}.docx ; la version commentée reste telle quelle"),
             ("a_next", "root", "d_phase", "AGENTS.md : phase courante → 2 · Dossier d'opportunité ; Notebook SourceBook phase 2"),
+            SUMMARY_DATA,
         ],
         "flows": [
             ("l4_in", "a_show", ""), ("a_show", "s4", ""), ("s4", "g_dec", ""),
@@ -318,7 +357,7 @@ PHASE1_PAGES = [
             ("u_clar", "a_rev", ""), ("a_rev", "gate9", ""), *GATE_FLOWS(9, "a_rev", "a_rel", above=22),
             ("a_rel", "a_show", "Nouvelle relecture", {"below": 14}),
             ("g_dec", "a_rej", "Rejeter", {"above": 14, "drop": 34}), ("a_rej", "stop", ""),
-            ("g_dec", "a_next", "Approuver", {"above": 6, "drop": 18}), ("a_next", "a_suite", ""), ("a_suite", "ok", ""),
+            ("g_dec", "a_sum", "Approuver", {"above": 6, "drop": 18}), VIDEO_FLOW, ("a_sum", "a_next", ""), ("a_next", "a_suite", ""), ("a_suite", "ok", ""),
         ],
     },
 ]
@@ -391,9 +430,9 @@ def build_page(spec, page_lanes, pool_title):
     for eid, (c, el) in pos.items():
         ly, lh = lane_y[el["lane"]]
         if el["kind"] == "note":
-            w, h = COL - 20, 120
+            w, h = el.get("size", (COL - 20, 120))
         else:
-            w, h = SIZES[el["kind"]]
+            w, h = el.get("size", SIZES[el["kind"]])
         cx = X0 + c * COL + COL / 2 + el.get("dx", 0)
         cy = ly + lh * ROWS[el["row"]]
         x, y = cx - w / 2, cy - h / 2
@@ -405,8 +444,12 @@ def build_page(spec, page_lanes, pool_title):
                  "gate": lambda: S_GATE.replace("verticalLabelPosition=top;verticalAlign=bottom;",
                                                 "verticalLabelPosition=bottom;verticalAlign=top;") if el.get("below") else S_GATE,
                  "event": lambda: S_EVENT.format(o=el["outline"], s=el["symbol"]), "note": lambda: S_NOTE}[el["kind"]]()
-        cell(root, id=eid, value=el["text"], style=style, vertex=1, parent=f"lane_{el['lane']}",
-             geom={"x": x - 30, "y": y - ly, "width": w, "height": h})
+        geom = {"x": x - 30, "y": y - ly, "width": w, "height": h}
+        if "link" in el:  # a box that opens another diagram: draw.io keeps its id and text on the UserObject
+            linked = ET.SubElement(root, "UserObject", {"id": eid, "label": el["text"], "link": el["link"]})
+            cell(linked, style=style + el.get("style", ""), vertex=1, parent=f"lane_{el['lane']}", geom=geom)
+        else:
+            cell(root, id=eid, value=el["text"], style=style, vertex=1, parent=f"lane_{el['lane']}", geom=geom)
 
     # files: under the task that writes them; two files of one task get two slots
     per_task = {}
@@ -472,7 +515,13 @@ def build_page(spec, page_lanes, pool_title):
             xd = tx - opt["drop"]
             points = [(sx + sw / 2, ya), (xd, ya), (xd, ty + th / 2)]
             style += "exitX=0.5;exitY=0;entryX=0;entryY=0.5;"
-        cell(root, id=f"f{i}_{src}_{dst}", value=label, style=style, edge=1, parent=1, source=src, target=dst, points=points)
+        elif "video" in opt:  # optional: up between two columns, its label clear of the other arrows
+            xv = tx - 15
+            points = [(xv, sy + sh / 4), (xv, ty + th / 2)]
+            style += "dashed=1;strokeColor=#d79b00;exitX=1;exitY=0.25;entryX=0;entryY=0.5;"
+        edge = cell(root, id=f"f{i}_{src}_{dst}", value=label, style=style, edge=1, parent=1, source=src, target=dst, points=points)
+        if "video" in opt:
+            edge.find("mxGeometry").set("x", "0.45")
     return diagram
 
 
@@ -547,13 +596,14 @@ def APPROVAL(doc, read, write, code, theme, nxt):
             *GATE(9, P2)]),
         zone("krel", f"Relecture {new} (carte ajoutée)", f"Relecture {new} (ajoutée)",
              f"{LT}NN{GT}-approbation-v{LT}n+1{GT}", [
-            [T("a_rel", "sys", f"Montrer la version {new} et redemander la décision", "send")]])]
+            [T("a_rel", "sys", f"Montrer la version {new}{COMPARED} et redemander la décision", "send")]])]
     end = [
         [T("a_rej", "sys", "Proposer d'enregistrer la décision et sa raison dans Memory Wiki", "send", row="top"),
+         SUMMARY(nxt[0] - 1)],
+        [E("stop", "sys", "Projet en pause", "end", "terminate", row="top"), VIDEO(nxt[0] - 1),
          T("a_next", "sys", f"Le {doc} approuvé rejoint le notebook du projet (create_sourcebook) ; passer à la phase "
            f"{nxt[0]} (start_phase {nxt[0]})", "service", row="bottom")],
-        [E("stop", "sys", "Projet en pause", "end", "terminate", row="top"),
-         T("a_suite", "sys", f"Proposer la suite : {nxt[2]} · Pas maintenant ; en option : Memory Wiki", "send", row="bottom")],
+        [T("a_suite", "sys", f"Proposer la suite : {nxt[2]} · Pas maintenant ; en option : Memory Wiki", "send", row="bottom")],
         [E("ok", "sys", f"Vers : {nxt[1]}", "end", "general", row="bottom")]]
     flows = [("a_show", "s_dec", ""), ("s_dec", "g_dec", ""),
              ("g_dec", "a_open", "Ouvrir dans Word"), ("a_open", "u_word", ""), ("u_word", "s_dec", ""),
@@ -562,23 +612,25 @@ def APPROVAL(doc, read, write, code, theme, nxt):
              ("u_clar", "a_rev", ""), ("a_rev", "gate9", ""), *GATE_FLOWS(9, "a_rev", "a_rel", above=22),
              ("a_rel", "a_show", "Nouvelle relecture", {"below": 14}),
              ("g_dec", "a_rej", "Rejeter", {"above": 14, "drop": 34}), ("a_rej", "stop", ""),
-             ("g_dec", "a_next", "Approuver", {"above": 6, "drop": 18}), ("a_next", "a_suite", ""), ("a_suite", "ok", "")]
+             ("g_dec", "a_sum", "Approuver", {"above": 6, "drop": 18}), VIDEO_FLOW, ("a_sum", "a_next", ""), ("a_next", "a_suite", ""), ("a_suite", "ok", "")]
     data = [("a_read", "ref", "q_app", f"…_{code}_Questions-Reponses_{theme}.md : décision, commentaires Word et leur validation"),
             ("a_rev", "fi", "d_rev", f"{code}_AAAAMMJJ_Titre_V{LT}n+1{GT}.docx ; la version commentée reste telle quelle"),
-            ("a_next", "root", "d_next", f"AGENTS.md : phase courante → {nxt[0]} · {nxt[1]}")]
+            ("a_next", "root", "d_next", f"AGENTS.md : phase courante → {nxt[0]} · {nxt[1]}"),
+            SUMMARY_DATA]
     return cols, end, flows, data, revision
 
 
-def SIMPLE_APPROVAL(task, redo, nxt_task, nxt_end, nxt_data):
+def SIMPLE_APPROVAL(phase, task, redo, nxt_task, nxt_end, nxt_data):
     """The approval step of phases 4 and 6: Approuver, Modifier (back to the writing) or Rejeter."""
     cols = [[T("s_dec", "user", task, "user", row="top")], [G("g_dec", "user", "Décision ?", row="top")]]
     end = [[T("a_rej", "sys", "Proposer d'enregistrer la décision et sa raison dans Memory Wiki", "send", row="top"),
-            nxt_task],
-           [E("stop", "sys", "Projet en pause", "end", "terminate", row="top"), nxt_end]]
+            SUMMARY(phase)],
+           [E("stop", "sys", "Projet en pause", "end", "terminate", row="top"), VIDEO(phase), nxt_task], [nxt_end]]
     flows = [("s_dec", "g_dec", ""), ("g_dec", redo, "Modifier : retour à la rédaction", {"below": 16, "lane": "sys"}),
              ("g_dec", "a_rej", "Rejeter", {"above": 14, "drop": 34}), ("a_rej", "stop", ""),
-             ("g_dec", nxt_task["id"], "Approuver", {"above": 6, "drop": 18}), (nxt_task["id"], nxt_end["id"], "")]
-    return cols, end, flows, [nxt_data]
+             ("g_dec", "a_sum", "Approuver", {"above": 6, "drop": 18}), VIDEO_FLOW,
+             ("a_sum", nxt_task["id"], ""), (nxt_task["id"], nxt_end["id"], "")]
+    return cols, end, flows, [nxt_data, SUMMARY_DATA]
 
 
 def zone(step, head, card, audio, cols, sb=None):
@@ -661,22 +713,23 @@ PHASE2_PAGES = [
               "du SCT) et la décision : <b>Approuver</b> passe au dossier d'affaires, <b>Modifier selon mes commentaires dans "
               "Word</b> fait valider chaque commentaire puis écrit la version suivante (deux cartes ajoutées : Révision et Relecture), "
               "<b>Rejeter</b> met le projet en pause. " + PAGE +
-              "Le dossier retient des scénarios à analyser ; il ne choisit pas la solution. " + B2),
+              "Le dossier retient des scénarios à analyser ; il ne choisit pas la solution. " + B2 + REVIEW_DESC + END_DESC),
      "zones": [
          zone("k5", "Étape 5 · Évaluer les options", "5. Évaluer les options", "05-evaluer-options",
               [[E("l2_in", "sys", "Depuis la page 1", "catching", "link")], *_r5[0]]),
          zone("k6", "Étape 6 · Rédiger le DO (Word)", "6. Rédiger le DO (Word)", "06-redaction", [
              [T("s5", "sys", f"Rédiger le DO en Word (write_dossier) : gabarit du SCT, nouvelle version V{LT}n{GT} ; "
                 "l'outil calcule les totaux", "script")],
-             [NOTE("n0", "sys", "write_dossier signale ce qui ne suit pas le guide du SCT (« ⚠ À revoir ») : à corriger, "
-                   "ou à dire à l'usager. Renseignements personnels touchés (1.1) : une EFVP sera à prévoir.")],
+             [{**NOTE("n0", "sys", "write_dossier signale ce qui ne suit pas le guide du SCT (« ⚠ À revoir ») : à corriger, "
+                   "ou à dire à l'usager. Renseignements personnels touchés (1.1) : une EFVP sera à prévoir."), "row": "under", "size": (340, 70)}],
+             REVIEW_STEP("0", "le dossier"),
              *GATE(6, P2)]),
          zone("k7", "Étape 7 · Recommandation de poursuite", "7. Recommandation de poursuite", "07-approbation", _a2[0]),
          *_a2[4],
          {"step": None, "head": "Fin de la phase", "cols": _a2[1]},
      ],
-     "data": [*_r5[2], ("s5", "fi", "d_do", f"DO_AAAAMMJJ_Titre_V{LT}n{GT}.docx (Word)"), *_a2[3]],
-     "flows": [("l2_in", "r5", ""), *_r5[1], *GATE_FLOWS(5, "r5", "s5"), ("s5", "gate6", ""),
+     "data": [*_r5[2], ("s5", "fi", "d_do", f"DO_AAAAMMJJ_Titre_V{LT}n{GT}.docx (Word)"), REVIEW_DATA("0"), *_a2[3]],
+     "flows": [("l2_in", "r5", ""), *_r5[1], *GATE_FLOWS(5, "r5", "s5"), ("s5", "ri0", ""), ("ri0", "gate6", ""),
                *GATE_FLOWS(6, "s5", "a_show", above=22), *_a2[2]]},
 ]
 
@@ -746,7 +799,7 @@ PHASE3_PAGES = [
               "(gabarit « Dossier d'affaires allégé » du SCT) et la décision : <b>Approuver</b> autorise l'exécution et passe "
               "à la planification, <b>Modifier selon mes commentaires dans Word</b> fait valider chaque commentaire puis "
               "écrit la version suivante (deux cartes ajoutées : Révision et Relecture), <b>Rejeter</b> met le projet en pause. "
-              + PAGE + B3),
+              + PAGE + B3 + REVIEW_DESC + END_DESC),
      "zones": [
          zone("k5", "Étape 5 · Bénéfices, gouvernance, risques", "5. Bénéfices, gouvernance, risques",
               "05-benefices-risques", [[E("l2_in", "sys", "Depuis la page 1", "catching", "link")], *_r35[0]]),
@@ -754,17 +807,18 @@ PHASE3_PAGES = [
          zone("k7", "Étape 7 · Rédiger le DA (Word)", "7. Rédiger le DA (Word)", "07-redaction", [
              [T("s7", "sys", f"Rédiger le DA en Word (write_affaires) : gabarit du SCT, nouvelle version V{LT}n{GT}",
                 "script")],
-             [NOTE("n0", "sys", "write_affaires calcule les totaux, les pourcentages et la gravité des risques, et signale "
+             [{**NOTE("n0", "sys", "write_affaires calcule les totaux, les pourcentages et la gravité des risques, et signale "
                    "ce qui ne suit pas le guide du SCT : 4 à 8 jalons, une seule solution recommandée, réserves de 15 % à "
-                   "20 %…")],
+                   "20 %…"), "row": "under", "size": (340, 70)}],
+             REVIEW_STEP("0", "le dossier"),
              *GATE(7, P2)]),
          zone("k8", "Étape 8 · Faire approuver le DA", "8. Faire approuver le DA", "08-approbation", _a3[0]),
          *_a3[4],
          {"step": None, "head": "Fin de la phase", "cols": _a3[1]},
      ],
-     "data": [*_r35[2], *_r36[2], ("s7", "fi", "d_da", f"DA_AAAAMMJJ_Titre_V{LT}n{GT}.docx (Word)"), *_a3[3]],
+     "data": [*_r35[2], *_r36[2], ("s7", "fi", "d_da", f"DA_AAAAMMJJ_Titre_V{LT}n{GT}.docx (Word)"), REVIEW_DATA("0"), *_a3[3]],
      "flows": [("l2_in", "r5", ""), *_r35[1], *GATE_FLOWS(5, "r5", "r6"), *_r36[1], *GATE_FLOWS(6, "r6", "s7"),
-               ("s7", "gate7", ""), *GATE_FLOWS(7, "s7", "a_show", above=22), *_a3[2]]},
+               ("s7", "ri0", ""), ("ri0", "gate7", ""), *GATE_FLOWS(7, "s7", "a_show", above=22), *_a3[2]]},
 ]
 
 # Phases 4 to 6
@@ -772,15 +826,16 @@ REVIEW = ("Avant chaque approbation, un sous-agent relit le document sans le mod
           "dans userreference/…_Relecture-independante.md. ")
 
 
-def agent_step(n, k, text, marker="script"):
-    return [[T(f"s{k}", "sys", text, marker)], *GATE(n, P2)]
+def agent_step(n, k, text, marker="script", review=""):
+    """A step the agent does; review: the deliverable it writes, read by an independent reviewer before the gate."""
+    return [[T(f"s{k}", "sys", text, marker)], *([REVIEW_STEP(k, review)] if review else []), *GATE(n, P2)]
 
 
 def user_step(n, k, text):
     return [[T(f"u{k}", "user", text, "user")], *GATE(n, P2)]
 
 
-_a4 = SIMPLE_APPROVAL("Donner l'accord pour démarrer : Approuver · Modifier · Rejeter", "s5",
+_a4 = SIMPLE_APPROVAL(4, "Donner l'accord pour démarrer : Approuver · Modifier · Rejeter", "s5",
                       T("a_next", "sys", "Passer à la phase 5 (start_phase 5)", "service", row="bottom"),
                       E("ok", "sys", "Vers : Réalisation", "end", "general", row="bottom"),
                       ("a_next", "root", "d_next", "AGENTS.md : phase courante → 5 · Réalisation"))
@@ -788,18 +843,18 @@ B4 = board(4, "Planification", "4-planification", "PLAN", APPROVAL_NOTE)
 PHASE4_PAGES = [
     {"id": "phase4", "name": "4 · Planification", "title": "4 · Planification",
      "desc": REVIEW + "L'agent rédige la charte, l'architecture et le backlog ; l'usager valide chacun et donne l'accord de "
-             "démarrer. " + B4,
+             "démarrer. " + B4 + END_DESC,
      "zones": [
          zone("k1", "Étape 1 · Charte et plans de gestion", "1. Charte et plans de gestion", "01-charte",
-              [*START(4, "Dossier d'affaires"), *agent_step(1, 1, "Élaborer la charte de projet et les plans de gestion")]),
+              [*START(4, "Dossier d'affaires"), *agent_step(1, 1, "Élaborer la charte de projet et les plans de gestion", review="la charte")]),
          zone("k2", "Étape 2 · Valider la charte et les plans", "2. Valider la charte", "02-valider-charte",
               user_step(2, 2, "Valider la charte et les plans")),
          zone("k3", "Étape 3 · Analyse détaillée et architecture", "3. Analyse et architecture", "03-architecture",
-              agent_step(3, 3, "Préparer l'analyse détaillée et l'architecture")),
+              agent_step(3, 3, "Préparer l'analyse détaillée et l'architecture", review="l'architecture")),
          zone("k4", "Étape 4 · Valider l'architecture", "4. Valider l'architecture", "04-valider-architecture",
               user_step(4, 4, "Valider l'analyse et l'architecture")),
          zone("k5", "Étape 5 · Backlog initial", "5. Backlog initial", "05-backlog",
-              agent_step(5, 5, "Générer le backlog initial")),
+              agent_step(5, 5, "Générer le backlog initial", review="le backlog")),
          zone("k6", "Étape 6 · Accord pour démarrer", "6. Accord pour démarrer", "06-approbation", _a4[0]),
          {"step": None, "head": "Fin de la phase", "cols": _a4[1]},
      ],
@@ -808,10 +863,10 @@ PHASE4_PAGES = [
               ("u2", "ref", "q2", "Questions et réponses de la validation"),
               ("s3", "fi", "d3", f"ARCHITECTURE_AAAAMMJJ_{LT}titre{GT}_V{LT}n{GT}.docx"),
               ("u4", "ref", "q4", "Questions et réponses de la validation"),
-              ("s5", "fi", "d5", f"BACKLOG_AAAAMMJJ_{LT}titre{GT}_V{LT}n{GT}.docx"), *_a4[3]],
-     "flows": [("start", "s0", ""), ("s0", "s1", ""), ("s1", "gate1", ""), *GATE_FLOWS(1, "s1", "u2"),
-               ("u2", "gate2", ""), *GATE_FLOWS(2, "u2", "s3"), ("s3", "gate3", ""), *GATE_FLOWS(3, "s3", "u4"),
-               ("u4", "gate4", ""), *GATE_FLOWS(4, "u4", "s5"), ("s5", "gate5", ""), *GATE_FLOWS(5, "s5", "s_dec"),
+              ("s5", "fi", "d5", f"BACKLOG_AAAAMMJJ_{LT}titre{GT}_V{LT}n{GT}.docx"), *(REVIEW_DATA(k) for k in (1, 3, 5)), *_a4[3]],
+     "flows": [("start", "s0", ""), ("s0", "s1", ""), ("s1", "ri1", ""), ("ri1", "gate1", ""), *GATE_FLOWS(1, "s1", "u2"),
+               ("u2", "gate2", ""), *GATE_FLOWS(2, "u2", "s3"), ("s3", "ri3", ""), ("ri3", "gate3", ""), *GATE_FLOWS(3, "s3", "u4"),
+               ("u4", "gate4", ""), *GATE_FLOWS(4, "u4", "s5"), ("s5", "ri5", ""), ("ri5", "gate5", ""), *GATE_FLOWS(5, "s5", "s_dec"),
                *_a4[2]]},
 ]
 
@@ -822,12 +877,12 @@ PHASE5_PAGES = [
      "desc": REVIEW + "Une boucle par jalon : l'agent guide les travaux et produit le rapport d'avancement ; l'usager le "
              "valide, tranche les enjeux, risques et demandes de changement, et approuve les livrables du jalon. Quand "
              "un jalon est approuvé, l'outil ajoute au tableau les étapes du suivant (travaux-2, rapport-2…). Les tâches du "
-             f"backlog sont sur un tableau à part, {LT}projet{GT}-5-taches (task_board). " + B5,
+             f"backlog sont sur un tableau à part, {LT}projet{GT}-5-taches (task_board). " + B5 + END_DESC,
      "zones": [
          zone("k1", "Étape 1 · Guider les travaux", "1. Guider les travaux", "01-travaux",
               [*START(5, "Planification"), *agent_step(1, 1, "Guider les travaux de la phase", "service")]),
          zone("k2", "Étape 2 · Rapport d'avancement", "2. Rapport d'avancement", "02-rapport",
-              agent_step(2, 2, "Produire le rapport d'avancement")),
+              agent_step(2, 2, "Produire le rapport d'avancement", review="le rapport")),
          zone("k3", "Étape 3 · Valider le rapport", "3. Valider le rapport", "03-valider-rapport",
               user_step(3, 3, "Valider le rapport d'avancement")),
          zone("k4", "Étape 4 · Enjeux, risques, changements", "4. Enjeux, risques, changements", "04-decisions", [
@@ -838,25 +893,27 @@ PHASE5_PAGES = [
              [T("u5", "user", "Approuver les livrables du jalon", "user", row="top")],
              [G("g2", "user", "Dernier jalon ?", row="top")]]),
          {"step": None, "head": "Fin de la phase", "cols": [
-             [T("a_next", "sys", "Passer à la phase 6 (start_phase 6)", "service", row="bottom")],
+             [SUMMARY(5)],
+             [VIDEO(5), T("a_next", "sys", "Passer à la phase 6 (start_phase 6)", "service", row="bottom")],
              [E("ok", "sys", "Vers : Clôture et bilan", "end", "general", row="bottom")]]},
      ],
      "data": [*START_DATA(5, "Réalisation"),
-              ("s2", "fi", "d_rap", f"RAPPORT_AAAAMMJJ_{LT}titre{GT}_V{LT}n{GT}.docx"),
+              ("s2", "fi", "d_rap", f"RAPPORT_AAAAMMJJ_{LT}titre{GT}_V{LT}n{GT}.docx"), REVIEW_DATA(2),
               ("u3", "ref", "q3", "Questions et réponses de la validation"),
               ("u4", "fi", "d_reg", f"REGISTRE-DECISIONS_AAAAMMJJ_{LT}titre{GT}_V{LT}n{GT}.docx : enjeux, risques, changements et chaque décision"),
               ("u5", "ref", "d_jal", "Questions et réponses : approbation du jalon et réserves"),
-              ("a_next", "root", "d_next", "AGENTS.md : phase courante → 6 · Clôture et bilan")],
+              ("a_next", "root", "d_next", "AGENTS.md : phase courante → 6 · Clôture et bilan"), SUMMARY_DATA],
      "flows": [("start", "s0", ""), ("s0", "s1", ""), ("s1", "gate1", ""), *GATE_FLOWS(1, "s1", "s2"),
-               ("s2", "gate2", ""), *GATE_FLOWS(2, "s2", "u3"), ("u3", "gate3", ""), *GATE_FLOWS(3, "u3", "g1"),
+               ("s2", "ri2", ""), ("ri2", "gate2", ""), *GATE_FLOWS(2, "s2", "u3"), ("u3", "gate3", ""), *GATE_FLOWS(3, "u3", "g1"),
                ("g1", "u4", "Oui"), ("g1", "gate4", "Non : rien à décider", {"below": 12}), ("u4", "gate4", ""),
                *GATE_FLOWS(4, "u4", "u5"), ("u5", "g2", ""),
-               ("g2", "s1", "Non : jalon suivant", {"above": 6, "drop": 18}), ("g2", "a_next", "Oui"),
+               ("g2", "s1", "Non : jalon suivant", {"above": 6, "drop": 18}), ("g2", "a_sum", "Oui"), VIDEO_FLOW,
+               ("a_sum", "a_next", ""),
                ("a_next", "ok", "")]},
 ]
 
-_a6 = SIMPLE_APPROVAL("Valider et clore officiellement le projet : Approuver · Modifier · Rejeter", "s2",
-                      T("a_close", "sys", "Clore le projet : dernière étape terminée, résumé de la phase (phase_summary)",
+_a6 = SIMPLE_APPROVAL(6, "Valider et clore officiellement le projet : Approuver · Modifier · Rejeter", "s2",
+                      T("a_close", "sys", "Clore le projet : note de reprise « Projet clos » (save_state)",
                         "service", row="bottom"),
                       E("ok", "sys", "Projet clos", "end", "terminate", row="bottom"),
                       ("a_close", "root", "d_next", "AGENTS.md : note de reprise « Projet clos »"))
@@ -864,20 +921,20 @@ B6 = board(6, "Clôture et bilan", "6-cloture", "CLOT", APPROVAL_NOTE)
 PHASE6_PAGES = [
     {"id": "phase6", "name": "6 · Clôture et bilan", "title": "6 · Clôture et bilan",
      "desc": REVIEW + "L'usager approuve les livrables finaux, l'agent rédige le rapport de fermeture et le bilan (modèle du "
-             "SCT), l'usager clôt le projet. " + B6,
+             "SCT), l'usager clôt le projet. " + B6 + END_DESC.replace(", obligatoire", ""),
      "zones": [
          zone("k1", "Étape 1 · Livrables finaux", "1. Livrables finaux", "01-livrables",
               [*START(6, "Réalisation"), *user_step(1, 1, "Approuver les livrables finaux")]),
          zone("k2", "Étape 2 · Rapport de fermeture et bilan", "2. Rapport de fermeture", "02-redaction",
-              agent_step(2, 2, "Rédiger le rapport de fermeture et le bilan (modèle du SCT)")),
+              agent_step(2, 2, "Rédiger le rapport de fermeture et le bilan (modèle du SCT)", review="le rapport")),
          zone("k3", "Étape 3 · Clore le projet", "3. Clore le projet", "03-approbation", _a6[0]),
          {"step": None, "head": "Fin du projet", "cols": _a6[1]},
      ],
      "data": [*START_DATA(6, "Clôture et bilan"),
               ("u1", "ref", "q1", "Questions et réponses : livrables finaux"),
-              ("s2", "fi", "d2", f"FERMETURE_AAAAMMJJ_{LT}titre{GT}_V{LT}n{GT}.docx (rapport et bilan)"), *_a6[3]],
+              ("s2", "fi", "d2", f"FERMETURE_AAAAMMJJ_{LT}titre{GT}_V{LT}n{GT}.docx (rapport et bilan)"), REVIEW_DATA(2), *_a6[3]],
      "flows": [("start", "s0", ""), ("s0", "u1", ""), ("u1", "gate1", ""), *GATE_FLOWS(1, "u1", "s2"),
-               ("s2", "gate2", ""), *GATE_FLOWS(2, "s2", "s_dec"), *_a6[2]]},
+               ("s2", "ri2", ""), ("ri2", "gate2", ""), *GATE_FLOWS(2, "s2", "s_dec"), *_a6[2]]},
 ]
 
 DIAGRAMS = {  # phase: (file, pool title, lanes, pages)

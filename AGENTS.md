@@ -30,6 +30,7 @@ Never test on the user's real Hermes: no `hermes` command, no `scripts/reset-her
 | `desktop/plugin.js` | the UQAC Projets page |
 | `agents/` | the `uqac` agent, its skills, the phases and their steps |
 | `testing/` | the test harness |
+| `docs/diagrams/` | the draw.io diagrams of the workflows, each with its text page (`.md`) |
 
 ## Rules
 
@@ -40,4 +41,9 @@ Never test on the user's real Hermes: no `hermes` command, no `scripts/reset-her
 - No silent error: code that goes on after an error calls `uqac_agent.warn` (French), which tells the user in the
   answer or on the page. A file that is not there yet is not an error.
 - A new behaviour gets a check in `testing/checks.py`, and its requirement in `openspec/specs/`.
+- The diagrams follow the plugin: a change to what the plugin does, its steps, commands, files or services updates, in the
+  same change, every diagram in `docs/diagrams/` that shows it and the `.md` of the same name. Look in the overview
+  (`1. Vue d'ensemble LGGRI`), `hermes command workflow/` and `system/`. The diagrams of phases 1 to 6
+  are generated: change `scripts/phase-diagrams.py` and run it, never the `.drawio`. A workflow no diagram shows gets a new one. Look at
+  the rendered result. When no diagram is concerned, say so in the answer.
 - Commit or push only when the user asks.
